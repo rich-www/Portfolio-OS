@@ -6,7 +6,8 @@
   real Google Sheet/Drive 44-char IDs, raw brokerage account numbers, or non-example emails.
 #>
 param(
-  [switch]$StrictPublicRelease
+  [switch]$StrictPublicRelease,
+  [string]$DenylistPath = ''
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -14,6 +15,23 @@ Set-Location $root
 
 if (-not $PSBoundParameters.ContainsKey('StrictPublicRelease') -and -not (Test-Path (Join-Path $root 'PROJECT_STATUS.md'))) {
   $StrictPublicRelease = $true
+}
+
+if (-not $DenylistPath -and $env:POS_PII_DENYLIST_PATH) {
+  $DenylistPath = $env:POS_PII_DENYLIST_PATH
+}
+if (-not $DenylistPath) {
+  $candidateDeny = Join-Path (Split-Path -Parent $root) '.pii_denylist.local.json'
+  if (Test-Path $candidateDeny) {
+    $DenylistPath = $candidateDeny
+  }
+}
+$denylistLiterals = @()
+$denylistRegexes = @()
+if ($DenylistPath -and (Test-Path $DenylistPath)) {
+  $denyObj = Get-Content -Raw -Encoding UTF8 -Path $DenylistPath | ConvertFrom-Json
+  if ($denyObj.literals) { $denylistLiterals = @($denyObj.literals) }
+  if ($denyObj.regexPatterns) { $denylistRegexes = @($denyObj.regexPatterns) }
 }
 
 $files = @(git ls-files)
@@ -78,10 +96,15 @@ foreach ($rel in $files) {
       }
     }
 
-    # 7. R39-08 / V36-07: Strict Clean-Room Public Release Quasi-Identifier Check
-    if ($StrictPublicRelease -and $rel -notmatch 'scripts/audit_zero_pii_repo\.ps1$|scripts/export_clean_public_repo\.ps1$|_testT163') {
-      if ($line -match "birthYearMonth:\s*'197[47]-" -or $line -match 'plannedBonds:\s*325000\b' -or $line -match 'plannedEquities:\s*138000\b') {
-        $leaks.Add("${rel}:${ln}: [HOUSEHOLD_QUASI_IDENTIFIER] $line")
+    # 7. R312-07: Optional Out-of-Repo Quasi-Identifier Denylist Audit
+    foreach ($lit in $denylistLiterals) {
+      if ($lit -and $line.IndexOf([string]$lit, [System.StringComparison]::Ordinal) -ge 0) {
+        $leaks.Add("${rel}:${ln}: [DENYLIST_LITERAL] Matched external denylist literal")
+      }
+    }
+    foreach ($rx in $denylistRegexes) {
+      if ($rx -and $line -match $rx) {
+        $leaks.Add("${rel}:${ln}: [DENYLIST_REGEX] Matched external denylist pattern")
       }
     }
   }

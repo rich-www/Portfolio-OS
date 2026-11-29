@@ -9,7 +9,7 @@
 var __POS_UNIT_TEST_ISOLATION__ = false;
 
 const CONFIG = {
-  VERSION: '3.12.1',
+  VERSION: '3.13.0',
   SCHEMA_VERSION: 3,
   POLICY_VERSION: '1.4.8',
   LAST_UPDATED: '2026-11-29',
@@ -324,7 +324,7 @@ const CONFIG = {
       custodian: 'Chase',
       accountNumber: '...0001',
       owner: 'Joint',
-      ownerAge: 52,
+      ownerAge: 46,
       taxBucket: 'Emergency_Reserve',
       specIdActive: true,
       dripDisabled: true,
@@ -341,7 +341,7 @@ const CONFIG = {
       custodian: 'Schwab',
       accountNumber: '...0002',
       owner: 'Joint',
-      ownerAge: 52,
+      ownerAge: 46,
       taxBucket: 'Emergency_Reserve',
       specIdActive: true,
       dripDisabled: true,
@@ -358,7 +358,7 @@ const CONFIG = {
       custodian: 'Schwab',
       accountNumber: '...0003',
       owner: 'Joint',
-      ownerAge: 52,
+      ownerAge: 46,
       taxBucket: 'Taxable',
       specIdActive: true,
       dripDisabled: true,
@@ -375,7 +375,7 @@ const CONFIG = {
       custodian: 'Fidelity',
       accountNumber: '...0004',
       owner: 'Joint',
-      ownerAge: 52,
+      ownerAge: 46,
       taxBucket: 'Taxable',
       specIdActive: true,
       dripDisabled: true,
@@ -392,7 +392,7 @@ const CONFIG = {
       custodian: 'Fidelity',
       accountNumber: '...0005',
       owner: 'Partner B',
-      ownerAge: 49,
+      ownerAge: 44,
       taxBucket: 'Tax-Free',
       specIdActive: true,
       dripDisabled: true,
@@ -409,7 +409,7 @@ const CONFIG = {
       custodian: 'Schwab',
       accountNumber: '...0006',
       owner: 'Partner B',
-      ownerAge: 49,
+      ownerAge: 44,
       taxBucket: 'Tax-Free',
       specIdActive: true,
       dripDisabled: true,
@@ -428,7 +428,7 @@ const CONFIG = {
       owner: 'Partner B',
       ownerInvestorId: 'PARTNER_B',
       iraType: 'TRADITIONAL',
-      ownerAge: 49,
+      ownerAge: 44,
       taxBucket: 'Tax-Deferred',
       specIdActive: true,
       dripDisabled: true,
@@ -445,7 +445,7 @@ const CONFIG = {
       custodian: 'Fidelity',
       accountNumber: '...0008',
       owner: 'Partner B',
-      ownerAge: 49,
+      ownerAge: 44,
       taxBucket: 'Tax-Free',
       specIdActive: true,
       dripDisabled: true,
@@ -462,7 +462,7 @@ const CONFIG = {
       custodian: 'Fidelity',
       accountNumber: '...0009',
       owner: 'Partner B',
-      ownerAge: 49,
+      ownerAge: 44,
       taxBucket: 'Tax-Deferred',
       specIdActive: true,
       dripDisabled: true,
@@ -479,7 +479,7 @@ const CONFIG = {
       custodian: 'Schwab',
       accountNumber: '...0010',
       owner: 'Partner A',
-      ownerAge: 52,
+      ownerAge: 46,
       taxBucket: 'Tax-Free',
       specIdActive: true,
       dripDisabled: true,
@@ -498,7 +498,7 @@ const CONFIG = {
       owner: 'Partner A',
       ownerInvestorId: 'PARTNER_A',
       iraType: 'TRADITIONAL',
-      ownerAge: 52,
+      ownerAge: 46,
       taxBucket: 'Tax-Deferred',
       specIdActive: true,
       dripDisabled: true,
@@ -797,8 +797,8 @@ const CONFIG = {
     projectedMagi: 250000,
     projectedTaxableIncome: 210000,
     investors: [
-      { id: 'PARTNER_A', name: 'Partner A', birthYearMonth: '1980-06', ageAtYearEnd: 52 },
-      { id: 'PARTNER_B', name: 'Partner B', birthYearMonth: '1982-06', ageAtYearEnd: 49 }
+      { id: 'PARTNER_A', name: 'Partner A', birthYearMonth: '1980-06', ageAtYearEnd: 46 },
+      { id: 'PARTNER_B', name: 'Partner B', birthYearMonth: '1982-06', ageAtYearEnd: 44 }
     ]
   },
 
@@ -1387,7 +1387,7 @@ function resolveHouseholdTaxRates(householdOverride, taxPackOverride) {
   const resolvedPack = resolveStatutoryTaxPack(hh.taxYear || '2026', { taxPackOverride });
   const pack = resolvedPack.pack;
   const status = (hh.filingStatus || 'mfj').toLowerCase();
-  const stateCode = (hh.stateOfResidence || 'FL').toUpperCase();
+  const stateCode = (hh.stateOfResidence || 'TX').toUpperCase();
   const stateProf = (pack.states && pack.states[stateCode]) || { ordRate: 0, ltcgRate: 0, treasuryExempt: true };
 
   const stdDed = (pack.standardDeduction && pack.standardDeduction[status]) || 32200;
@@ -1395,7 +1395,7 @@ function resolveHouseholdTaxRates(householdOverride, taxPackOverride) {
     ? hh.investors.filter(inv => (inv.ageAtYearEnd || inv.age || 0) >= 65).length
     : 0;
   const seniorAdd = seniorCount * ((pack.senior65AddOnPerPerson && pack.senior65AddOnPerPerson[status]) || 0);
-  const magi = hh.projectedMagi !== undefined ? parseFloat(hh.projectedMagi) : 460000;
+  const magi = hh.projectedMagi !== undefined ? parseFloat(hh.projectedMagi) : 250000;
   // T48 Fix: If caller overrides projectedMagi without explicitly overriding projectedTaxableIncome, recompute taxableInc from magi - stdDed - seniorAdd!
   const hasExplicitOverrideTaxable = Boolean(householdOverride && householdOverride.projectedTaxableIncome !== undefined);
   const hasExplicitOverrideMagi = Boolean(householdOverride && householdOverride.projectedTaxableIncome === undefined && householdOverride.projectedMagi !== undefined);
@@ -1429,7 +1429,7 @@ function resolveHouseholdTaxRates(householdOverride, taxPackOverride) {
 
   const maxOwnerAge = Array.isArray(hh.investors) && hh.investors.length > 0
     ? Math.max(...hh.investors.map(inv => inv.ageAtYearEnd || inv.age || 0))
-    : 52;
+    : 46;
 
   return {
     taxYear: pack.taxYear,
@@ -1606,6 +1606,9 @@ function getMorningstarCategoryMapping() {
  */
 function getEffectiveHouseholdConfig() {
   if (__POS_UNIT_TEST_ISOLATION__) return CONFIG.HOUSEHOLD_CONFIG;
+  if (typeof globalThis !== 'undefined' && globalThis.LOCAL_HOUSEHOLD_OVERRIDE && globalThis.LOCAL_HOUSEHOLD_OVERRIDE.householdConfig) {
+    return Object.assign({}, CONFIG.HOUSEHOLD_CONFIG, globalThis.LOCAL_HOUSEHOLD_OVERRIDE.householdConfig);
+  }
   try {
     if (typeof PropertiesService !== 'undefined') {
       const raw = PropertiesService.getScriptProperties().getProperty('LOCAL_HOUSEHOLD_JSON');
@@ -1622,6 +1625,9 @@ function getEffectiveHouseholdConfig() {
 
 function getEffectiveDefaultAccounts() {
   if (__POS_UNIT_TEST_ISOLATION__) return CONFIG.DEFAULT_ACCOUNTS;
+  if (typeof globalThis !== 'undefined' && globalThis.LOCAL_HOUSEHOLD_OVERRIDE && Array.isArray(globalThis.LOCAL_HOUSEHOLD_OVERRIDE.accounts) && globalThis.LOCAL_HOUSEHOLD_OVERRIDE.accounts.length > 0) {
+    return globalThis.LOCAL_HOUSEHOLD_OVERRIDE.accounts;
+  }
   try {
     if (typeof PropertiesService !== 'undefined') {
       const raw = PropertiesService.getScriptProperties().getProperty('LOCAL_HOUSEHOLD_JSON');
@@ -2374,7 +2380,7 @@ function sanitizePortfolioSnapshot(rawSnapshot, options) {
   const sanitizedHousehold = {
     taxYear: String(srcHh.taxYear || '2026'),
     filingStatus: srcHh.filingStatus || 'mfj',
-    stateOfResidence: srcHh.stateOfResidence || 'FL',
+    stateOfResidence: srcHh.stateOfResidence || 'TX',
     propertyRegime: srcHh.propertyRegime || 'COMMON_LAW',
     employmentRegime: srcHh.employmentRegime || 'SELF_EMPLOYED',
     valuationBasis: srcHh.valuationBasis || 'DUAL_REPORTING',
@@ -2528,25 +2534,25 @@ const OSS_GOLDEN_FIXTURES = {
   },
   fixture_02_hnw_factor_8ticker: {
     fixtureId: 'fixture_02_hnw_factor_8ticker',
-    description: '$1.584M MFJ Florida Self-Employed Consultant, 8-ETF Core+Factor Policy, Phase 4 Ramp & § 199A QBI',
+    description: '$1.584M MFJ Self-Employed Consultant, 8-ETF Core+Factor Policy, Phase 4 Ramp & § 199A QBI',
     asOfDate: '2026-11-22',
     householdConfig: {
       taxYear: '2026',
       filingStatus: 'mfj',
-      stateOfResidence: 'FL',
+      stateOfResidence: 'TX',
       employmentRegime: 'SELF_EMPLOYED',
       projectedMagi: 250000,
       monthlyInflow: 3500,
       isPhase4Active: true,
       investors: [
-        { id: 'INV_A', name: 'OWNER-A', birthYearMonth: '1980-06', ageAtYearEnd: 52 },
-        { id: 'INV_B', name: 'OWNER-B', birthYearMonth: '1982-08', ageAtYearEnd: 49 }
+        { id: 'INV_A', name: 'OWNER-A', birthYearMonth: '1980-06', ageAtYearEnd: 46 },
+        { id: 'INV_B', name: 'OWNER-B', birthYearMonth: '1982-06', ageAtYearEnd: 44 }
       ]
     },
     accounts: [
-      { accountId: 'ACCT-TAX-01', custodian: 'Fidelity', owner: 'JOINT', ownerAge: 52, taxBucket: 'Taxable', specIdActive: true, dripDisabled: true, autoEtfBuysDisabled: true, planMenuCleared: true, history30dLogged: true, fractionalSupported: true },
-      { accountId: 'ACCT-TRAD-02', custodian: 'Fidelity', owner: 'OWNER-B', ownerAge: 49, taxBucket: 'Tax-Deferred', specIdActive: true, dripDisabled: true, autoEtfBuysDisabled: true, planMenuCleared: true, history30dLogged: true, fractionalSupported: true },
-      { accountId: 'ACCT-ROTH-03', custodian: 'Schwab', owner: 'OWNER-A', ownerAge: 52, taxBucket: 'Tax-Free', specIdActive: true, dripDisabled: true, autoEtfBuysDisabled: true, planMenuCleared: true, history30dLogged: true, fractionalSupported: false }
+      { accountId: 'ACCT-TAX-01', custodian: 'Fidelity', owner: 'JOINT', ownerAge: 46, taxBucket: 'Taxable', specIdActive: true, dripDisabled: true, autoEtfBuysDisabled: true, planMenuCleared: true, history30dLogged: true, fractionalSupported: true },
+      { accountId: 'ACCT-TRAD-02', custodian: 'Fidelity', owner: 'OWNER-B', ownerAge: 44, taxBucket: 'Tax-Deferred', specIdActive: true, dripDisabled: true, autoEtfBuysDisabled: true, planMenuCleared: true, history30dLogged: true, fractionalSupported: true },
+      { accountId: 'ACCT-ROTH-03', custodian: 'Schwab', owner: 'OWNER-A', ownerAge: 46, taxBucket: 'Tax-Free', specIdActive: true, dripDisabled: true, autoEtfBuysDisabled: true, planMenuCleared: true, history30dLogged: true, fractionalSupported: false }
     ],
     lots: [
       { lotId: 'L1', accountId: 'ACCT-TAX-01', taxBucket: 'Taxable', ticker: 'VTI', slotId: 'EQ_US_CORE', shares: 600, price: 340.02, marketValue: 204012, costBasis: 180000, acquisitionDate: '2024-02-01', daysHeld: 660, holdingPeriod: 'Long-Term', glDollar: 24012, glPct: 0.1334, unrealizedPct: 0.1334 },

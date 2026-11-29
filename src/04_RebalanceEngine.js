@@ -1225,7 +1225,39 @@ function solveTaxBudgetedTaxableRebalance(params) {
   const accounts = Array.isArray(p.accounts) && p.accounts.length > 0 ? p.accounts : (CONFIG.DEFAULT_ACCOUNTS || []);
   const txns = Array.isArray(p.txns) ? p.txns : [];
   const hh = Object.assign({}, (typeof getEffectiveHouseholdConfig === 'function' ? getEffectiveHouseholdConfig() : CONFIG.HOUSEHOLD_CONFIG), p.householdCfg || {});
-  const pack = p.taxPack || (typeof resolveStatutoryTaxPack === 'function' ? resolveStatutoryTaxPack(p.taxYear || hh.taxYear || '2026', { policyParams, ss }).pack : {});
+  const tpRes = (typeof _resolvePackForPlanner === 'function')
+    ? _resolvePackForPlanner(p, hh, { policyParams, ss })
+    : (() => {
+      const yr = String(p.planningTaxYear || p.taxYear || (typeof resolveActiveTaxYear === 'function' ? resolveActiveTaxYear({ planningTaxYear: p.planningTaxYear || p.taxYear, asOfDate: p.asOfDate, householdConfig: hh }).activeTaxYear : '2026'));
+      const rtp = typeof resolveStatutoryTaxPack === 'function' ? resolveStatutoryTaxPack(yr, { policyParams, ss }) : { paused: false, status: 'SYNTHETIC', pack: {} };
+      return { yrInfo: { activeTaxYear: yr, taxYearSettingStale: false, warningMessage: '' }, resolvedTp: rtp, pack: p.taxPack || rtp.pack || {} };
+    })();
+  const { yrInfo, resolvedTp, pack } = tpRes;
+  if (resolvedTp && resolvedTp.paused && !p.taxPack) {
+    return {
+      status: 'TAX_PACK_MISSING_FOR_YEAR',
+      blockedBySafeMode: false,
+      activeTaxYear: yrInfo.activeTaxYear,
+      taxPackStatus: resolvedTp.status,
+      selectedSales: [],
+      reinvestBuys: [],
+      blockedTickets: [],
+      proceedsByAccount: {},
+      reinvestedByAccount: {},
+      skippedNearLtLots: [],
+      skippedStepUpLots: [],
+      skippedWashLots: [],
+      realizedGainUsd: 0,
+      netShortTermGainLossUsd: 0,
+      netLongTermGainLossUsd: 0,
+      netTaxableStGainUsd: 0,
+      netTaxableLtGainUsd: 0,
+      estimatedTaxUsd: 0,
+      driftBeforePct: 0,
+      driftAfterPct: 0,
+      summary: `TAX PACK PAUSED (${yrInfo.activeTaxYear}): Statutory tax pack missing; Taxable rebalancing paused until tax pack is loaded.`
+    };
+  }
   const rates = typeof resolveHouseholdTaxRates === 'function' ? resolveHouseholdTaxRates(hh, pack) : { combinedLtcgRate: 0.188, combinedOrdRate: 0.24, fedOrdRate: 0.24, niitRate: 0.038 };
   const stLtGapDays = p.stLtGapDays !== undefined ? Math.max(0, parseInt(p.stLtGapDays, 10) || 0) : (parseInt(getPolicyParam(policyParams, 'TAXABLE_REBAL_ST_LT_GAP_DAYS', 60), 10) || 60);
   const minTradeUsd = p.minTradeUsd !== undefined ? Math.max(10, parseFloat(p.minTradeUsd) || 250) : 250;
@@ -1448,6 +1480,8 @@ function solveTaxBudgetedTaxableRebalance(params) {
   const soldLotIds = new Set();
   const soldLossFamilies = new Set();
   let realizedGainUsd = 0;
+  let realizedStGainLossUsd = 0;
+  let realizedLtGainLossUsd = 0;
   let estimatedTaxUsd = 0;
   let cashGeneratedUsd = 0;
 
@@ -1506,6 +1540,11 @@ function solveTaxBudgetedTaxableRebalance(params) {
     slotMv[c.slotId] = Math.max(0, fromCents(toCents(slotMv[c.slotId] - sellProceeds)));
     remainingGainBudget = fromCents(toCents(remainingGainBudget - sellGain));
     realizedGainUsd = fromCents(toCents(realizedGainUsd + sellGain));
+    if (c.isLongTerm) {
+      realizedLtGainLossUsd = fromCents(toCents(realizedLtGainLossUsd + sellGain));
+    } else {
+      realizedStGainLossUsd = fromCents(toCents(realizedStGainLossUsd + sellGain));
+    }
     estimatedTaxUsd = fromCents(toCents(estimatedTaxUsd + sellTax));
     cashGeneratedUsd = fromCents(toCents(cashGeneratedUsd + sellProceeds));
 
@@ -1561,6 +1600,16 @@ function solveTaxBudgetedTaxableRebalance(params) {
       const newGain = fromCents(toCents(newProceeds * alt.gainPerDollar));
       const newTax = fromCents(toCents(Math.max(0, newGain) * alt.effRate));
       realizedGainUsd = fromCents(toCents(realizedGainUsd - cur.realizedGainUsd + newGain));
+      if (cur.holdingPeriod === 'Long-Term') {
+        realizedLtGainLossUsd = fromCents(toCents(realizedLtGainLossUsd - cur.realizedGainUsd));
+      } else {
+        realizedStGainLossUsd = fromCents(toCents(realizedStGainLossUsd - cur.realizedGainUsd));
+      }
+      if (alt.isLongTerm) {
+        realizedLtGainLossUsd = fromCents(toCents(realizedLtGainLossUsd + newGain));
+      } else {
+        realizedStGainLossUsd = fromCents(toCents(realizedStGainLossUsd + newGain));
+      }
       estimatedTaxUsd = fromCents(toCents(estimatedTaxUsd - cur.estimatedTaxUsd + newTax));
       cashGeneratedUsd = fromCents(toCents(cashGeneratedUsd - cur.proceedsUsd + newProceeds));
       selectedSales[idx] = Object.assign({}, cur, {
@@ -1722,8 +1771,23 @@ function solveTaxBudgetedTaxableRebalance(params) {
   }
 
   const driftAfterPct = maxAbsDriftPct(slotMv);
+  // R312-09 / IRC § 1222 ST/LT gain & loss netting before tax estimate
+  let netTaxableStGainUsd = 0;
+  let netTaxableLtGainUsd = 0;
+  if (realizedStGainLossUsd < 0 && realizedLtGainLossUsd > 0) {
+    netTaxableLtGainUsd = Math.max(0, fromCents(toCents(realizedLtGainLossUsd + realizedStGainLossUsd)));
+  } else if (realizedLtGainLossUsd < 0 && realizedStGainLossUsd > 0) {
+    netTaxableStGainUsd = Math.max(0, fromCents(toCents(realizedStGainLossUsd + realizedLtGainLossUsd)));
+  } else {
+    netTaxableStGainUsd = Math.max(0, realizedStGainLossUsd);
+    netTaxableLtGainUsd = Math.max(0, realizedLtGainLossUsd);
+  }
+  const stTaxRate = rates.combinedOrdRate || 0.24;
+  const ltTaxRate = rates.combinedLtcgRate || 0.188;
   const netRealizedTaxableLossOffset = Math.max(0, fromCents(toCents(-realizedGainUsd)));
-  const estTaxFinal = realizedGainUsd <= 0 ? 0 : estimatedTaxUsd;
+  const estTaxFinal = realizedGainUsd <= 0
+    ? 0
+    : fromCents(toCents(netTaxableStGainUsd * stTaxRate + netTaxableLtGainUsd * ltTaxRate));
   const saleDesc = selectedSales.map(s => s.ticketText).join(' | ');
   const skipDesc = skippedNearLtLots.length > 0 ? ` | Skipped: ${skippedNearLtLots.map(x => x.reason).join(', ')}` : '';
   const blkDesc = blockedTickets.length > 0 ? ` | Blocked: ${blockedTickets.length} ticket(s)` : '';
@@ -1733,6 +1797,8 @@ function solveTaxBudgetedTaxableRebalance(params) {
 
   return {
     blockedBySafeMode: false,
+    activeTaxYear: yrInfo.activeTaxYear,
+    taxPackStatus: resolvedTp ? resolvedTp.status : 'SYNTHETIC',
     qualPassTradesCount: (qualPass.trades || []).length,
     preQualifiedMaxDriftPct,
     driftBeforePct,
@@ -1740,6 +1806,10 @@ function solveTaxBudgetedTaxableRebalance(params) {
     initialGainBudgetUsd,
     remainingGainBudgetUsd: remainingGainBudget,
     realizedGainUsd,
+    netShortTermGainLossUsd: realizedStGainLossUsd,
+    netLongTermGainLossUsd: realizedLtGainLossUsd,
+    netTaxableStGainUsd,
+    netTaxableLtGainUsd,
     netLossOffsetUsd: netRealizedTaxableLossOffset,
     estimatedTaxUsd: estTaxFinal,
     cashGeneratedUsd,

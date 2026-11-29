@@ -31,6 +31,21 @@ function parseArgs(argv) {
   return { cmd, flags };
 }
 
+function parseCashFlag(rawValue, fallbackValue) {
+  if (rawValue === undefined) {
+    return fallbackValue !== undefined ? fallbackValue : 3500;
+  }
+  if (typeof rawValue === 'boolean' || String(rawValue).trim() === '') {
+    throw new Error('Invalid --cash value: expected a non-negative finite number (e.g. --cash 3500).');
+  }
+  const s = String(rawValue).trim();
+  const parsed = Number(s);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    throw new Error(`Invalid --cash value "${s}": must be a non-negative finite number.`);
+  }
+  return parsed;
+}
+
 function main() {
   const { cmd, flags } = parseArgs(process.argv);
   if (flags.help || flags.h) {
@@ -47,6 +62,15 @@ function main() {
     process.exit(1);
   }
 
+  let deployableCash;
+  try {
+    deployableCash = parseCashFlag(flags.cash, undefined);
+  } catch (err) {
+    process.stderr.write(`${err.message}\n`);
+    process.exit(1);
+    return;
+  }
+
   const rootDir = path.resolve(__dirname, '..');
   const core = loadCore({ rootDir });
   let fixture = {};
@@ -56,7 +80,9 @@ function main() {
   }
 
   const asOfDate = flags.asof ? String(flags.asof) : (fixture.asOfDate || '2026-12-17');
-  const deployableCash = flags.cash !== undefined ? Number(flags.cash) : (fixture.depositAmount || 3500);
+  if (flags.cash === undefined) {
+    deployableCash = fixture.depositAmount !== undefined ? Number(fixture.depositAmount) : 3500;
+  }
   const bundle = core.runtime.generateTickets(Object.assign({}, fixture, {
     asOfDate,
     deployableCash
@@ -79,4 +105,4 @@ if (require.main === module) {
   main();
 }
 
-module.exports = { parseArgs, main };
+module.exports = { parseArgs, parseCashFlag, main };

@@ -48,6 +48,8 @@ $excludedPublicPatterns = @(
   '^GEMINI\.md$',
   '^AGENTS\.md$',
   '^Backlog/',
+  '^household\.config\.json$',
+  '^\.pii_denylist\.local\.json$',
   '^Specifications/1\.4\.5/',
   '^Specifications/1\.4\.6/',
   '^00_Governance_Docs/ips_v1_4_6_portfolio_os_technical_specification\.md$',
@@ -72,47 +74,9 @@ foreach ($rel in $tracked) {
   Copy-Item -Path $rel -Destination $target -Force
 }
 
-Write-Host '3b/5 Neutralizing household quasi-identifiers (R39-08 / V36-07) in public clean-room copy & rebuilding bundle...' -ForegroundColor Cyan
-$pubCfgPath = Join-Path $DestinationPath 'src/00_Config.js'
-if (Test-Path $pubCfgPath) {
-  $pubCfg = Get-Content -Raw -Encoding UTF8 $pubCfgPath
-  $pubCfg = $pubCfg -replace "birthYearMonth:\s*'1974-06'", "birthYearMonth: '1980-06'"
-  $pubCfg = $pubCfg -replace "birthYearMonth:\s*'1977-06'", "birthYearMonth: '1982-06'"
-  $pubCfg = $pubCfg -replace "birthYearMonth:\s*'1977-08'", "birthYearMonth: '1982-08'"
-  $pubCfg = [regex]::Replace($pubCfg, "(HOUSEHOLD_CONFIG:\s*\{[^}]*?)stateOfResidence:\s*'FL'", '${1}stateOfResidence: ''TX''')
-  $pubCfg = $pubCfg -replace 'projectedMagi:\s*460000', 'projectedMagi: 250000'
-  $pubCfg = $pubCfg -replace 'projectedTaxableIncome:\s*400000', 'projectedTaxableIncome: 210000'
-  $pubCfg = $pubCfg -replace '\|\|\s*460000\b', '|| 250000'
-  [System.IO.File]::WriteAllText($pubCfgPath, $pubCfg, (New-Object System.Text.UTF8Encoding $false))
-}
-$pubSheetPath = Join-Path $DestinationPath 'src/01_SheetBuilder.js'
-if (Test-Path $pubSheetPath) {
-  $pubSheet = Get-Content -Raw -Encoding UTF8 $pubSheetPath
-  $pubSheet = $pubSheet -replace '460000\.00', '250000.00'
-  $pubSheet = $pubSheet -replace '\b460000\b', '250000'
-  $pubSheet = $pubSheet -replace ",\s*1974\]", ', 1980]'
-  $pubSheet = $pubSheet -replace 'pCap\(1,\s*325000,\s*100000\)', 'pCap(1, 150000, 100000)'
-  $pubSheet = $pubSheet -replace 'pCap\(([3-7]),\s*0,\s*138000\)', 'pCap($1, 0, 100000)'
-  [System.IO.File]::WriteAllText($pubSheetPath, $pubSheet, (New-Object System.Text.UTF8Encoding $false))
-}
-$pubPlanPath = Join-Path $DestinationPath 'src/05_SpecializedPlanners.js'
-if (Test-Path $pubPlanPath) {
-  $pubPlan = Get-Content -Raw -Encoding UTF8 $pubPlanPath
-  $pubPlan = $pubPlan -replace '\|\|\s*460000\b', '|| 250000'
-  $pubPlan = $pubPlan -replace 'priorYearAgiUsd:\s*460000', 'priorYearAgiUsd: 250000'
-  [System.IO.File]::WriteAllText($pubPlanPath, $pubPlan, (New-Object System.Text.UTF8Encoding $false))
-}
-$pubStagedPath = Join-Path $DestinationPath 'src/10_StagedDeploymentEngine.js'
-if (Test-Path $pubStagedPath) {
-  $pubStaged = Get-Content -Raw -Encoding UTF8 $pubStagedPath
-  $pubStaged = $pubStaged -replace 'plannedBonds:\s*325000', 'plannedBonds: 150000'
-  $pubStaged = $pubStaged -replace 'plannedBonds:\s*140000', 'plannedBonds: 100000'
-  $pubStaged = $pubStaged -replace 'plannedEquities:\s*125000', 'plannedEquities: 100000'
-  $pubStaged = $pubStaged -replace 'plannedEquities:\s*138000', 'plannedEquities: 100000'
-  [System.IO.File]::WriteAllText($pubStagedPath, $pubStaged, (New-Object System.Text.UTF8Encoding $false))
-}
+Write-Host '3b/5 Verifying clean-room Apps Script bundle without source rewriting (R312-07)...' -ForegroundColor Cyan
 pwsh -NoProfile -ExecutionPolicy Bypass -File (Join-Path $DestinationPath 'scripts/build_bundle.ps1') | Out-Null
-if ($LASTEXITCODE -ne 0) { throw 'Clean-room bundle rebuild failed!' }
+if ($LASTEXITCODE -ne 0) { throw 'Clean-room bundle verification failed!' }
 
 Write-Host '4/5 Initializing single-commit Git repository & release tag...' -ForegroundColor Cyan
 $versionLine = Select-String -Path (Join-Path $DestinationPath 'src/00_Config.js') -Pattern "VERSION:\s*'([^']+)'" | Select-Object -First 1

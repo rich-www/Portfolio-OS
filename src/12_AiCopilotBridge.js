@@ -1474,7 +1474,25 @@ function syncPortfolioDeadlinesToGoogleCalendar(params) {
 }
 
 /**
+ * Constant-time string comparison helper for token validation (R312-08).
+ */
+function constantTimeTokenEquals(a, b) {
+  const sA = String(a === undefined || a === null ? '' : a);
+  const sB = String(b === undefined || b === null ? '' : b);
+  let diff = sA.length ^ sB.length;
+  const maxLen = Math.max(sA.length, sB.length);
+  for (let i = 0; i < maxLen; i++) {
+    const codeA = i < sA.length ? sA.charCodeAt(i) : 0;
+    const codeB = i < sB.length ? sB.charCodeAt(i) : 0;
+    diff |= (codeA ^ codeB);
+  }
+  return diff === 0 && sA.length > 0;
+}
+
+/**
  * UX-06 Owner-Private Access Check for Read-Only Mobile Check-In Web App (`doGet`).
+ * Fail-closed (R312-08): requires configured MOBILE_CHECKIN_TOKEN, constant-time token match,
+ * and non-empty activeUserEmail matching ownerEmail.
  */
 function checkMobileWebAppAccess(e, opts) {
   const o = opts || {};
@@ -1486,12 +1504,24 @@ function checkMobileWebAppAccess(e, opts) {
   } else if (!configuredToken && !__POS_UNIT_TEST_ISOLATION__ && typeof PropertiesService !== 'undefined') {
     try { configuredToken = String(PropertiesService.getScriptProperties().getProperty('MOBILE_CHECKIN_TOKEN') || '').trim(); } catch (err) { }
   }
-  if (configuredToken && reqToken !== configuredToken) {
+  if (!configuredToken) {
+    return { authorized: false, statusCode: 403, reason: 'TOKEN_NOT_CONFIGURED' };
+  }
+  if (!constantTimeTokenEquals(reqToken, configuredToken)) {
     return { authorized: false, statusCode: 403, reason: 'INVALID_OR_MISSING_TOKEN' };
   }
-  const activeEmail = String(o.activeUserEmail || (typeof Session !== 'undefined' && Session.getActiveUser ? Session.getActiveUser().getEmail() : '') || '').trim().toLowerCase();
-  const ownerEmail = String(o.effectiveUserEmail || (typeof Session !== 'undefined' && Session.getEffectiveUser ? Session.getEffectiveUser().getEmail() : '') || '').trim().toLowerCase();
-  if (activeEmail && ownerEmail && activeEmail !== ownerEmail) {
+  const activeEmailRaw = o.activeUserEmail !== undefined
+    ? o.activeUserEmail
+    : (typeof Session !== 'undefined' && Session.getActiveUser ? Session.getActiveUser().getEmail() : '');
+  const ownerEmailRaw = o.effectiveUserEmail !== undefined
+    ? o.effectiveUserEmail
+    : (typeof Session !== 'undefined' && Session.getEffectiveUser ? Session.getEffectiveUser().getEmail() : '');
+  const activeEmail = String(activeEmailRaw || '').trim().toLowerCase();
+  const ownerEmail = String(ownerEmailRaw || '').trim().toLowerCase();
+  if (!activeEmail) {
+    return { authorized: false, statusCode: 403, reason: 'ACTIVE_EMAIL_MISSING' };
+  }
+  if (!ownerEmail || activeEmail !== ownerEmail) {
     return { authorized: false, statusCode: 403, reason: 'OWNER_ONLY_ACCESS_REQUIRED' };
   }
   return { authorized: true, statusCode: 200, reason: 'OWNER_AUTHORIZED' };

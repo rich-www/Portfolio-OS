@@ -398,6 +398,9 @@ function createPortfolioOsMcpHandler(opts) {
         withholdingYtdUsd: a.withholdingYtdUsd,
         rothConversionsYtdUsd: a.rothConversionsYtdUsd,
         annualizeIncome: Boolean(a.annualizeIncome),
+        accounts: state.accounts,
+        householdCfg: state.householdConfig,
+        iraOwnerAge: a.iraOwnerAge,
         policyParams: state.policyParams
       });
       result = { source: state.source, backdoorRothProRata: backdoor, quarterlyEstTaxSafeHarbor: estTax };

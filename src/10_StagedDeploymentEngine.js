@@ -45,7 +45,7 @@ const DEFAULT_STAGED_WAVES = [
     title: 'Finish All 7 Qualified Accounts (AVLV + ITOT) + ACCT-TAX-02 Taxable',
     accountsSummary: 'ACCT-ROTH-02, ACCT-ROTH-01 (Qual 100% Done!) + ACCT-TAX-02',
     plannedBonds: 0,
-    plannedEquities: 150000,
+    plannedEquities: 100000,
     holidayNote: 'Post-MLK Jr. Day (Jan 18); Primary Taxable P4 cash stays in MMF'
   },
   {

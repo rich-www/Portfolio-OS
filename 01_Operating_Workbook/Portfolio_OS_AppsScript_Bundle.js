@@ -10,7 +10,7 @@
 var __POS_UNIT_TEST_ISOLATION__ = false;
 
 const CONFIG = {
-  VERSION: '3.12.1',
+  VERSION: '3.13.0',
   SCHEMA_VERSION: 3,
   POLICY_VERSION: '1.4.8',
   LAST_UPDATED: '2026-11-29',
@@ -325,7 +325,7 @@ const CONFIG = {
       custodian: 'Chase',
       accountNumber: '...0001',
       owner: 'Joint',
-      ownerAge: 52,
+      ownerAge: 46,
       taxBucket: 'Emergency_Reserve',
       specIdActive: true,
       dripDisabled: true,
@@ -342,7 +342,7 @@ const CONFIG = {
       custodian: 'Schwab',
       accountNumber: '...0002',
       owner: 'Joint',
-      ownerAge: 52,
+      ownerAge: 46,
       taxBucket: 'Emergency_Reserve',
       specIdActive: true,
       dripDisabled: true,
@@ -359,7 +359,7 @@ const CONFIG = {
       custodian: 'Schwab',
       accountNumber: '...0003',
       owner: 'Joint',
-      ownerAge: 52,
+      ownerAge: 46,
       taxBucket: 'Taxable',
       specIdActive: true,
       dripDisabled: true,
@@ -376,7 +376,7 @@ const CONFIG = {
       custodian: 'Fidelity',
       accountNumber: '...0004',
       owner: 'Joint',
-      ownerAge: 52,
+      ownerAge: 46,
       taxBucket: 'Taxable',
       specIdActive: true,
       dripDisabled: true,
@@ -393,7 +393,7 @@ const CONFIG = {
       custodian: 'Fidelity',
       accountNumber: '...0005',
       owner: 'Partner B',
-      ownerAge: 49,
+      ownerAge: 44,
       taxBucket: 'Tax-Free',
       specIdActive: true,
       dripDisabled: true,
@@ -410,7 +410,7 @@ const CONFIG = {
       custodian: 'Schwab',
       accountNumber: '...0006',
       owner: 'Partner B',
-      ownerAge: 49,
+      ownerAge: 44,
       taxBucket: 'Tax-Free',
       specIdActive: true,
       dripDisabled: true,
@@ -429,7 +429,7 @@ const CONFIG = {
       owner: 'Partner B',
       ownerInvestorId: 'PARTNER_B',
       iraType: 'TRADITIONAL',
-      ownerAge: 49,
+      ownerAge: 44,
       taxBucket: 'Tax-Deferred',
       specIdActive: true,
       dripDisabled: true,
@@ -446,7 +446,7 @@ const CONFIG = {
       custodian: 'Fidelity',
       accountNumber: '...0008',
       owner: 'Partner B',
-      ownerAge: 49,
+      ownerAge: 44,
       taxBucket: 'Tax-Free',
       specIdActive: true,
       dripDisabled: true,
@@ -463,7 +463,7 @@ const CONFIG = {
       custodian: 'Fidelity',
       accountNumber: '...0009',
       owner: 'Partner B',
-      ownerAge: 49,
+      ownerAge: 44,
       taxBucket: 'Tax-Deferred',
       specIdActive: true,
       dripDisabled: true,
@@ -480,7 +480,7 @@ const CONFIG = {
       custodian: 'Schwab',
       accountNumber: '...0010',
       owner: 'Partner A',
-      ownerAge: 52,
+      ownerAge: 46,
       taxBucket: 'Tax-Free',
       specIdActive: true,
       dripDisabled: true,
@@ -499,7 +499,7 @@ const CONFIG = {
       owner: 'Partner A',
       ownerInvestorId: 'PARTNER_A',
       iraType: 'TRADITIONAL',
-      ownerAge: 52,
+      ownerAge: 46,
       taxBucket: 'Tax-Deferred',
       specIdActive: true,
       dripDisabled: true,
@@ -798,8 +798,8 @@ const CONFIG = {
     projectedMagi: 250000,
     projectedTaxableIncome: 210000,
     investors: [
-      { id: 'PARTNER_A', name: 'Partner A', birthYearMonth: '1980-06', ageAtYearEnd: 52 },
-      { id: 'PARTNER_B', name: 'Partner B', birthYearMonth: '1982-06', ageAtYearEnd: 49 }
+      { id: 'PARTNER_A', name: 'Partner A', birthYearMonth: '1980-06', ageAtYearEnd: 46 },
+      { id: 'PARTNER_B', name: 'Partner B', birthYearMonth: '1982-06', ageAtYearEnd: 44 }
     ]
   },
 
@@ -1388,7 +1388,7 @@ function resolveHouseholdTaxRates(householdOverride, taxPackOverride) {
   const resolvedPack = resolveStatutoryTaxPack(hh.taxYear || '2026', { taxPackOverride });
   const pack = resolvedPack.pack;
   const status = (hh.filingStatus || 'mfj').toLowerCase();
-  const stateCode = (hh.stateOfResidence || 'FL').toUpperCase();
+  const stateCode = (hh.stateOfResidence || 'TX').toUpperCase();
   const stateProf = (pack.states && pack.states[stateCode]) || { ordRate: 0, ltcgRate: 0, treasuryExempt: true };
 
   const stdDed = (pack.standardDeduction && pack.standardDeduction[status]) || 32200;
@@ -1396,7 +1396,7 @@ function resolveHouseholdTaxRates(householdOverride, taxPackOverride) {
     ? hh.investors.filter(inv => (inv.ageAtYearEnd || inv.age || 0) >= 65).length
     : 0;
   const seniorAdd = seniorCount * ((pack.senior65AddOnPerPerson && pack.senior65AddOnPerPerson[status]) || 0);
-  const magi = hh.projectedMagi !== undefined ? parseFloat(hh.projectedMagi) : 460000;
+  const magi = hh.projectedMagi !== undefined ? parseFloat(hh.projectedMagi) : 250000;
   // T48 Fix: If caller overrides projectedMagi without explicitly overriding projectedTaxableIncome, recompute taxableInc from magi - stdDed - seniorAdd!
   const hasExplicitOverrideTaxable = Boolean(householdOverride && householdOverride.projectedTaxableIncome !== undefined);
   const hasExplicitOverrideMagi = Boolean(householdOverride && householdOverride.projectedTaxableIncome === undefined && householdOverride.projectedMagi !== undefined);
@@ -1430,7 +1430,7 @@ function resolveHouseholdTaxRates(householdOverride, taxPackOverride) {
 
   const maxOwnerAge = Array.isArray(hh.investors) && hh.investors.length > 0
     ? Math.max(...hh.investors.map(inv => inv.ageAtYearEnd || inv.age || 0))
-    : 52;
+    : 46;
 
   return {
     taxYear: pack.taxYear,
@@ -1607,6 +1607,9 @@ function getMorningstarCategoryMapping() {
  */
 function getEffectiveHouseholdConfig() {
   if (__POS_UNIT_TEST_ISOLATION__) return CONFIG.HOUSEHOLD_CONFIG;
+  if (typeof globalThis !== 'undefined' && globalThis.LOCAL_HOUSEHOLD_OVERRIDE && globalThis.LOCAL_HOUSEHOLD_OVERRIDE.householdConfig) {
+    return Object.assign({}, CONFIG.HOUSEHOLD_CONFIG, globalThis.LOCAL_HOUSEHOLD_OVERRIDE.householdConfig);
+  }
   try {
     if (typeof PropertiesService !== 'undefined') {
       const raw = PropertiesService.getScriptProperties().getProperty('LOCAL_HOUSEHOLD_JSON');
@@ -1623,6 +1626,9 @@ function getEffectiveHouseholdConfig() {
 
 function getEffectiveDefaultAccounts() {
   if (__POS_UNIT_TEST_ISOLATION__) return CONFIG.DEFAULT_ACCOUNTS;
+  if (typeof globalThis !== 'undefined' && globalThis.LOCAL_HOUSEHOLD_OVERRIDE && Array.isArray(globalThis.LOCAL_HOUSEHOLD_OVERRIDE.accounts) && globalThis.LOCAL_HOUSEHOLD_OVERRIDE.accounts.length > 0) {
+    return globalThis.LOCAL_HOUSEHOLD_OVERRIDE.accounts;
+  }
   try {
     if (typeof PropertiesService !== 'undefined') {
       const raw = PropertiesService.getScriptProperties().getProperty('LOCAL_HOUSEHOLD_JSON');
@@ -2375,7 +2381,7 @@ function sanitizePortfolioSnapshot(rawSnapshot, options) {
   const sanitizedHousehold = {
     taxYear: String(srcHh.taxYear || '2026'),
     filingStatus: srcHh.filingStatus || 'mfj',
-    stateOfResidence: srcHh.stateOfResidence || 'FL',
+    stateOfResidence: srcHh.stateOfResidence || 'TX',
     propertyRegime: srcHh.propertyRegime || 'COMMON_LAW',
     employmentRegime: srcHh.employmentRegime || 'SELF_EMPLOYED',
     valuationBasis: srcHh.valuationBasis || 'DUAL_REPORTING',
@@ -2529,25 +2535,25 @@ const OSS_GOLDEN_FIXTURES = {
   },
   fixture_02_hnw_factor_8ticker: {
     fixtureId: 'fixture_02_hnw_factor_8ticker',
-    description: '$1.584M MFJ Florida Self-Employed Consultant, 8-ETF Core+Factor Policy, Phase 4 Ramp & § 199A QBI',
+    description: '$1.584M MFJ Self-Employed Consultant, 8-ETF Core+Factor Policy, Phase 4 Ramp & § 199A QBI',
     asOfDate: '2026-11-22',
     householdConfig: {
       taxYear: '2026',
       filingStatus: 'mfj',
-      stateOfResidence: 'FL',
+      stateOfResidence: 'TX',
       employmentRegime: 'SELF_EMPLOYED',
       projectedMagi: 250000,
       monthlyInflow: 3500,
       isPhase4Active: true,
       investors: [
-        { id: 'INV_A', name: 'OWNER-A', birthYearMonth: '1980-06', ageAtYearEnd: 52 },
-        { id: 'INV_B', name: 'OWNER-B', birthYearMonth: '1982-08', ageAtYearEnd: 49 }
+        { id: 'INV_A', name: 'OWNER-A', birthYearMonth: '1980-06', ageAtYearEnd: 46 },
+        { id: 'INV_B', name: 'OWNER-B', birthYearMonth: '1982-06', ageAtYearEnd: 44 }
       ]
     },
     accounts: [
-      { accountId: 'ACCT-TAX-01', custodian: 'Fidelity', owner: 'JOINT', ownerAge: 52, taxBucket: 'Taxable', specIdActive: true, dripDisabled: true, autoEtfBuysDisabled: true, planMenuCleared: true, history30dLogged: true, fractionalSupported: true },
-      { accountId: 'ACCT-TRAD-02', custodian: 'Fidelity', owner: 'OWNER-B', ownerAge: 49, taxBucket: 'Tax-Deferred', specIdActive: true, dripDisabled: true, autoEtfBuysDisabled: true, planMenuCleared: true, history30dLogged: true, fractionalSupported: true },
-      { accountId: 'ACCT-ROTH-03', custodian: 'Schwab', owner: 'OWNER-A', ownerAge: 52, taxBucket: 'Tax-Free', specIdActive: true, dripDisabled: true, autoEtfBuysDisabled: true, planMenuCleared: true, history30dLogged: true, fractionalSupported: false }
+      { accountId: 'ACCT-TAX-01', custodian: 'Fidelity', owner: 'JOINT', ownerAge: 46, taxBucket: 'Taxable', specIdActive: true, dripDisabled: true, autoEtfBuysDisabled: true, planMenuCleared: true, history30dLogged: true, fractionalSupported: true },
+      { accountId: 'ACCT-TRAD-02', custodian: 'Fidelity', owner: 'OWNER-B', ownerAge: 44, taxBucket: 'Tax-Deferred', specIdActive: true, dripDisabled: true, autoEtfBuysDisabled: true, planMenuCleared: true, history30dLogged: true, fractionalSupported: true },
+      { accountId: 'ACCT-ROTH-03', custodian: 'Schwab', owner: 'OWNER-A', ownerAge: 46, taxBucket: 'Tax-Free', specIdActive: true, dripDisabled: true, autoEtfBuysDisabled: true, planMenuCleared: true, history30dLogged: true, fractionalSupported: false }
     ],
     lots: [
       { lotId: 'L1', accountId: 'ACCT-TAX-01', taxBucket: 'Taxable', ticker: 'VTI', slotId: 'EQ_US_CORE', shares: 600, price: 340.02, marketValue: 204012, costBasis: 180000, acquisitionDate: '2024-02-01', daysHeld: 660, holdingPeriod: 'Long-Term', glDollar: 24012, glPct: 0.1334, unrealizedPct: 0.1334 },
@@ -4365,7 +4371,7 @@ function _buildLiquidityTaxPlannersTab(sheet) {
   sheet.getRange('A43:H43').merge().setValue('5. Consulting ↔ W-2 Employer Plan Switchover & Shared IRC § 402(g) Deferral Planner (FEAT-14)')
     .setBackground('#cfe2f3').setFontWeight('bold');
   sheet.getRange('A44:D50').setValues([
-    ['Transitioning Owner Current Age:', 49, 'Employment Regime (SELF / HYBRID / W2):', 'SELF_EMPLOYED'],
+    ['Transitioning Owner Current Age:', 46, 'Employment Regime (SELF / HYBRID / W2):', 'SELF_EMPLOYED'],
     ['YTD Solo 401(k) Employee Deferral ($):', 0, 'Projected Net Consulting QBI ($):', 250000],
     ['YTD W-2 Employer 401(k) Deferral ($):', 0, 'Projected W-2 Salary + Spouse Wages ($):', 0],
     ['2026 Statutory § 402(g) Limit (Age-Adj):', '=IFS(AND(B44>=60,B44<=63), 35750, B44>=50, 32500, TRUE, 24500)', 'Separate Solo Profit-Sharing Cap (20% QBI):', '=MIN(0.20*D45, MAX(0, 72000-B45))'],
@@ -4641,9 +4647,9 @@ function _buildStagedDeploymentPlanTab(sheet, accountsOverride) {
   const taxDcaLabel = roles.taxDcaFrac || 'ACCT-TAX-02';
 
   const waveRows = [
-    ['Wave 1', 'Trade: Mon, Nov 23, 2026\nT-1 Prep: Pre-Market', `HSA + Solo Roth + SCHP TIPS + 1/3 Roth Eq + Div\nAccts: ${sfx(roles.hsa)}, ${sfx(roles.soloRoth)}, ${sfx(roles.rothIraB)}, ${sfx(roles.rothIraA)}, ${taxDcaLabel}`, pCap(0, 140000, 125000), `=IF(${fW1Done},"COMPLETED","NEXT DUE")`, '• T+0: Place orders 10:00–11:30 ET; set DRIP=No\n• T+1 (Tue Nov 24): Run Menu #6 Sync -> auto-completes!'],
+    ['Wave 1', 'Trade: Mon, Nov 23, 2026\nT-1 Prep: Pre-Market', `HSA + Solo Roth + SCHP TIPS + 1/3 Roth Eq + Div\nAccts: ${sfx(roles.hsa)}, ${sfx(roles.soloRoth)}, ${sfx(roles.rothIraB)}, ${sfx(roles.rothIraA)}, ${taxDcaLabel}`, pCap(0, 100000, 100000), `=IF(${fW1Done},"COMPLETED","NEXT DUE")`, '• T+0: Place orders 10:00–11:30 ET; set DRIP=No\n• T+1 (Tue Nov 24): Run Menu #6 Sync -> auto-completes!'],
     ['Wave 2', 'Trade: Thu, Dec 17, 2026\nT-1 Prep: Wed, Dec 16', `Day 31 Wash-Sale Clear: 100% SCHR + 2/3 Roth Eq (AVUV)\nAccts: ${sfx(roles.soloTrad)}, ${sfx(roles.tradIraA)}, ${sfx(roles.tradIraB)}, ${sfx(roles.rothIraB)}, ${sfx(roles.rothIraA)}`, pCap(1, 150000, 100000), `=IF(${fW2Done},"COMPLETED",IF(E8="COMPLETED","NEXT DUE","SCHEDULED"))`, '• T-1 (Dec 16 <4pm): Sell SWVXX in Schwab IRAs\n• T+1 (Dec 18): Sync Menu #6; confirm Solo 401k mode by Dec 31'],
-    ['Wave 3', 'Trade: Wed, Jan 20, 2027\nT-1 Prep: Tue, Jan 19', `Finish All 7 Qualified Accts (AVLV + ITOT) + ${taxDcaLabel}\nAccts: ${sfx(roles.rothIraA)}, ${sfx(roles.rothIraB)} (Qual 100%!) + ${taxDcaLabel}`, pCap(2, 0, 150000), `=IF(${fW3Done},"COMPLETED",IF(E9="COMPLETED","NEXT DUE","SCHEDULED"))`, '• T-1 (Jan 19 <4pm): Sell remaining IRA SWVXX\n• T+1 (Jan 21): Verify ITOT DRIP=No; drop Tax CSV (Menu #7)'],
+    ['Wave 3', 'Trade: Wed, Jan 20, 2027\nT-1 Prep: Tue, Jan 19', `Finish All 7 Qualified Accts (AVLV + ITOT) + ${taxDcaLabel}\nAccts: ${sfx(roles.rothIraA)}, ${sfx(roles.rothIraB)} (Qual 100%!) + ${taxDcaLabel}`, pCap(2, 0, 100000), `=IF(${fW3Done},"COMPLETED",IF(E9="COMPLETED","NEXT DUE","SCHEDULED"))`, '• T-1 (Jan 19 <4pm): Sell remaining IRA SWVXX\n• T+1 (Jan 21): Verify ITOT DRIP=No; drop Tax CSV (Menu #7)'],
     ['Wave 4', 'Trade: Tue, Feb 23, 2027\nT-1 Prep: Mon, Feb 22', `${taxP4Label} Taxable Tranche 1 of 5 (20% of P4 Cash)\nAcct: ${taxP4Label} -> VXUS / AVDV / VTI`, pCap(3, 0, 100000), `=IF(${fW4Done},"COMPLETED",IF(E10="COMPLETED","NEXT DUE","SCHEDULED"))`, `• T-1 (Feb 22 <4pm): Sell SWVXX tranche in ${taxP4Sfx}\n• T+1 (Feb 24): Sync Menu #6 & confirm DRIP=No on ETFs`],
     ['Wave 5', 'Trade: Tue, Mar 23, 2027\nT-1 Prep: Mon, Mar 22', `${taxP4Label} Taxable Tranche 2 of 5 (25% of Rem P4)\nAcct: ${taxP4Label} + Q1 Menu #5 Drift Check`, pCap(4, 0, 100000), `=IF(${fW5Done},"COMPLETED",IF(E11="COMPLETED","NEXT DUE","SCHEDULED"))`, '• T-1 (Mar 22 <4pm): Sell SWVXX tranche (dodges Good Fri)\n• T+1 (Mar 24): Run Q1 Menu #5 & #14 SpecID 90d Audit'],
     ['Wave 6', 'Trade: Tue, Apr 20, 2027\nT-1 Prep: Mon, Apr 19', `${taxP4Label} Taxable Tranche 3 of 5 (33.3% of Rem P4)\nAcct: ${taxP4Label} -> VXUS / AVDV / VTI`, pCap(5, 0, 100000), `=IF(${fW6Done},"COMPLETED",IF(E12="COMPLETED","NEXT DUE","SCHEDULED"))`, `• T-1 (Apr 19 <4pm): Sell SWVXX tranche in ${taxP4Sfx}\n• T+1 (Apr 21): Run Menu #6 SimpleFIN Sync`],
@@ -4790,6 +4796,8 @@ function runMonthlyContributionEngine(depositAmount, targetAccountId, mockContex
     isPhase4Active: isPhase4Active,
     policyParams: mockContext && mockContext.policyParams ? mockContext.policyParams : null,
     partnerVerification: mockContext && mockContext.partnerVerification ? mockContext.partnerVerification : null,
+    strategyMatrix: mockContext && mockContext.strategyMatrix ? mockContext.strategyMatrix : null,
+    archetypeId: mockContext && mockContext.archetypeId ? mockContext.archetypeId : null,
     prices: mockContext && mockContext.prices ? mockContext.prices : null,
     quotes: mockContext && mockContext.quotes ? mockContext.quotes : null,
     asOfDate: mockContext && mockContext.asOfDate ? mockContext.asOfDate : null,
@@ -4899,8 +4907,12 @@ function computeSection8Targets(totalInvestable, vTax, vTrad, vRoth, options) {
   const taxableShare = P > 0 ? (vTax / P) : 0;
   const isAboveCapacity = taxableShare >= capacityLimit;
 
+  const activeMatrix = Array.isArray(opts.strategyMatrix) && opts.strategyMatrix.length > 0
+    ? opts.strategyMatrix
+    : CONFIG.STRATEGY_MATRIX;
   const householdTargets = {};
-  CONFIG.STRATEGY_MATRIX.forEach(s => {
+  activeMatrix.forEach(s => {
+    if (!s || !s.slotId) return;
     householdTargets[s.slotId] = s.pctPortfolio * P;
   });
 
@@ -4909,33 +4921,33 @@ function computeSection8Targets(totalInvestable, vTax, vTrad, vRoth, options) {
     EQ_INTL_CORE: 0, EQ_INTL_SCV: 0, EQ_US_CORE: 0,
     EQ_US_LCV: 0, EQ_US_SCV: 0, FI_TREAS: 0, FI_TIPS: 0
   };
-  taxAlloc.EQ_INTL_CORE = Math.min(vTax, householdTargets.EQ_INTL_CORE);
+  taxAlloc.EQ_INTL_CORE = Math.min(vTax, householdTargets.EQ_INTL_CORE || 0);
   const r1 = Math.max(0, vTax - taxAlloc.EQ_INTL_CORE);
 
-  taxAlloc.EQ_INTL_SCV = Math.min(r1, householdTargets.EQ_INTL_SCV);
+  taxAlloc.EQ_INTL_SCV = Math.min(r1, householdTargets.EQ_INTL_SCV || 0);
   const r2 = Math.max(0, r1 - taxAlloc.EQ_INTL_SCV);
 
-  taxAlloc.EQ_US_CORE = Math.min(r2, householdTargets.EQ_US_CORE);
+  taxAlloc.EQ_US_CORE = Math.min(r2, householdTargets.EQ_US_CORE || 0);
   const r3 = Math.max(0, r2 - taxAlloc.EQ_US_CORE);
 
   if (r3 > 0 && dflvVerified) {
-    taxAlloc.EQ_US_LCV = Math.min(r3, householdTargets.EQ_US_LCV);
+    taxAlloc.EQ_US_LCV = Math.min(r3, householdTargets.EQ_US_LCV || 0);
   }
   const r4 = Math.max(0, r3 - taxAlloc.EQ_US_LCV);
 
   if (r4 > 0 && dfsvVerified && dfsvRetired) {
-    taxAlloc.EQ_US_SCV = Math.min(r4, householdTargets.EQ_US_SCV);
+    taxAlloc.EQ_US_SCV = Math.min(r4, householdTargets.EQ_US_SCV || 0);
   }
 
   // 2. Remaining Qualified Pool Targets (Q_s = Household_s - Tax_s)
   const qualRem = {
-    FI_TREAS: householdTargets.FI_TREAS,
-    FI_TIPS: householdTargets.FI_TIPS,
-    EQ_US_CORE: Math.max(0, householdTargets.EQ_US_CORE - taxAlloc.EQ_US_CORE),
-    EQ_US_LCV: Math.max(0, householdTargets.EQ_US_LCV - taxAlloc.EQ_US_LCV),
-    EQ_US_SCV: Math.max(0, householdTargets.EQ_US_SCV - taxAlloc.EQ_US_SCV),
-    EQ_INTL_CORE: Math.max(0, householdTargets.EQ_INTL_CORE - taxAlloc.EQ_INTL_CORE),
-    EQ_INTL_SCV: Math.max(0, householdTargets.EQ_INTL_SCV - taxAlloc.EQ_INTL_SCV)
+    FI_TREAS: householdTargets.FI_TREAS || 0,
+    FI_TIPS: householdTargets.FI_TIPS || 0,
+    EQ_US_CORE: Math.max(0, (householdTargets.EQ_US_CORE || 0) - taxAlloc.EQ_US_CORE),
+    EQ_US_LCV: Math.max(0, (householdTargets.EQ_US_LCV || 0) - taxAlloc.EQ_US_LCV),
+    EQ_US_SCV: Math.max(0, (householdTargets.EQ_US_SCV || 0) - taxAlloc.EQ_US_SCV),
+    EQ_INTL_CORE: Math.max(0, (householdTargets.EQ_INTL_CORE || 0) - taxAlloc.EQ_INTL_CORE),
+    EQ_INTL_SCV: Math.max(0, (householdTargets.EQ_INTL_SCV || 0) - taxAlloc.EQ_INTL_SCV)
   };
 
   // 3. Traditional Pre-Tax Fill Order: SCHR -> SCHP -> ITOT -> AVLV -> AVUV (-> Intl overflow)
@@ -4971,6 +4983,7 @@ function computeSection8Targets(totalInvestable, vTax, vTrad, vRoth, options) {
     itotBuffer,
     netDepositHeadroom,
     householdTargets,
+    strategyMatrix: activeMatrix,
     taxAlloc,
     tradAlloc,
     rothAlloc
@@ -5005,10 +5018,16 @@ function generateAccountConstrainedOrders(params) {
 
   // Include new cash arrival in pro-forma bucket & total if not already in Tab 03 cash rows
   const totalInvestable = totalInvestablePre > 0 ? totalInvestablePre : deployableCash;
+  const strategyMatrix = Array.isArray(params.strategyMatrix) && params.strategyMatrix.length > 0
+    ? params.strategyMatrix
+    : (params.archetypeId && typeof resolveStrategyMatrixForArchetype === 'function'
+      ? resolveStrategyMatrixForArchetype(params.archetypeId, params.targetEquityPct)
+      : null);
   const sec8 = computeSection8Targets(totalInvestable, vTaxPre, vTradPre, vRothPre, {
     ss,
     policyParams: params.policyParams,
-    partnerVerification: params.partnerVerification
+    partnerVerification: params.partnerVerification,
+    strategyMatrix
   });
 
   if (params.applySizeBand === true && sizePolicy.holdInReserve) {
@@ -5037,7 +5056,7 @@ function generateAccountConstrainedOrders(params) {
     };
   }
 
-  const eligibleSlots = _getEligibleSlotsForBucket(normBucket, sec8);
+  const eligibleSlots = _getEligibleSlotsForBucket(normBucket, sec8, strategyMatrix);
   const candidateItems = [];
 
   for (const slot of eligibleSlots) {
@@ -5387,14 +5406,19 @@ function _getQualifiedTickerForSlot(slot) {
   return slot.primaryTicker;
 }
 
-function _getEligibleSlotsForBucket(normBucket, sec8) {
+function _getEligibleSlotsForBucket(normBucket, sec8, strategyMatrix) {
+  const activeMatrix = Array.isArray(strategyMatrix) && strategyMatrix.length > 0
+    ? strategyMatrix
+    : ((sec8 && Array.isArray(sec8.strategyMatrix) && sec8.strategyMatrix.length > 0) ? sec8.strategyMatrix : CONFIG.STRATEGY_MATRIX);
+  const slotSet = new Set(activeMatrix.map(s => s && s.slotId).filter(Boolean));
+
   if (normBucket === 'Taxable') {
-    const list = CONFIG.STRATEGY_MATRIX.filter(
+    const list = activeMatrix.filter(
       s => s.slotId === 'EQ_INTL_CORE' || s.slotId === 'EQ_INTL_SCV' || s.slotId === 'EQ_US_CORE'
     );
     if (sec8 && sec8.isAboveCapacity) {
-      const lcv = CONFIG.STRATEGY_MATRIX.find(s => s.slotId === 'EQ_US_LCV');
-      const scv = CONFIG.STRATEGY_MATRIX.find(s => s.slotId === 'EQ_US_SCV');
+      const lcv = activeMatrix.find(s => s.slotId === 'EQ_US_LCV');
+      const scv = activeMatrix.find(s => s.slotId === 'EQ_US_SCV');
       if (lcv && sec8.dflvUnlocked) list.push({ ...lcv, primaryTicker: 'DFLV' });
       if (scv && sec8.dfsvUnlocked) list.push({ ...scv, primaryTicker: 'DFSV' });
     }
@@ -5403,15 +5427,15 @@ function _getEligibleSlotsForBucket(normBucket, sec8) {
   if (normBucket === 'Tax-Deferred') {
     const slots = ['FI_TREAS', 'FI_TIPS', 'EQ_US_CORE', 'EQ_US_LCV', 'EQ_US_SCV'];
     return slots
-      .filter(id => !sec8 || (sec8.tradAlloc[id] || 0) > 0 || ['FI_TREAS', 'FI_TIPS', 'EQ_US_CORE'].includes(id))
-      .map(id => CONFIG.STRATEGY_MATRIX.find(s => s.slotId === id))
+      .filter(id => slotSet.has(id) && (!sec8 || (sec8.tradAlloc[id] || 0) > 0 || ['FI_TREAS', 'FI_TIPS', 'EQ_US_CORE'].includes(id)))
+      .map(id => activeMatrix.find(s => s.slotId === id))
       .filter(Boolean);
   }
   if (normBucket === 'Tax-Free') {
     const slots = ['EQ_US_SCV', 'EQ_US_LCV', 'EQ_US_CORE', 'FI_TREAS', 'FI_TIPS'];
     return slots
-      .filter(id => !sec8 || (sec8.rothAlloc[id] || 0) > 0 || ['EQ_US_SCV', 'EQ_US_LCV'].includes(id))
-      .map(id => CONFIG.STRATEGY_MATRIX.find(s => s.slotId === id))
+      .filter(id => slotSet.has(id) && (!sec8 || (sec8.rothAlloc[id] || 0) > 0 || ['EQ_US_SCV', 'EQ_US_LCV'].includes(id)))
+      .map(id => activeMatrix.find(s => s.slotId === id))
       .filter(Boolean);
   }
   return [];
@@ -6229,7 +6253,7 @@ function routeNewMonthlySavingsPreTransfer(params) {
   let switchEval = null;
   if (typeof evaluateW2EmployerSwitchoverAnd402g === 'function' && (p.w2Wages !== undefined || p.projectedConsultingNetQbi !== undefined || p.priorYearFicaWagesUsd !== undefined)) {
     switchEval = evaluateW2EmployerSwitchoverAnd402g({
-      ownerAge: parseInt(p.ownerAge || hhCfg.ownerAge, 10) || 49,
+      ownerAge: parseInt(p.ownerAge || hhCfg.ownerAge, 10) || 44,
       employmentRegime: p.employmentRegime || hhCfg.employmentRegime || 'HYBRID_W2_AND_CONSULTING',
       w2Wages: parseFloat(p.w2Wages) || 0,
       otherOrdinaryIncome: parseFloat(p.spouseWagesOrOtherOrd) || 0,
@@ -10285,7 +10309,39 @@ function solveTaxBudgetedTaxableRebalance(params) {
   const accounts = Array.isArray(p.accounts) && p.accounts.length > 0 ? p.accounts : (CONFIG.DEFAULT_ACCOUNTS || []);
   const txns = Array.isArray(p.txns) ? p.txns : [];
   const hh = Object.assign({}, (typeof getEffectiveHouseholdConfig === 'function' ? getEffectiveHouseholdConfig() : CONFIG.HOUSEHOLD_CONFIG), p.householdCfg || {});
-  const pack = p.taxPack || (typeof resolveStatutoryTaxPack === 'function' ? resolveStatutoryTaxPack(p.taxYear || hh.taxYear || '2026', { policyParams, ss }).pack : {});
+  const tpRes = (typeof _resolvePackForPlanner === 'function')
+    ? _resolvePackForPlanner(p, hh, { policyParams, ss })
+    : (() => {
+      const yr = String(p.planningTaxYear || p.taxYear || (typeof resolveActiveTaxYear === 'function' ? resolveActiveTaxYear({ planningTaxYear: p.planningTaxYear || p.taxYear, asOfDate: p.asOfDate, householdConfig: hh }).activeTaxYear : '2026'));
+      const rtp = typeof resolveStatutoryTaxPack === 'function' ? resolveStatutoryTaxPack(yr, { policyParams, ss }) : { paused: false, status: 'SYNTHETIC', pack: {} };
+      return { yrInfo: { activeTaxYear: yr, taxYearSettingStale: false, warningMessage: '' }, resolvedTp: rtp, pack: p.taxPack || rtp.pack || {} };
+    })();
+  const { yrInfo, resolvedTp, pack } = tpRes;
+  if (resolvedTp && resolvedTp.paused && !p.taxPack) {
+    return {
+      status: 'TAX_PACK_MISSING_FOR_YEAR',
+      blockedBySafeMode: false,
+      activeTaxYear: yrInfo.activeTaxYear,
+      taxPackStatus: resolvedTp.status,
+      selectedSales: [],
+      reinvestBuys: [],
+      blockedTickets: [],
+      proceedsByAccount: {},
+      reinvestedByAccount: {},
+      skippedNearLtLots: [],
+      skippedStepUpLots: [],
+      skippedWashLots: [],
+      realizedGainUsd: 0,
+      netShortTermGainLossUsd: 0,
+      netLongTermGainLossUsd: 0,
+      netTaxableStGainUsd: 0,
+      netTaxableLtGainUsd: 0,
+      estimatedTaxUsd: 0,
+      driftBeforePct: 0,
+      driftAfterPct: 0,
+      summary: `TAX PACK PAUSED (${yrInfo.activeTaxYear}): Statutory tax pack missing; Taxable rebalancing paused until tax pack is loaded.`
+    };
+  }
   const rates = typeof resolveHouseholdTaxRates === 'function' ? resolveHouseholdTaxRates(hh, pack) : { combinedLtcgRate: 0.188, combinedOrdRate: 0.24, fedOrdRate: 0.24, niitRate: 0.038 };
   const stLtGapDays = p.stLtGapDays !== undefined ? Math.max(0, parseInt(p.stLtGapDays, 10) || 0) : (parseInt(getPolicyParam(policyParams, 'TAXABLE_REBAL_ST_LT_GAP_DAYS', 60), 10) || 60);
   const minTradeUsd = p.minTradeUsd !== undefined ? Math.max(10, parseFloat(p.minTradeUsd) || 250) : 250;
@@ -10508,6 +10564,8 @@ function solveTaxBudgetedTaxableRebalance(params) {
   const soldLotIds = new Set();
   const soldLossFamilies = new Set();
   let realizedGainUsd = 0;
+  let realizedStGainLossUsd = 0;
+  let realizedLtGainLossUsd = 0;
   let estimatedTaxUsd = 0;
   let cashGeneratedUsd = 0;
 
@@ -10566,6 +10624,11 @@ function solveTaxBudgetedTaxableRebalance(params) {
     slotMv[c.slotId] = Math.max(0, fromCents(toCents(slotMv[c.slotId] - sellProceeds)));
     remainingGainBudget = fromCents(toCents(remainingGainBudget - sellGain));
     realizedGainUsd = fromCents(toCents(realizedGainUsd + sellGain));
+    if (c.isLongTerm) {
+      realizedLtGainLossUsd = fromCents(toCents(realizedLtGainLossUsd + sellGain));
+    } else {
+      realizedStGainLossUsd = fromCents(toCents(realizedStGainLossUsd + sellGain));
+    }
     estimatedTaxUsd = fromCents(toCents(estimatedTaxUsd + sellTax));
     cashGeneratedUsd = fromCents(toCents(cashGeneratedUsd + sellProceeds));
 
@@ -10621,6 +10684,16 @@ function solveTaxBudgetedTaxableRebalance(params) {
       const newGain = fromCents(toCents(newProceeds * alt.gainPerDollar));
       const newTax = fromCents(toCents(Math.max(0, newGain) * alt.effRate));
       realizedGainUsd = fromCents(toCents(realizedGainUsd - cur.realizedGainUsd + newGain));
+      if (cur.holdingPeriod === 'Long-Term') {
+        realizedLtGainLossUsd = fromCents(toCents(realizedLtGainLossUsd - cur.realizedGainUsd));
+      } else {
+        realizedStGainLossUsd = fromCents(toCents(realizedStGainLossUsd - cur.realizedGainUsd));
+      }
+      if (alt.isLongTerm) {
+        realizedLtGainLossUsd = fromCents(toCents(realizedLtGainLossUsd + newGain));
+      } else {
+        realizedStGainLossUsd = fromCents(toCents(realizedStGainLossUsd + newGain));
+      }
       estimatedTaxUsd = fromCents(toCents(estimatedTaxUsd - cur.estimatedTaxUsd + newTax));
       cashGeneratedUsd = fromCents(toCents(cashGeneratedUsd - cur.proceedsUsd + newProceeds));
       selectedSales[idx] = Object.assign({}, cur, {
@@ -10782,8 +10855,23 @@ function solveTaxBudgetedTaxableRebalance(params) {
   }
 
   const driftAfterPct = maxAbsDriftPct(slotMv);
+  // R312-09 / IRC § 1222 ST/LT gain & loss netting before tax estimate
+  let netTaxableStGainUsd = 0;
+  let netTaxableLtGainUsd = 0;
+  if (realizedStGainLossUsd < 0 && realizedLtGainLossUsd > 0) {
+    netTaxableLtGainUsd = Math.max(0, fromCents(toCents(realizedLtGainLossUsd + realizedStGainLossUsd)));
+  } else if (realizedLtGainLossUsd < 0 && realizedStGainLossUsd > 0) {
+    netTaxableStGainUsd = Math.max(0, fromCents(toCents(realizedStGainLossUsd + realizedLtGainLossUsd)));
+  } else {
+    netTaxableStGainUsd = Math.max(0, realizedStGainLossUsd);
+    netTaxableLtGainUsd = Math.max(0, realizedLtGainLossUsd);
+  }
+  const stTaxRate = rates.combinedOrdRate || 0.24;
+  const ltTaxRate = rates.combinedLtcgRate || 0.188;
   const netRealizedTaxableLossOffset = Math.max(0, fromCents(toCents(-realizedGainUsd)));
-  const estTaxFinal = realizedGainUsd <= 0 ? 0 : estimatedTaxUsd;
+  const estTaxFinal = realizedGainUsd <= 0
+    ? 0
+    : fromCents(toCents(netTaxableStGainUsd * stTaxRate + netTaxableLtGainUsd * ltTaxRate));
   const saleDesc = selectedSales.map(s => s.ticketText).join(' | ');
   const skipDesc = skippedNearLtLots.length > 0 ? ` | Skipped: ${skippedNearLtLots.map(x => x.reason).join(', ')}` : '';
   const blkDesc = blockedTickets.length > 0 ? ` | Blocked: ${blockedTickets.length} ticket(s)` : '';
@@ -10793,6 +10881,8 @@ function solveTaxBudgetedTaxableRebalance(params) {
 
   return {
     blockedBySafeMode: false,
+    activeTaxYear: yrInfo.activeTaxYear,
+    taxPackStatus: resolvedTp ? resolvedTp.status : 'SYNTHETIC',
     qualPassTradesCount: (qualPass.trades || []).length,
     preQualifiedMaxDriftPct,
     driftBeforePct,
@@ -10800,6 +10890,10 @@ function solveTaxBudgetedTaxableRebalance(params) {
     initialGainBudgetUsd,
     remainingGainBudgetUsd: remainingGainBudget,
     realizedGainUsd,
+    netShortTermGainLossUsd: realizedStGainLossUsd,
+    netLongTermGainLossUsd: realizedLtGainLossUsd,
+    netTaxableStGainUsd,
+    netTaxableLtGainUsd,
     netLossOffsetUsd: netRealizedTaxableLossOffset,
     estimatedTaxUsd: estTaxFinal,
     cashGeneratedUsd,
@@ -11199,7 +11293,7 @@ function _resolvePackForPlanner(params, hh, options) {
       asOfDate: p.asOfDate,
       householdConfig: hh
     })
-    : { activeTaxYear: String(p.planningTaxYear || p.taxYear || (hh && hh.taxYear) || '2026'), taxYearSettingStale: false, warningMessage: '' };
+    : { activeTaxYear: String(p.planningTaxYear || p.taxYear || '2026'), taxYearSettingStale: false, warningMessage: '' };
   const resolvedTp = resolveStatutoryTaxPack(yrInfo.activeTaxYear, {
     taxPackOverride: p.taxPack,
     policyParams: p.policyParams,
@@ -11325,11 +11419,12 @@ function evaluateAcaCliffGuardrail(params) {
  */
 function evaluateZeroPctLtcgAndRothOptimizer(params) {
   const p = params || {};
-  const hh = Object.assign({}, CONFIG.HOUSEHOLD_CONFIG, p.householdCfg || {});
-  const { resolvedTp, pack } = _resolvePackForPlanner(p, hh);
-  if (resolvedTp.paused) {
+  const hh = Object.assign({}, (typeof getEffectiveHouseholdConfig === 'function' ? getEffectiveHouseholdConfig() : CONFIG.HOUSEHOLD_CONFIG), p.householdCfg || {});
+  const { yrInfo, resolvedTp, pack } = _resolvePackForPlanner(p, hh);
+  if (resolvedTp.paused && !p.taxPack) {
     return {
       status: 'TAX_PACK_MISSING_FOR_YEAR',
+      activeTaxYear: yrInfo.activeTaxYear,
       taxPackStatus: resolvedTp.status,
       taxPackPaused: true,
       taxPackWarning: resolvedTp.bannerWarning,
@@ -11371,7 +11466,8 @@ function evaluateZeroPctLtcgAndRothOptimizer(params) {
     proposedLtcgHarvest: rawRoom0Pct,
     householdSize: p.householdSize || (Array.isArray(hh.investors) ? hh.investors.length : 2),
     stateCode: hh.stateOfResidence,
-    taxYear: p.taxYear || hh.taxYear || '2026',
+    taxYear: yrInfo.activeTaxYear,
+    asOfDate: p.asOfDate,
     taxPack: pack,
     enrolledInAcaMarketplace: Boolean(p.enrolledInAcaMarketplace),
     annualSubsidyAtRisk: p.annualSubsidyAtRisk,
@@ -11443,6 +11539,7 @@ function evaluateZeroPctLtcgAndRothOptimizer(params) {
 
   return {
     status: resolvedTp.status,
+    activeTaxYear: yrInfo.activeTaxYear,
     taxPackStatus: resolvedTp.status,
     taxPackPaused: false,
     taxPackWarning: resolvedTp.bannerWarning,
@@ -11468,7 +11565,7 @@ function evaluateEmploymentSwitchoverPlan(params) {
   const p = params || {};
   const { pack } = _resolvePackForPlanner(p, CONFIG.HOUSEHOLD_CONFIG);
   const caps = pack.retirementCaps || {};
-  const ownerAge = parseInt(p.ownerAge, 10) || 49;
+  const ownerAge = parseInt(p.ownerAge, 10) || 44;
   const regime = (p.employmentRegime || 'HYBRID_MIDYEAR').toUpperCase();
 
   const base402g = caps.elective402g || 24500;
@@ -11684,7 +11781,7 @@ function generateDecemberTaxChecklist(params) {
 
   const roles = (typeof resolveHouseholdAccountRoles === 'function') ? resolveHouseholdAccountRoles(accounts) : {};
   const soloOwnerAcct = accounts.find(a => a.accountId === roles.soloTrad || a.accountId === roles.soloRoth);
-  const ownerAge = p.ownerAge !== undefined ? parseInt(p.ownerAge, 10) : ((soloOwnerAcct && soloOwnerAcct.ownerAge) || 49);
+  const ownerAge = p.ownerAge !== undefined ? parseInt(p.ownerAge, 10) : ((soloOwnerAcct && soloOwnerAcct.ownerAge) || 44);
 
   const switchoverEval = evaluateEmploymentSwitchoverPlan({
     taxYear,
@@ -11820,13 +11917,15 @@ function generateDecemberTaxChecklist(params) {
     actionText: backdoorEval.summary
   });
 
-  // DEC-08 (FEAT-16 + R39-03): IRC § 6654 Quarterly Safe-Harbor & Dec 31 IRA Withholding Catch-Up
+  // DEC-08 (FEAT-16 + R39-03 + R312-05): IRC § 6654 Quarterly Safe-Harbor & Dec 31 IRA Withholding Catch-Up
   const estTaxEval = evaluateQuarterlyEstimatedTaxSafeHarbor({
     ss: p.ss,
     taxYear,
     planningTaxYear: p.planningTaxYear,
     asOfDate,
     householdCfg: hh,
+    accounts,
+    investorsOverride: p.investorsOverride,
     policyParams,
     taxPack: pack,
     priorYearTotalTaxUsd: p.priorYearTotalTaxUsd,
@@ -12303,10 +12402,24 @@ function getRmdStartAge(birthYear) {
  */
 function evaluateRmdQcdAndDecumulationPlan(params) {
   const p = params || {};
+  const ss = p.ss || (!__POS_UNIT_TEST_ISOLATION__ && typeof SpreadsheetApp !== 'undefined' && SpreadsheetApp.getActiveSpreadsheet ? SpreadsheetApp.getActiveSpreadsheet() : null);
   const hh = Object.assign({}, (typeof getEffectiveHouseholdConfig === 'function' ? getEffectiveHouseholdConfig() : CONFIG.HOUSEHOLD_CONFIG), p.householdCfg || {});
-  const { resolvedTp, pack } = _resolvePackForPlanner(p, hh, { carryForward: p.carryForwardTaxPack });
+  const { yrInfo, resolvedTp, pack } = _resolvePackForPlanner(p, hh, { carryForward: p.carryForwardTaxPack, ss });
+  if (resolvedTp.paused && !p.taxPack) {
+    return {
+      status: 'TAX_PACK_MISSING_FOR_YEAR',
+      activeTaxYear: yrInfo.activeTaxYear,
+      taxPackStatus: resolvedTp.status,
+      taxYear: parseInt(yrInfo.activeTaxYear, 10) || 2026,
+      owners: [],
+      warnings: [],
+      totalHouseholdRmd: 0,
+      totalEligibleDirectIraQcd: 0,
+      summary: `TAX PACK PAUSED (${yrInfo.activeTaxYear}): Statutory tax pack missing; RMD/QCD planner paused until tax pack is loaded.`
+    };
+  }
   const rates = resolveHouseholdTaxRates(hh, pack);
-  const taxYear = parseInt(p.taxYear || hh.taxYear || 2026, 10);
+  const taxYear = parseInt(yrInfo.activeTaxYear, 10) || 2026;
   const qcdAnnualLimitPerOwner = (pack.retirementCaps && pack.retirementCaps.qcdPerPerson) || 111000;
 
   const ownerSpecs = Array.isArray(p.owners) && p.owners.length > 0
@@ -12456,6 +12569,7 @@ function evaluateRmdQcdAndDecumulationPlan(params) {
   remSpend = Math.max(0, fromCents(toCents(remSpend - step5RothHsa)));
 
   return {
+    activeTaxYear: yrInfo.activeTaxYear,
     taxYear,
     taxPackStatus: resolvedTp.status,
     taxPackPaused: resolvedTp.paused,
@@ -13796,7 +13910,7 @@ function evaluateBackdoorRothAndProRataGuard(params) {
     ? p.investorsOverride
     : (Array.isArray(hh.investors) && hh.investors.length > 0
       ? hh.investors
-      : [{ id: 'INVESTOR_A', name: 'Partner A', ageAtYearEnd: 52, employmentStatus: hh.employmentRegime || 'SELF_EMPLOYED' }]);
+      : [{ id: 'INVESTOR_A', name: 'Partner A', ageAtYearEnd: 46, employmentStatus: hh.employmentRegime || 'SELF_EMPLOYED' }]);
 
   const balByAcctId = {};
   for (const h of holdings) {
@@ -13806,7 +13920,7 @@ function evaluateBackdoorRothAndProRataGuard(params) {
 
   const investorResults = rawInvestors.map((inv, idx) => {
     const label = inv.label || inv.name || inv.id || `Partner ${idx === 0 ? 'A' : 'B'}`;
-    const age = parseInt(inv.ageAtYearEnd || inv.age, 10) || 49;
+    const age = parseInt(inv.ageAtYearEnd || inv.age, 10) || 44;
     const annualIraCap = iraBaseLimit + (age >= 50 ? iraCatchUp50 : 0);
     const plannedBackdoorUsd = inv.plannedBackdoorAmount !== undefined
       ? Math.max(0, parseFloat(inv.plannedBackdoorAmount) || 0)
@@ -13988,7 +14102,7 @@ function evaluateQuarterlyEstimatedTaxSafeHarbor(params) {
       priorYearAgiUsd: hasNum(rawPriorAgi) ? parseFloat(rawPriorAgi) : ''
     }, {
       demoMode: isDemo,
-      demoDefaults: { priorYearTotalTaxUsd: 110000, ytdPaymentsProvided: true, priorYearAgiUsd: 250000 }
+      demoDefaults: { priorYearTotalTaxUsd: 55000, ytdPaymentsProvided: true, priorYearAgiUsd: 250000 }
     })
     : { status: (hasNum(rawPriorTax) && hasPaymentsProvided) ? 'OK' : 'NEEDS_INPUT', missing: [], assumed: [], badge: '' };
 
@@ -14033,7 +14147,7 @@ function evaluateQuarterlyEstimatedTaxSafeHarbor(params) {
   const priorYearAgiUsd = hasNum(rawPriorAgi)
     ? Math.max(0, parseFloat(rawPriorAgi) || 0)
     : (isDemo ? (parseFloat(hh.projectedMagi) || 250000) : 0);
-  const priorYearTotalTaxUsd = hasNum(rawPriorTax) ? Math.max(0, parseFloat(rawPriorTax) || 0) : 110000;
+  const priorYearTotalTaxUsd = hasNum(rawPriorTax) ? Math.max(0, parseFloat(rawPriorTax) || 0) : 55000;
   const safeHarborAgiCutoff = status === 'mfs' ? 75000 : 150000;
   const safeHarborPriorPct = priorYearAgiUsd > safeHarborAgiCutoff ? 1.10 : 1.00;
   const priorYearSafeHarborUsd = fromCents(toCents(priorYearTotalTaxUsd * safeHarborPriorPct));
@@ -14196,7 +14310,64 @@ function evaluateQuarterlyEstimatedTaxSafeHarbor(params) {
   const deMinimisExempt = (currentYearIncomeKnown && currentYearProjectedTaxUsd > 0) ? (netTaxRemainingUsd < 1000) : false;
   const q4AmountDueJan15Usd = deMinimisExempt ? 0 : q4Row.shortfallUsd;
   const earlyQuarterShortfallUsd = Math.max(quarters[0].shortfallUsd, quarters[1].shortfallUsd, quarters[2].shortfallUsd);
-  const iraWithholdingCatchUpSuggestedUsd = q4AmountDueJan15Usd;
+
+  // R312-05: IRA withholding catch-up (§ 6654(g)) is penalty-free ONLY if Trad/Rollover/SEP IRA owner >= 59.5 on Dec 31
+  const acctSource = Array.isArray(p.accounts) && p.accounts.length > 0
+    ? p.accounts
+    : (typeof resolveActiveAccountsConfig === 'function' ? resolveActiveAccountsConfig() : (CONFIG.DEFAULT_ACCOUNTS || []));
+  const invList = Array.isArray(p.investorsOverride) && p.investorsOverride.length > 0
+    ? p.investorsOverride
+    : (Array.isArray(hh.investors) ? hh.investors : []);
+  const calcAgeAtDec31 = (birthYm, rawAge) => {
+    const s = String(birthYm || '').trim();
+    const m = /^(\d{4})-(\d{2})$/.exec(s);
+    if (m) {
+      const by = parseInt(m[1], 10);
+      const bm = parseInt(m[2], 10);
+      if (by > 1900 && bm >= 1 && bm <= 12) {
+        return (taxYear - by) + ((12 - bm) / 12);
+      }
+    }
+    const n = parseFloat(rawAge);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  };
+  const tradIraAccts = acctSource.filter(a => {
+    if (!a) return false;
+    const bucket = typeof normalizeTaxBucket === 'function' ? normalizeTaxBucket(a.taxBucket || '') : String(a.taxBucket || '');
+    const roleUp = String(a.role || a.accountType || '').toUpperCase();
+    const nameUp = String(a.accountName || a.accountId || '').toUpperCase();
+    return /TRAD|ROLLOVER|SEP/.test(roleUp) || (/IRA/.test(nameUp) && !/ROTH/.test(nameUp) && bucket === 'Tax-Deferred');
+  });
+  const iraOwnerAges = [];
+  if (p.iraOwnerAge !== undefined && p.iraOwnerAge !== null && isFinite(parseFloat(p.iraOwnerAge))) {
+    iraOwnerAges.push(parseFloat(p.iraOwnerAge));
+  }
+  tradIraAccts.forEach(a => {
+    let matchedInv = null;
+    if (typeof _matchAccountToInvestor === 'function' && invList.length > 0) {
+      matchedInv = invList.find(inv => _matchAccountToInvestor(a, inv, invList)) || null;
+    }
+    const ageVal = calcAgeAtDec31(
+      a.ownerBirthYearMonth || (matchedInv && matchedInv.birthYearMonth),
+      a.ownerAge !== undefined ? a.ownerAge : (matchedInv && (matchedInv.ageAtYearEnd !== undefined ? matchedInv.ageAtYearEnd : matchedInv.age))
+    );
+    if (ageVal !== null) iraOwnerAges.push(ageVal);
+  });
+  if (iraOwnerAges.length === 0) {
+    invList.forEach(inv => {
+      const ageVal = calcAgeAtDec31(inv && inv.birthYearMonth, inv && (inv.ageAtYearEnd !== undefined ? inv.ageAtYearEnd : inv.age));
+      if (ageVal !== null) iraOwnerAges.push(ageVal);
+    });
+  }
+  const iraOwnerAgeDec31 = Number((iraOwnerAges.length > 0 ? Math.max(...iraOwnerAges) : 46).toFixed(2));
+  const iraWithholdingPenaltyFreeEligible = iraOwnerAgeDec31 >= 59.5;
+  const iraWithholdingCatchUpSuggestedUsd = (q4AmountDueJan15Usd > 0 && iraWithholdingPenaltyFreeEligible)
+    ? q4AmountDueJan15Usd
+    : 0;
+  const iraWithholdingText = iraWithholdingPenaltyFreeEligible
+    ? `Alternative: withhold $${Math.round(iraWithholdingCatchUpSuggestedUsd).toLocaleString()} from Trad IRA before ${taxYear}-12-31 (credited evenly across all 4 quarters, § 6654(g); owner age ${iraOwnerAgeDec31.toFixed(1)} >= 59.5 penalty-free).`
+    : `IRA withholding caveat (age ${iraOwnerAgeDec31.toFixed(1)} < 59.5 on ${taxYear}-12-31): § 6654(g) Trad IRA withholding is NOT penalty-free unless you replace the gross amount from other cash within 60 days (limit: one indirect rollover per 12 months under IRC § 408(d)(3)(B)); otherwise 10% IRC § 72(t) penalty applies.`;
+
   const stateEstimatedTaxDueUsd = (stateProf.ordRate || 0) > 0
     ? fromCents(toCents(Math.max(0, (baseOrdIncomeUsd + rothConvUsd - halfSeDeductionUsd - stdDed) * stateProf.ordRate + (realizedLtcgUsd + dividendsQualUsd) * (stateProf.ltcgRate || 0)) - (parseFloat(p.statePaidYtdUsd) || 0)))
     : 0;
@@ -14205,7 +14376,7 @@ function evaluateQuarterlyEstimatedTaxSafeHarbor(params) {
   const curYrNote = !currentYearIncomeKnown ? ' (current-year income not entered, using prior-year safe harbor)' : '';
   const seNote = seTaxUsd > 0 ? ` [Incl. § 1401 SE tax $${Math.round(seTaxUsd).toLocaleString()}${additionalMedicareTaxUsd > 0 ? ', Addl Med $' + Math.round(additionalMedicareTaxUsd).toLocaleString() : ''}${baseFedDetails.qbiDeductionUsd > 0 ? ', § 199A QBI ded $' + Math.round(baseFedDetails.qbiDeductionUsd).toLocaleString() : ''}]` : '';
   const summary = q4AmountDueJan15Usd > 0
-    ? `${badgePrefix}⚠️ Q4 ESTIMATE (due ${q4Row.dueDate}): pay $${Math.round(q4AmountDueJan15Usd).toLocaleString()} federal.${curYrNote}${seNote} YTD paid $${Math.round(totalPaidYtdUsd).toLocaleString()} vs safe-harbor $${Math.round(requiredAnnualPaymentUsd).toLocaleString()} (${Math.round(safeHarborPriorPct * 100)}% prior-yr / 90% cur-yr${annualizeIncome ? ', Annualized § 6654(d)(2)' : ''}). Alternative: withhold $${Math.round(iraWithholdingCatchUpSuggestedUsd).toLocaleString()} from Trad IRA before ${taxYear}-12-31 (credited evenly across all 4 quarters, § 6654(g)).`
+    ? `${badgePrefix}⚠️ Q4 ESTIMATE (due ${q4Row.dueDate}): pay $${Math.round(q4AmountDueJan15Usd).toLocaleString()} federal.${curYrNote}${seNote} YTD paid $${Math.round(totalPaidYtdUsd).toLocaleString()} vs safe-harbor $${Math.round(requiredAnnualPaymentUsd).toLocaleString()} (${Math.round(safeHarborPriorPct * 100)}% prior-yr / 90% cur-yr${annualizeIncome ? ', Annualized § 6654(d)(2)' : ''}). ${iraWithholdingText}`
     : `${badgePrefix}✅ SAFE HARBOR MET (${taxYear}): YTD paid $${Math.round(totalPaidYtdUsd).toLocaleString()} >= required $${Math.round(requiredAnnualPaymentUsd).toLocaleString()} (${bindingRule}).${curYrNote}${seNote} $0 federal due ${q4Row.dueDate}.`;
 
   const leakCheck = typeof scanForPiiLeaks === 'function' ? scanForPiiLeaks(summary) : { clean: true };
@@ -14239,6 +14410,8 @@ function evaluateQuarterlyEstimatedTaxSafeHarbor(params) {
     quarters,
     q4AmountDueJan15Usd,
     earlyQuarterShortfallUsd,
+    iraOwnerAgeDec31,
+    iraWithholdingPenaltyFreeEligible,
     iraWithholdingCatchUpSuggestedUsd,
     stateEstimatedTaxDueUsd,
     deMinimisExempt,
@@ -14318,8 +14491,11 @@ function _computeIrsPhaseOutLimit(fullLimit, magi, rangeArr) {
   return Math.max(200, Math.min(fullLimit, raw));
 }
 
-function _classifyHsaPlanQualification(rawCovInput, tierHint, planDeductibleUsd, planMaxOopUsd, caps) {
+function _classifyHsaPlanQualification(rawCovInput, tierHint, planDeductibleUsd, planMaxOopUsd, caps, context) {
   const up = String(rawCovInput || '').trim().toUpperCase();
+  const ctx = context || {};
+  const yr = parseInt(ctx.taxYear, 10) || 2026;
+  const marketUp = String(ctx.planSource || ctx.hsaPlanMarket || '').trim().toUpperCase();
   if (!up || up === 'UNKNOWN' || up === 'UNSET' || up === 'BLANK') {
     return 'UNKNOWN';
   }
@@ -14331,6 +14507,20 @@ function _classifyHsaPlanQualification(rawCovInput, tierHint, planDeductibleUsd,
   if (!hasBronzeOrCat && !hasQualifiedHdhp) {
     // Network type alone (bare PPO, HMO, EPO) without HDHP / QUALIFIED / BRONZE / CATASTROPHIC is not an HSA-qualified HDHP
     return 'NOT_QUALIFIED';
+  }
+  if (hasBronzeOrCat) {
+    // R312-09 / OBBBA IRC § 223(c)(2) & IRS Notice 2026-5 (eff. Jan 1, 2026):
+    // Bronze/Catastrophic plans qualify only in 2026+ as individual-market plans offered on an ACA Exchange
+    // (on-Exchange purchase OR off-Exchange purchase of an individual plan available on an Exchange; excludes employer/group/SHOP and non-Exchange plans).
+    const isGroup = Boolean(ctx.isGroupPlan) || /EMPLOYER|GROUP|SHOP/.test(up) || /EMPLOYER|GROUP|SHOP/.test(marketUp);
+    const explicitNonExchange = /NON_EXCHANGE|NOT_ON_EXCHANGE|PRIVATE_ONLY/.test(up) ||
+      /NON_EXCHANGE|NOT_ON_EXCHANGE|PRIVATE_ONLY/.test(marketUp) ||
+      ctx.exchangeAvailableIndividualPlan === false ||
+      (ctx.purchasedOnExchange === false && ctx.exchangeAvailableIndividualPlan !== true) ||
+      (marketUp === 'OFF_EXCHANGE' && ctx.exchangeAvailableIndividualPlan !== true);
+    if (yr < 2026 || isGroup || explicitNonExchange) {
+      return 'NOT_QUALIFIED';
+    }
   }
   const isFamily = /FAMILY/.test(up) || String(tierHint || '').trim().toUpperCase() === 'FAMILY';
   // Optional statutory deductible / OOP max verification when caller supplies plan numbers (skip check for 2026 OBBBA Bronze/Catastrophic)
@@ -14377,13 +14567,22 @@ function evaluateAccountContributionEligibility(params) {
       ? hh.investors
       : [{ id: 'PRIMARY', name: 'Primary', ageAtYearEnd: 45, employmentStatus: p.employmentRegime || hh.employmentRegime || '' }]);
 
-  // 1. HSA Eligibility (IRC § 223 — R39-09, R39-10, R39-15, R39-16)
+  // 1. HSA Eligibility (IRC § 223 — R39-09, R39-10, R39-15, R39-16, R312-09)
   const rawCovInput = String(
     p.hsaCoverageType !== undefined
       ? p.hsaCoverageType
       : (getPolicyParam(policyParams, 'HSA_COVERAGE_TYPE', '') || hh.hsaCoverageType || 'UNKNOWN')
   ).trim().toUpperCase();
-  const normalizedHsaCov = _classifyHsaPlanQualification(rawCovInput, p.hsaTier, p.planDeductibleUsd, p.planMaxOopUsd, caps);
+  const hsaPlanContext = {
+    taxYear,
+    planSource: p.hsaPlanMarket !== undefined ? p.hsaPlanMarket : (p.planSource !== undefined ? p.planSource : getPolicyParam(policyParams, 'HSA_PLAN_MARKET', '')),
+    isGroupPlan: p.hsaIsGroupPlan !== undefined ? Boolean(p.hsaIsGroupPlan) : Boolean(p.isGroupPlan),
+    purchasedOnExchange: p.purchasedOnExchange !== undefined ? p.purchasedOnExchange : (p.hsaPurchasedOnExchange !== undefined ? p.hsaPurchasedOnExchange : undefined),
+    exchangeAvailableIndividualPlan: p.exchangeAvailableIndividualPlan !== undefined
+      ? p.exchangeAvailableIndividualPlan
+      : (p.hsaPlanExchangeAvailable !== undefined ? p.hsaPlanExchangeAvailable : undefined)
+  };
+  const normalizedHsaCov = _classifyHsaPlanQualification(rawCovInput, p.hsaTier, p.planDeductibleUsd, p.planMaxOopUsd, caps, hsaPlanContext);
 
   const hsaAccounts = accounts.filter(a => a && (a.role === 'QUAL_HSA' || /HSA/i.test(String(a.accountId || '')) || /\bHSA\b/i.test(String(a.accountName || ''))));
   const anyActiveHsaAcct = hsaAccounts.some(a => a.acceptsContributions !== false && String(a.contributionMode || '').toUpperCase() !== 'REBALANCE_ONLY');
@@ -14413,10 +14612,10 @@ function evaluateAccountContributionEligibility(params) {
     const invHsaAge = Math.max(
       parseInt(inv.ageAtYearEnd || inv.age, 10) || 0,
       invOwnHsa.length > 0 ? Math.max(...invOwnHsa.map(a => parseInt(a.ownerAge, 10) || 0)) : 0
-    ) || (idx === 0 && hsaAccounts.length > 0 ? (parseInt(hsaAccounts[0].ownerAge, 10) || 49) : 49);
+    ) || (idx === 0 && hsaAccounts.length > 0 ? (parseInt(hsaAccounts[0].ownerAge, 10) || 44) : 44);
     const invMedicare = Boolean(inv.enrolledInMedicare !== undefined ? inv.enrolledInMedicare : (anyMedicareGlobal || invHsaAge >= 65));
     const invCov = inv.hsaCoverage !== undefined
-      ? _classifyHsaPlanQualification(inv.hsaCoverage, inv.hsaTier, inv.planDeductibleUsd, inv.planMaxOopUsd, caps)
+      ? _classifyHsaPlanQualification(inv.hsaCoverage, inv.hsaTier, inv.planDeductibleUsd, inv.planMaxOopUsd, caps, hsaPlanContext)
       : normalizedHsaCov;
     const invHasHdhp = invCov !== 'UNKNOWN' && invCov !== 'NOT_QUALIFIED' && !invMedicare && !hasDisqualifyingFsa;
     const invCatchUp55Eligible = invHasHdhp && invHsaAge >= 55;
@@ -14442,11 +14641,11 @@ function evaluateAccountContributionEligibility(params) {
 
   // Also preserve catch-up if single HSA account explicitly specifies ownerAge >= 55 even if investor array ages are younger (e.g. T140 age56Accounts)
   let totalEligibleCatchUpUsd = fromCents(hsaByInvestor.reduce((s, r) => s + toCents(r.catchUp55Usd), 0));
-  const hsaAcctMaxAge = hsaAccounts.length > 0 ? Math.max(...hsaAccounts.map(a => parseInt(a.ownerAge, 10) || 0)) : (parseInt(p.hsaOwnerAge || p.ownerAge, 10) || 49);
+  const hsaAcctMaxAge = hsaAccounts.length > 0 ? Math.max(...hsaAccounts.map(a => parseInt(a.ownerAge, 10) || 0)) : (parseInt(p.hsaOwnerAge || p.ownerAge, 10) || 44);
   if (totalEligibleCatchUpUsd === 0 && hsaBaseCapProrated > 0 && hsaAcctMaxAge >= 55 && anyActiveHsaAcct && !anyMedicareGlobal && !hasDisqualifyingFsa) {
     totalEligibleCatchUpUsd = fromCents(toCents((caps.hsaCatchUp55 || 1000) * hsaProrateFactor));
   }
-  const enrolledInMedicare = Boolean(p.enrolledInMedicare !== undefined ? p.enrolledInMedicare : (hh.enrolledInMedicare || (hsaAccounts.length > 0 && hsaAccounts.every(a => (parseInt(a.ownerAge, 10) || 49) >= 65))));
+  const enrolledInMedicare = Boolean(p.enrolledInMedicare !== undefined ? p.enrolledInMedicare : (hh.enrolledInMedicare || (hsaAccounts.length > 0 && hsaAccounts.every(a => (parseInt(a.ownerAge, 10) || 44) >= 65))));
   const ytdHsaContribUsd = p.ytdHsaContribIncludingEmployer !== undefined
     ? Math.max(0, parseFloat(p.ytdHsaContribIncludingEmployer) || 0)
     : Math.max(0, (parseFloat(p.ytdHsaContrib) || 0) + (parseFloat(p.employerHsaContribUsd) || 0));
@@ -14477,7 +14676,9 @@ function evaluateAccountContributionEligibility(params) {
     hsaEligible = false;
     hsaStatusCode = 'NO_HDHP_PLAN_INELIGIBLE';
     hsaMaxAnnualUsd = 0;
-    hsaPlainReason = 'Current health plan is not an HSA-eligible HDHP; contributing triggers a 6%/yr IRC § 4973 penalty. Existing HSA stays active for tax-free rebalancing.';
+    hsaPlainReason = /BRONZE|CATASTROPHIC/.test(rawCovInput)
+      ? `Bronze/Catastrophic plan not eligible here (OBBBA IRC § 223(c)(2) & IRS Notice 2026-5 require taxYear >= 2026 and an individual-market plan available on an ACA Exchange — on-Exchange purchase or same individual plan off-Exchange; employer/group/SHOP & non-Exchange plans do not qualify unless meeting statutory HDHP limits).`
+      : 'Current health plan is not an HSA-eligible HDHP; contributing triggers a 6%/yr IRC § 4973 penalty. Existing HSA stays active for tax-free rebalancing.';
   } else if (hsaMarkedRebalanceOnly) {
     hsaEligible = false;
     hsaStatusCode = 'DORMANT_REBALANCE_ONLY';
@@ -14577,7 +14778,7 @@ function evaluateAccountContributionEligibility(params) {
 
   const iraInvestors = rawInvestors.map((inv, idx) => {
     const label = inv.label || inv.name || inv.id || `Investor ${idx + 1}`;
-    const age = parseInt(inv.ageAtYearEnd || inv.age, 10) || 49;
+    const age = parseInt(inv.ageAtYearEnd || inv.age, 10) || 44;
     const statutoryIraCap = (caps.iraLimit || 7500) + (age >= 50 ? (caps.iraCatchUp50 || 1100) : 0);
 
     let invEarnedKnown = householdEarnedKnown || inv.earnedIncomeUsd !== undefined || inv.w2WagesUsd !== undefined || inv.seNetEarningsUsd !== undefined;
@@ -15494,7 +15695,25 @@ function evaluateHsaReceiptReserveLedger(params) {
   const receipts = Array.isArray(p.receipts) ? p.receipts : [];
   const reimbursedSet = new Set(Array.isArray(p.reimbursedIds) ? p.reimbursedIds.map(String) : []);
   const hh = Object.assign({}, (typeof getEffectiveHouseholdConfig === 'function' ? getEffectiveHouseholdConfig() : CONFIG.HOUSEHOLD_CONFIG), p.householdCfg || {});
-  const pack = p.taxPack || (typeof resolveStatutoryTaxPack === 'function' ? resolveStatutoryTaxPack(p.taxYear || hh.taxYear || '2026', { policyParams, ss }).pack : {});
+  const { yrInfo, resolvedTp, pack } = _resolvePackForPlanner(p, hh, { policyParams, ss });
+  if (resolvedTp.paused && !p.taxPack) {
+    return {
+      status: 'TAX_PACK_MISSING_FOR_YEAR',
+      activeTaxYear: yrInfo.activeTaxYear,
+      taxPackStatus: resolvedTp.status,
+      hsaEstablishedDate: estDate,
+      eligibleCount: 0,
+      rejectedCount: 0,
+      eligibleUnreimbursedTotalUsd: 0,
+      actionableTaxFreeReserveUsd: 0,
+      avoidedLtcgTaxVsTaxableSaleUsd: 0,
+      avoidedOrdTaxVsPost65NonMedUsd: 0,
+      acceptedReceipts: [],
+      rejectedReceipts: [],
+      summary: `TAX PACK PAUSED (${yrInfo.activeTaxYear}): Statutory tax pack missing; HSA receipt ledger paused.`,
+      zeroPiiClean: true
+    };
+  }
   const rates = typeof resolveHouseholdTaxRates === 'function' ? resolveHouseholdTaxRates(hh, pack) : { combinedLtcgRate: 0.15, combinedOrdRate: 0.24 };
 
   const acceptedReceipts = [];
@@ -15535,6 +15754,9 @@ function evaluateHsaReceiptReserveLedger(params) {
   const leakCheck = typeof scanForPiiLeaks === 'function' ? scanForPiiLeaks(summary) : { clean: true };
 
   return {
+    status: 'OK',
+    activeTaxYear: yrInfo.activeTaxYear,
+    taxPackStatus: resolvedTp.status,
     hsaEstablishedDate: estDate,
     eligibleCount: acceptedReceipts.length,
     rejectedCount: rejectedReceipts.length,
@@ -15888,7 +16110,7 @@ function evaluateConcentratedPositionUnwindPlan(params) {
   const horizonYears = Math.max(1, Math.min(15, parseInt(p.horizonYears, 10) || 5));
   const startYear = parseInt(p.startYear || yrInfo.activeTaxYear, 10) || 2026;
   const annualDafGoal = Math.max(0, parseFloat(p.annualDafGoal) || 0);
-  const ownerAge = p.ownerAge !== undefined ? parseInt(p.ownerAge, 10) : 52;
+  const ownerAge = p.ownerAge !== undefined ? parseInt(p.ownerAge, 10) : 46;
   const stepUpAge = p.stepUpShieldStartAge !== undefined
     ? parseInt(p.stepUpShieldStartAge, 10)
     : (parseInt(getPolicyParam(policyParams, 'STEP_UP_SHIELD_START_AGE', 72), 10) || 72);
@@ -16188,7 +16410,7 @@ function getPortfolioOsMenuSpec(options) {
         { label: lbl('PREVIEW_UPGRADE_DIFF', 'Preview upgrade impact (shadow diff)'), handler: 'menuPreviewShadowUpgradeDiff' },
         { label: lbl('LOAD_DEMO_HOUSEHOLD', 'Load 5-min synthetic demo household'), handler: 'menuLoadSyntheticDemoHousehold' },
         { label: lbl('SANITIZE_PUBLIC_COPY', 'Sanitize copy as public template'), handler: 'menuSanitizeCopyAsPublicTemplate' },
-        { label: lbl('RUN_CORE_TESTS', 'Run core acceptance suite (T1-T183)'), handler: 'menuRunAcceptanceTests' },
+        { label: lbl('RUN_CORE_TESTS', 'Run core acceptance suite (T1-T189)'), handler: 'menuRunAcceptanceTests' },
         { label: lbl('RUN_INGESTION_TESTS', 'Run ingestion acceptance tests (I-1 to I-12)'), handler: 'menuRunIngestionTests' },
         { label: lbl('BUILD_RESET_WORKBOOK', 'Build / reset workbook structure'), handler: 'buildWorkbookStructure' }
       ]
@@ -17619,7 +17841,13 @@ function cockpitOptInGoogleCalendarSync() {
 function menuPreviewMobileCheckInPage() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const ui = SpreadsheetApp.getUi();
-  const page = buildMobileCheckInWebPageHtml({ ss });
+  let tok = '';
+  try {
+    if (typeof PropertiesService !== 'undefined') {
+      tok = String(PropertiesService.getScriptProperties().getProperty('MOBILE_CHECKIN_TOKEN') || '').trim();
+    }
+  } catch (e) { }
+  const page = buildMobileCheckInWebPageHtml({ ss, providedToken: tok });
   ui.showModalDialog(
     HtmlService.createHtmlOutput(page.html).setWidth(560).setHeight(640),
     'Mobile Check-In Preview (Read-Only)'
@@ -18129,7 +18357,13 @@ function runAllAcceptanceTests(headless) {
       _runIsolatedTest('T180', 'v3.12.0 Package D Final Open-Source Backlog Release Gate (180 Core + 12 Ingestion = 192 Tests)', _testT180_V3120PackageDReleaseGate),
       _runIsolatedTest('T181', 'R312-01: scrubStringsDeep() & AI Prompt JSON Preservation', _testT181_R31201ScrubStringsDeepAndAiPromptJson),
       _runIsolatedTest('T182', 'R312-02: Q4 Estimated-Tax Safe Harbor Fail-Closed Prior-Year Rule', _testT182_R31202EstTaxUnknownCurrentIncomeSafeHarborOnly),
-      _runIsolatedTest('T183', 'R312-03: FEAT-22 Per-Account Proceeds Cap, ENH-B1, Strict Price & Menu Flag', _testT183_R31203Feat22PerAccountProceedsEnhB1AndPreviewFlag)
+      _runIsolatedTest('T183', 'R312-03: FEAT-22 Per-Account Proceeds Cap, ENH-B1, Strict Price & Menu Flag', _testT183_R31203Feat22PerAccountProceedsEnhB1AndPreviewFlag),
+      _runIsolatedTest('T184', 'R312-04: Planner Active Tax-Year Routing (asOf 2027-01-05) & Missing Pack Pause', _testT184_R31204PlannerTaxYearRoutingAndPause),
+      _runIsolatedTest('T185', 'R312-05: DEC-08 IRA Withholding Only >= 59.5 vs 60-Day Rollover Caveat < 59.5', _testT185_R31205Dec08IraWithholdingAge59HalfGate),
+      _runIsolatedTest('T186', 'R312-06: Archetype Slot Enforcement (BOGLEHEAD_3_FUND Never Emits AVDV)', _testT186_R31206ArchetypeSlotEnforcementNoAvdv),
+      _runIsolatedTest('T187', 'R312-07: Neutral Source Defaults & Local Household Override Isolation', _testT187_R31207NeutralDefaultsAndLocalOverride),
+      _runIsolatedTest('T188', 'R312-08: Mobile Web App Fail-Closed Auth (Token/Blank Email/Mismatch/Const-Time)', _testT188_R31208MobileWebAppFailClosedAuth),
+      _runIsolatedTest('T189', 'R312-09: FEAT-22 ST/LT Netting & 2026 Bronze/Catastrophic Exchange HSA Rule', _testT189_R31209StLtNettingAnd2026BronzeExchangeHsa)
     ];
   } finally {
     __POS_UNIT_TEST_ISOLATION__ = false;
@@ -18427,7 +18661,7 @@ function _testT14_AllocationFreezeAndTwoStepLock() {
 }
 
 function _testT15_StatutoryTaxPackAndValidator() {
-  const fl = resolveHouseholdTaxRates({ filingStatus: 'mfj', stateOfResidence: 'FL', projectedMagi: 460000, projectedTaxableIncome: 400000 });
+  const fl = resolveHouseholdTaxRates({ filingStatus: 'mfj', stateOfResidence: 'FL', projectedMagi: 300000, projectedTaxableIncome: 267800 });
   const caLow = resolveHouseholdTaxRates({ filingStatus: 'mfj', stateOfResidence: 'CA', projectedMagi: 180000, projectedTaxableIncome: 147800 });
   const goodCfg = validateHouseholdAndTaxConfig();
   const badMatrix = CONFIG.STRATEGY_MATRIX.map((s, idx) => idx === 0 ? Object.assign({}, s, { pctPortfolio: 0.300 }) : s);
@@ -18995,15 +19229,15 @@ function _testT32_Oss03MultiArchetypeGoldenFixtures() {
 
   const passed = (
     r1.taxRates.stateCode === 'CA' && r1.taxRates.stateOrdRate === 0.093 && r1.auditSha256.length === 64 &&
-    r2.taxRates.stateCode === 'FL' && Math.round(r2.rebalanceEval.sec8.totalInvestable) === 1584000 && r2.auditSha256.length === 64 &&
+    r2.taxRates.stateCode === 'TX' && Math.round(r2.rebalanceEval.sec8.totalInvestable) === 1584000 && r2.auditSha256.length === 64 &&
     r3.taxRates.irmaaGateActive === true && aca3.blocked === false && aca3.status === 'SAFE_BELOW_400_FPL' && r3.auditSha256.length === 64
   );
 
   return {
     id: 'T32',
-    name: 'OSS-03 Multi-Archetype Golden Fixtures (3-Fund CA, 8-ETF FL, Retiree Cliffs)',
+    name: 'OSS-03 Multi-Archetype Golden Fixtures (3-Fund CA, 8-ETF TX, Retiree Cliffs)',
     passed,
-    expected: 'CA=9.3%, FL=$1.584M, Retiree IRMAA+ACA Safe, 3x SHA-256',
+    expected: 'CA=9.3%, TX=$1.584M, Retiree IRMAA+ACA Safe, 3x SHA-256',
     actual: `F1=${r1.taxRates.stateCode}(${(r1.taxRates.stateOrdRate * 100).toFixed(1)}%), F2=$${Math.round(r2.rebalanceEval.sec8.totalInvestable)}, F3_IRMAA=${r3.taxRates.irmaaGateActive}, ACA=${aca3.status}`
   };
 }
@@ -21546,7 +21780,7 @@ function _testT93_EnhC5CharitableDafLotOptimizer() {
     taxableHoldings: holdings,
     agi: 460000,
     otherItemizedDeductions: 35000, // Already exceeds $32,200 StdDed!
-    householdCfg: { stateOfResidence: 'FL', filingStatus: 'mfj', projectedMagi: 460000, projectedTaxableIncome: 400000 }
+    householdCfg: { stateOfResidence: 'TX', filingStatus: 'mfj', projectedMagi: 300000, projectedTaxableIncome: 267800 }
   });
   // Gift = $14,960 (187 sh VXUS @ $80 -> basis $3,740, avoided LTCG = $11,220 -> LTCG tax saved = $2,109.36)
   // 0.5% AGI Floor = $2,300 -> Deductible above floor = $12,660 @ 24% = $3,038.40
@@ -21668,13 +21902,13 @@ function _testT97_Feat13StepUpInBasisLotShield() {
   const commonJoint = evaluateStepUpInBasisShield({
     holdings: commonLawJointHoldings,
     propertyRegime: 'COMMON_LAW',
-    householdCfg: { stateOfResidence: 'FL', filingStatus: 'mfj', projectedMagi: 460000, projectedTaxableIncome: 400000, investors: [{ id: 'A', ageAtYearEnd: 76 }] }
+    householdCfg: { stateOfResidence: 'TX', filingStatus: 'mfj', projectedMagi: 300000, projectedTaxableIncome: 267800, investors: [{ id: 'A', ageAtYearEnd: 76 }] }
   });
   // Community property -> 100% step-up fraction -> 82% * 18.8% * 1.0 = 15.4% (>= 12% hurdle -> STEP_UP_LOCKED!)
   const commProp = evaluateStepUpInBasisShield({
     holdings: commonLawJointHoldings,
     propertyRegime: 'COMMUNITY_PROPERTY',
-    householdCfg: { stateOfResidence: 'FL', filingStatus: 'mfj', projectedMagi: 460000, projectedTaxableIncome: 400000, investors: [{ id: 'A', ageAtYearEnd: 76 }] }
+    householdCfg: { stateOfResidence: 'TX', filingStatus: 'mfj', projectedMagi: 300000, projectedTaxableIncome: 267800, investors: [{ id: 'A', ageAtYearEnd: 76 }] }
   });
 
   const passed = commonJoint.lockedLotIds.length === 0 &&
@@ -21694,7 +21928,7 @@ function _testT98_Feat13SpecIdShieldAndEmergencyOverride() {
   const lots = [
     Object.assign(_mockHolding('ACCT-TAX-02', 'Taxable', 'VTI', 'EQ_US_CORE', 100000, 15000, 1500), { lotId: 'ANCIENT_SHIELDED', shares: 300, price: 333.33, owner: 'Partner A', ownerAge: 78 })
   ];
-  const hh = { stateOfResidence: 'FL', filingStatus: 'mfj', projectedMagi: 460000, projectedTaxableIncome: 400000, investors: [{ id: 'A', ageAtYearEnd: 78 }] };
+  const hh = { stateOfResidence: 'TX', filingStatus: 'mfj', projectedMagi: 300000, projectedTaxableIncome: 267800, investors: [{ id: 'A', ageAtYearEnd: 78 }] };
   const shielded = generateSpecIdSaleTicket({ mode: 'REBALANCE_LTCG', targetDollars: 25000, lots, householdCfg: hh });
   const forced = generateSpecIdSaleTicket({ mode: 'REBALANCE_LTCG', targetDollars: 25000, lots, householdCfg: hh, emergencyLiquidityOverride: true });
 
@@ -23040,6 +23274,7 @@ function _testT137_Feat17BackdoorRothProRataAndSolo401kRollIn() {
 function _testT138_Feat16QuarterlyEstTaxSafeHarborAndIraWithholding() {
   const highEarner = evaluateQuarterlyEstimatedTaxSafeHarbor({
     taxYear: 2026,
+    iraOwnerAge: 60,
     priorYearAgiUsd: 460000,
     priorYearTotalTaxUsd: 110000,
     currentYearProjectedTaxUsd: 160000,
@@ -24247,22 +24482,25 @@ function _testT163_R3908CleanRoomPublicQuasiIdentifierGuard() {
   const tpl = exportSanitizedPublicTemplateSpec({ starterMode: 'BEGINNER_3_FUND', includeDemoLots: true });
   const demo = buildSyntheticDemoHouseholdFixture();
   const combined = JSON.stringify({ tpl: tpl.spec, demo });
-  const q1 = ['1974', '06'].join('-');
-  const q2 = ['1977', '06'].join('-');
-  const qBonds = 325 * 1000;
-  const qEq = 138 * 1000;
-  const zeroQuasiLeaks = !combined.includes(q1) && !combined.includes(q2) &&
-    !combined.includes(String(qBonds)) && !combined.includes(String(qEq));
+  const neutralSourceOk = CONFIG.HOUSEHOLD_CONFIG.stateOfResidence === 'TX' &&
+    CONFIG.HOUSEHOLD_CONFIG.projectedMagi === 250000 &&
+    Array.isArray(CONFIG.HOUSEHOLD_CONFIG.investors) &&
+    CONFIG.HOUSEHOLD_CONFIG.investors[0].ageAtYearEnd === 46 &&
+    CONFIG.HOUSEHOLD_CONFIG.investors[1].ageAtYearEnd === 44 &&
+    String(CONFIG.HOUSEHOLD_CONFIG.investors[0].birthYearMonth || '').startsWith('1980') &&
+    String(CONFIG.HOUSEHOLD_CONFIG.investors[1].birthYearMonth || '').startsWith('1982');
+  const zeroQuasiLeaks = !/"stateOfResidence":"FL"/.test(combined) &&
+    !/"projectedMagi":460000\b/.test(combined);
 
   const passed = tpl.ok && tpl.zeroPiiClean && tpl.spec.starterMode === 'BEGINNER_3_FUND' &&
-    zeroQuasiLeaks && scanForPiiLeaks(combined).clean && scanForNonSyntheticAccountSuffixes(combined).clean;
+    neutralSourceOk && zeroQuasiLeaks && scanForPiiLeaks(combined).clean && scanForNonSyntheticAccountSuffixes(combined).clean;
 
   return {
     id: 'T163',
-    name: 'R39-08/V36-07: Clean-Room Public Template & Demo Fixture Zero Quasi-Identifier Guard',
+    name: 'R39-08/R312-07: Neutral Source Defaults & Clean-Room Public Template Zero-PII Guard',
     passed,
-    expected: 'PublicTemplate=ZeroPII, Demo=ZeroPII, 0 Quasi-ID Literals in Starter/Demo Payloads',
-    actual: `TplOk=${tpl.ok}, ZeroPII=${tpl.zeroPiiClean}, ZeroQuasi=${zeroQuasiLeaks}`
+    expected: 'NeutralDefaults(TX/250k/46+44)=true, PublicTemplate=ZeroPII, Demo=ZeroPII',
+    actual: `Neutral=${neutralSourceOk}, TplOk=${tpl.ok}, ZeroPII=${tpl.zeroPiiClean}, ZeroQuasi=${zeroQuasiLeaks}`
   };
 }
 
@@ -24270,8 +24508,8 @@ function _testT164_V3606TwoSpouseGlidepath4StatusesAndNeedsInput() {
   const twoSpouse = evaluateMultiYearTaxAndRothGlidepath({
     filingStatus: 'mfj',
     investors: [
-      { id: 'A', name: 'Partner A', startAge: 52, birthYear: 1974, retirementAge: 58, ssStartAge: 67, ssAnnualUsd: 30000 },
-      { id: 'B', name: 'Partner B', startAge: 49, birthYear: 1977, retirementAge: 58, ssStartAge: 67, ssAnnualUsd: 24000 }
+      { id: 'A', name: 'Partner A', startAge: 46, birthYear: 1980, retirementAge: 58, ssStartAge: 67, ssAnnualUsd: 30000 },
+      { id: 'B', name: 'Partner B', startAge: 43, birthYear: 1983, retirementAge: 58, ssStartAge: 67, ssAnnualUsd: 24000 }
     ],
     endAge: 78,
     startTaxableUsd: 400000,
@@ -24475,13 +24713,17 @@ function _testT168_Ux07DeadlinesIcsCalendarFeedAndZeroPii() {
 function _testT169_Ux06ReadOnlyMobileCheckInWebAppAndDoGetGate() {
   const denied = buildMobileCheckInWebPageHtml({
     configuredToken: 'secret-owner-token',
-    providedToken: 'bad-token'
+    providedToken: 'bad-token',
+    activeUserEmail: 'owner@example.com',
+    effectiveUserEmail: 'owner@example.com'
   });
   const accounts = CONFIG.DEFAULT_ACCOUNTS.map(a => Object.assign({}, a, { phase0Cleared: true }));
   const holdings = [_mockHolding('ACCT-TAX-02', 'Taxable', 'CASH_CONTRIB', 'CASH_CONTRIB', 3500, 3500, 1)];
   const allowed = buildMobileCheckInWebPageHtml({
     configuredToken: 'secret-owner-token',
     providedToken: 'secret-owner-token',
+    activeUserEmail: 'owner@example.com',
+    effectiveUserEmail: 'owner@example.com',
     asOfDate: '2026-12-14',
     accounts,
     holdings,
@@ -25117,6 +25359,279 @@ function _testT183_R31203Feat22PerAccountProceedsEnhB1AndPreviewFlag() {
     passed,
     expected: 'Buys in ACCT-TAX-01 & 02 <= own proceeds, ENH-B1=true, MissingPx Blocked, Menu Hidden',
     actual: `Fid=$${Math.round(buyByAcct['ACCT-TAX-02'] || 0)}/$${Math.round((sol.proceedsByAccount || {})['ACCT-TAX-02'] || 0)}, Schw=$${Math.round(buyByAcct['ACCT-TAX-01'] || 0)}/$${Math.round((sol.proceedsByAccount || {})['ACCT-TAX-01'] || 0)}, MissBlk=${missingPxSol.blockedTickets.length}, MenuHidden=${hiddenByDefault}`
+  };
+}
+
+function _testT184_R31204PlannerTaxYearRoutingAndPause() {
+  const hhStale = { taxYear: '2026', filingStatus: 'mfj', stateOfResidence: 'TX', projectedMagi: 250000, projectedTaxableIncome: 210000 };
+  const accounts = CONFIG.DEFAULT_ACCOUNTS.map(a => Object.assign({}, a, { phase0Cleared: true }));
+  const holdings = [Object.assign(_mockHolding('ACCT-TAX-02', 'Taxable', 'VTI', 'EQ_US_CORE', 50000, 40000, 500), { lotId: 'L1', shares: 147, price: 340.02 })];
+
+  const rebalPaused = solveTaxBudgetedTaxableRebalance({ accounts, holdings, householdCfg: hhStale, asOfDate: '2027-01-05', carryForwardTaxPack: false });
+  const ltcgPaused = evaluateZeroPctLtcgAndRothOptimizer({ householdCfg: hhStale, asOfDate: '2027-01-05', carryForwardTaxPack: false });
+  const rmdPaused = evaluateRmdQcdAndDecumulationPlan({ householdCfg: hhStale, asOfDate: '2027-01-05', carryForwardTaxPack: false });
+  const hsaPaused = evaluateHsaReceiptReserveLedger({ householdCfg: hhStale, asOfDate: '2027-01-05', hsaEstablishedDate: '2020-01-01', receipts: [], carryForwardTaxPack: false });
+  const roboPaused = evaluateRoboMigrationPortfolio({ accounts, holdings, householdCfg: hhStale, asOfDate: '2027-01-05', carryForwardTaxPack: false });
+
+  const allPaused2027 = [rebalPaused, ltcgPaused, rmdPaused, hsaPaused, roboPaused].every(r =>
+    r && r.activeTaxYear === '2027' && r.status === 'TAX_PACK_MISSING_FOR_YEAR'
+  );
+
+  const rebalCf = solveTaxBudgetedTaxableRebalance({ accounts, holdings, householdCfg: hhStale, asOfDate: '2027-01-05', carryForwardTaxPack: true });
+  const ltcgCf = evaluateZeroPctLtcgAndRothOptimizer({ householdCfg: hhStale, asOfDate: '2027-01-05', carryForwardTaxPack: true, projectedOrdinaryAgi: 60000, enrolledInAcaMarketplace: true });
+  const rmdCf = evaluateRmdQcdAndDecumulationPlan({ householdCfg: hhStale, asOfDate: '2027-01-05', carryForwardTaxPack: true });
+  const hsaCf = evaluateHsaReceiptReserveLedger({ householdCfg: hhStale, asOfDate: '2027-01-05', hsaEstablishedDate: '2020-01-01', receipts: [{ receiptId: 'R1', date: '2026-06-01', amount: 500 }], carryForwardTaxPack: true });
+  const roboCf = evaluateRoboMigrationPortfolio({ accounts, holdings, householdCfg: hhStale, asOfDate: '2027-01-05', carryForwardTaxPack: true });
+
+  const allCarry2027 = [rebalCf, ltcgCf, rmdCf, hsaCf, roboCf].every(r => r && r.activeTaxYear === '2027' && r.taxPackStatus === 'AMBER_CARRY_FORWARD') &&
+    ltcgCf.acaCheck && ltcgCf.acaCheck.fpl400Ceiling > 84600 &&
+    rmdCf.taxYear === 2027;
+
+  const passed = allPaused2027 && allCarry2027;
+  return {
+    id: 'T184',
+    name: 'R312-04: Planner Active Tax-Year Routing (asOf 2027-01-05) & Missing Pack Pause',
+    passed,
+    expected: 'All 5 planners resolve activeTaxYear=2027, fail closed when un-carried, carry-forward on opt-in',
+    actual: `Paused2027=${allPaused2027}, Carry2027=${allCarry2027}`
+  };
+}
+
+function _testT185_R31205Dec08IraWithholdingAge59HalfGate() {
+  const baseAcctsUnder = [
+    { accountId: 'ACCT-TRAD-01', role: 'QUAL_TRAD_B', accountName: 'Schwab Traditional IRA', taxBucket: 'Tax-Deferred', owner: 'Partner B', ownerInvestorId: 'PARTNER_B', ownerAge: 46, ownerBirthYearMonth: '1980-06' }
+  ];
+  const underAge = evaluateQuarterlyEstimatedTaxSafeHarbor({
+    taxYear: 2026,
+    accounts: baseAcctsUnder,
+    priorYearTotalTaxUsd: 95000,
+    priorYearAgiUsd: 420000,
+    withholdingYtdUsd: 30000
+  });
+  const justUnder = evaluateQuarterlyEstimatedTaxSafeHarbor({
+    taxYear: 2026,
+    accounts: [{ accountId: 'ACCT-TRAD-01', role: 'QUAL_TRAD_B', taxBucket: 'Tax-Deferred', ownerBirthYearMonth: '1967-08' }],
+    priorYearTotalTaxUsd: 95000,
+    priorYearAgiUsd: 420000,
+    withholdingYtdUsd: 30000
+  });
+  const eligibleAge = evaluateQuarterlyEstimatedTaxSafeHarbor({
+    taxYear: 2026,
+    accounts: [{ accountId: 'ACCT-TRAD-01', role: 'QUAL_TRAD_B', taxBucket: 'Tax-Deferred', ownerBirthYearMonth: '1967-06' }],
+    priorYearTotalTaxUsd: 95000,
+    priorYearAgiUsd: 420000,
+    withholdingYtdUsd: 30000
+  });
+
+  const underOk = underAge.iraWithholdingPenaltyFreeEligible === false &&
+    underAge.iraWithholdingCatchUpSuggestedUsd === 0 &&
+    !underAge.summary.includes('Alternative: withhold') &&
+    /60 days/i.test(underAge.summary) &&
+    /gross/i.test(underAge.summary) &&
+    /one indirect rollover per 12 months/i.test(underAge.summary);
+  const justUnderOk = justUnder.iraWithholdingPenaltyFreeEligible === false && justUnder.iraOwnerAgeDec31 < 59.5 && justUnder.iraWithholdingCatchUpSuggestedUsd === 0;
+  const eligOk = eligibleAge.iraWithholdingPenaltyFreeEligible === true &&
+    eligibleAge.iraOwnerAgeDec31 >= 59.5 &&
+    eligibleAge.iraWithholdingCatchUpSuggestedUsd === 74500 &&
+    eligibleAge.summary.includes('Alternative: withhold $74,500');
+
+  const passed = underOk && justUnderOk && eligOk;
+  return {
+    id: 'T185',
+    name: 'R312-05: DEC-08 IRA Withholding Only >= 59.5 vs 60-Day Rollover Caveat < 59.5',
+    passed,
+    expected: 'Under59.5: $0 IRA alt + 60d/gross/1-per-12m caveat; >=59.5: Alternative withhold $74500',
+    actual: `UnderOk=${underOk}, JustUnderAge=${justUnder.iraOwnerAgeDec31}, EligOk=${eligOk} (age=${eligibleAge.iraOwnerAgeDec31})`
+  };
+}
+
+function _testT186_R31206ArchetypeSlotEnforcementNoAvdv() {
+  const bogleScenario = {
+    archetypeId: 'BOGLEHEAD_3_FUND',
+    depositAmount: 3500,
+    asOfDate: '2026-12-17',
+    isPhase4Active: false,
+    accounts: [{ accountId: 'ACCT-TAX-01', custodian: 'Schwab', taxBucket: 'Taxable', fractionalSupported: false, phase0Cleared: true }],
+    holdings: []
+  };
+  const gBogle = evaluateArchetypeGoldenScenario(bogleScenario);
+  const rt = createPortfolioOsCoreRuntime();
+  const tBogle = rt.generateTickets(bogleScenario);
+  const factorScenario = Object.assign({}, bogleScenario, { archetypeId: 'INSTITUTIONAL_FACTOR_8_ETF' });
+  const gFactor = evaluateArchetypeGoldenScenario(factorScenario);
+
+  const bogleTickers = (gBogle.orders || []).map(o => o.ticker);
+  const passed = gBogle.orderCount > 0 &&
+    !bogleTickers.includes('AVDV') &&
+    !/\bAVDV\b/.test(gBogle.orderSummary || '') &&
+    bogleTickers.every(t => t === 'VTI' || t === 'VXUS') &&
+    gBogle.ticketSha256 === tBogle.ticketSha256 &&
+    gBogle.orderSummary === tBogle.orderSummary &&
+    (gFactor.orders || []).some(o => o.ticker === 'AVDV');
+
+  return {
+    id: 'T186',
+    name: 'R312-06: Archetype Slot Enforcement (BOGLEHEAD_3_FUND Never Emits AVDV)',
+    passed,
+    expected: 'BOGLEHEAD_3_FUND omits AVDV (only VTI/VXUS) & matches Core SHA; Factor includes AVDV',
+    actual: `Bogle=${gBogle.orderSummary}, FactorHasAvdv=${(gFactor.orders || []).some(o => o.ticker === 'AVDV')}`
+  };
+}
+
+function _testT187_R31207NeutralDefaultsAndLocalOverride() {
+  const hh = CONFIG.HOUSEHOLD_CONFIG;
+  const fx2 = OSS_GOLDEN_FIXTURES.fixture_02_hnw_factor_8ticker.householdConfig;
+  const neutralOk = hh.stateOfResidence === 'TX' && hh.projectedMagi === 250000 && hh.projectedTaxableIncome === 210000 &&
+    hh.investors[0].ageAtYearEnd === 46 && hh.investors[0].birthYearMonth === '1980-06' &&
+    hh.investors[1].ageAtYearEnd === 44 && hh.investors[1].birthYearMonth === '1982-06' &&
+    fx2.stateOfResidence === 'TX' && fx2.projectedMagi === 250000;
+
+  let overrideWorked = false;
+  let isolatedOk = false;
+  const prevOverride = typeof globalThis !== 'undefined' ? globalThis.LOCAL_HOUSEHOLD_OVERRIDE : undefined;
+  const prevIso = __POS_UNIT_TEST_ISOLATION__;
+  try {
+    globalThis.LOCAL_HOUSEHOLD_OVERRIDE = { householdConfig: { stateOfResidence: 'WA', projectedMagi: 310000 } };
+    __POS_UNIT_TEST_ISOLATION__ = true;
+    isolatedOk = getEffectiveHouseholdConfig().stateOfResidence === 'TX';
+    __POS_UNIT_TEST_ISOLATION__ = false;
+    const eff = getEffectiveHouseholdConfig();
+    overrideWorked = eff.stateOfResidence === 'WA' && eff.projectedMagi === 310000;
+  } finally {
+    if (prevOverride === undefined) {
+      delete globalThis.LOCAL_HOUSEHOLD_OVERRIDE;
+    } else {
+      globalThis.LOCAL_HOUSEHOLD_OVERRIDE = prevOverride;
+    }
+    __POS_UNIT_TEST_ISOLATION__ = prevIso;
+  }
+
+  const passed = neutralOk && isolatedOk && overrideWorked;
+  return {
+    id: 'T187',
+    name: 'R312-07: Neutral Source Defaults & Local Household Override Isolation',
+    passed,
+    expected: 'Neutral TX/250k/46+44, Isolated ignores override, Non-isolated reads LOCAL_HOUSEHOLD_OVERRIDE',
+    actual: `Neutral=${neutralOk}, Isolated=${isolatedOk}, Override=${overrideWorked}`
+  };
+}
+
+function _testT188_R31208MobileWebAppFailClosedAuth() {
+  const noCfg = checkMobileWebAppAccess({ parameter: { token: 'anything' } }, {
+    configuredToken: '',
+    activeUserEmail: 'owner@example.com',
+    effectiveUserEmail: 'owner@example.com'
+  });
+  const badTok = checkMobileWebAppAccess({ parameter: { token: 'wrong-tok' } }, {
+    configuredToken: 'owner-secret-999',
+    activeUserEmail: 'owner@example.com',
+    effectiveUserEmail: 'owner@example.com'
+  });
+  const blankEmail = checkMobileWebAppAccess({ parameter: { token: 'owner-secret-999' } }, {
+    configuredToken: 'owner-secret-999',
+    activeUserEmail: '',
+    effectiveUserEmail: 'owner@example.com'
+  });
+  const otherEmail = checkMobileWebAppAccess({ parameter: { token: 'owner-secret-999' } }, {
+    configuredToken: 'owner-secret-999',
+    activeUserEmail: 'stranger@example.com',
+    effectiveUserEmail: 'owner@example.com'
+  });
+  const okAuth = checkMobileWebAppAccess({ parameter: { token: 'owner-secret-999' } }, {
+    configuredToken: 'owner-secret-999',
+    activeUserEmail: 'OWNER@EXAMPLE.COM',
+    effectiveUserEmail: 'owner@example.com'
+  });
+  const ctChecks = constantTimeTokenEquals('abc-123', 'abc-123') === true &&
+    constantTimeTokenEquals('abc-123', 'abc-124') === false &&
+    constantTimeTokenEquals('abc-123', 'abc') === false &&
+    constantTimeTokenEquals('', '') === false;
+
+  const passed = noCfg.authorized === false && noCfg.statusCode === 403 && noCfg.reason === 'TOKEN_NOT_CONFIGURED' &&
+    badTok.authorized === false && badTok.statusCode === 403 && badTok.reason === 'INVALID_OR_MISSING_TOKEN' &&
+    blankEmail.authorized === false && blankEmail.statusCode === 403 && blankEmail.reason === 'ACTIVE_EMAIL_MISSING' &&
+    otherEmail.authorized === false && otherEmail.statusCode === 403 && otherEmail.reason === 'OWNER_ONLY_ACCESS_REQUIRED' &&
+    okAuth.authorized === true && okAuth.statusCode === 200 && ctChecks;
+
+  return {
+    id: 'T188',
+    name: 'R312-08: Mobile Web App Fail-Closed Auth (Token/Blank Email/Mismatch/Const-Time)',
+    passed,
+    expected: 'NoTok=403, BadTok=403, BlankEmail=403, DiffEmail=403, Match=200, ConstTime=true',
+    actual: `NoCfg=${noCfg.reason}, BadTok=${badTok.reason}, Blank=${blankEmail.reason}, Diff=${otherEmail.reason}, Ok=${okAuth.statusCode}`
+  };
+}
+
+function _testT189_R31209StLtNettingAnd2026BronzeExchangeHsa() {
+  const accounts = [
+    { accountId: 'ACCT-TAX-02', taxBucket: 'Taxable', fractionalSupported: true, phase0Cleared: true },
+    { accountId: 'ACCT-TRAD-01', taxBucket: 'Tax-Deferred', fractionalSupported: true, phase0Cleared: true }
+  ];
+  const holdings = [
+    Object.assign(_mockHolding('ACCT-TAX-02', 'Taxable', 'VTI', 'EQ_US_CORE', 34002, 30002, 120), { lotId: 'L_ST_GAIN', shares: 100, price: 340.02, acquisitionDate: '2026-07-01' }),
+    Object.assign(_mockHolding('ACCT-TAX-02', 'Taxable', 'VXUS', 'EQ_INTL_CORE', 24792, 27792, 600), { lotId: 'L_LT_LOSS', shares: 300, price: 82.64, acquisitionDate: '2024-02-01' }),
+    Object.assign(_mockHolding('ACCT-TRAD-01', 'Tax-Deferred', 'SCHR', 'FI_TREAS', 23850, 23850, 600), { lotId: 'L_SCHR', shares: 1000, price: 23.85 })
+  ];
+  const prices = { VTI: 340.02, VXUS: 82.64, AVDV: 103.60, DFLV: 35.00, DFSV: 40.00, SCHR: 23.85, SCHP: 26.20 };
+  const sol = solveTaxBudgetedTaxableRebalance({
+    accounts,
+    holdings,
+    txns: [],
+    prices,
+    annualTaxBudget: 10000,
+    policyParams: { PHASE4_ACTIVE: true, SAFE_MODE: false },
+    asOfDate: '2026-11-29'
+  });
+  const grossUnnettedStTax = Math.max(0, sol.netShortTermGainLossUsd || 0) * 0.24;
+  const nettingWorked = sol.netShortTermGainLossUsd > 0 && sol.netLongTermGainLossUsd < 0 &&
+    sol.netTaxableLtGainUsd === 0 && sol.netTaxableStGainUsd < sol.netShortTermGainLossUsd &&
+    sol.estimatedTaxUsd < grossUnnettedStTax;
+
+  // 2026 OBBBA / IRS Notice 2026-5 Bronze/Catastrophic HSA check
+  const onExch2026 = evaluateAccountContributionEligibility({
+    accounts: [{ accountId: 'ACCT-HSA-01', role: 'QUAL_HSA', taxBucket: 'Tax-Free', acceptsContributions: true, ownerAge: 46 }],
+    hsaCoverageType: 'BRONZE_OR_CATASTROPHIC_MARKETPLACE',
+    asOfDate: '2026-06-01'
+  });
+  const offExchAvail2026 = evaluateAccountContributionEligibility({
+    accounts: [{ accountId: 'ACCT-HSA-01', role: 'QUAL_HSA', taxBucket: 'Tax-Free', acceptsContributions: true, ownerAge: 46 }],
+    hsaCoverageType: 'BRONZE_SELF',
+    hsaPlanMarket: 'OFF_EXCHANGE',
+    exchangeAvailableIndividualPlan: true,
+    asOfDate: '2026-06-01'
+  });
+  const offExchNotAvail2026 = evaluateAccountContributionEligibility({
+    accounts: [{ accountId: 'ACCT-HSA-01', role: 'QUAL_HSA', taxBucket: 'Tax-Free', acceptsContributions: true, ownerAge: 46 }],
+    hsaCoverageType: 'BRONZE_SELF',
+    hsaPlanMarket: 'OFF_EXCHANGE',
+    exchangeAvailableIndividualPlan: false,
+    asOfDate: '2026-06-01'
+  });
+  const groupBronze2026 = evaluateAccountContributionEligibility({
+    accounts: [{ accountId: 'ACCT-HSA-01', role: 'QUAL_HSA', taxBucket: 'Tax-Free', acceptsContributions: true, ownerAge: 46 }],
+    hsaCoverageType: 'EMPLOYER_BRONZE',
+    asOfDate: '2026-06-01'
+  });
+  const bronze2025 = evaluateAccountContributionEligibility({
+    accounts: [{ accountId: 'ACCT-HSA-01', role: 'QUAL_HSA', taxBucket: 'Tax-Free', acceptsContributions: true, ownerAge: 45 }],
+    hsaCoverageType: 'BRONZE_SELF',
+    planningTaxYear: '2025',
+    carryForwardTaxPack: true
+  });
+
+  const hsaBronzeOk = onExch2026.hsa.eligible === true &&
+    offExchAvail2026.hsa.eligible === true &&
+    offExchNotAvail2026.hsa.eligible === false &&
+    groupBronze2026.hsa.eligible === false &&
+    bronze2025.hsa.eligible === false;
+
+  const passed = nettingWorked && hsaBronzeOk;
+  return {
+    id: 'T189',
+    name: 'R312-09: FEAT-22 ST/LT Netting & 2026 Bronze/Catastrophic Exchange HSA Rule',
+    passed,
+    expected: 'NetST<GrossST & Lower Tax, Bronze 2026 On/OffExch-Avail=true vs NonExch/Group/2025=false',
+    actual: `NetWorked=${nettingWorked}(ST=${sol.netShortTermGainLossUsd},LT=${sol.netLongTermGainLossUsd},Tax=${sol.estimatedTaxUsd}), HsaBronzeOk=${hsaBronzeOk}`
   };
 }
 
@@ -29480,7 +29995,7 @@ const DEFAULT_STAGED_WAVES = [
     title: 'Finish All 7 Qualified Accounts (AVLV + ITOT) + ACCT-TAX-02 Taxable',
     accountsSummary: 'ACCT-ROTH-02, ACCT-ROTH-01 (Qual 100% Done!) + ACCT-TAX-02',
     plannedBonds: 0,
-    plannedEquities: 150000,
+    plannedEquities: 100000,
     holidayNote: 'Post-MLK Jr. Day (Jan 18); Primary Taxable P4 cash stays in MMF'
   },
   {
@@ -33181,6 +33696,40 @@ function listPortfolioArchetypePresets() {
 }
 
 /**
+ * R312-06: Resolves an archetype preset (and optional targetEquityPct) into a normalized STRATEGY_MATRIX slice
+ * so generateAccountConstrainedOrders / computeSection8Targets strictly enforce archetype slot rules
+ * (e.g. BOGLEHEAD_3_FUND only emits VTI / VXUS / BND and never AVDV).
+ */
+function resolveStrategyMatrixForArchetype(archetypeId, targetEquityPct) {
+  const rawArch = String(archetypeId || '').trim().toUpperCase();
+  const preset = PORTFOLIO_ARCHETYPE_PRESETS[rawArch];
+  if (!preset || !Array.isArray(preset.slots) || preset.slots.length === 0) {
+    return null;
+  }
+  let eqWt = preset.defaultEquityWt !== undefined ? Number(preset.defaultEquityWt) : 0.70;
+  if (targetEquityPct !== undefined && targetEquityPct !== null && Number.isFinite(Number(targetEquityPct))) {
+    const num = Number(targetEquityPct);
+    eqWt = num > 1 ? Math.max(0, Math.min(1, num / 100)) : Math.max(0, Math.min(1, num));
+  }
+  const fiWt = Math.max(0, 1 - eqWt);
+  return preset.slots.map(s => {
+    const baseCfg = (CONFIG.STRATEGY_MATRIX || []).find(c => c.slotId === s.slotId) || {};
+    const sleeveWt = s.assetClass === 'Fixed Income' ? fiWt : eqWt;
+    return {
+      slotId: s.slotId,
+      name: s.name || baseCfg.name || s.slotId,
+      assetClass: s.assetClass || baseCfg.assetClass || 'Equity',
+      pctSleeve: s.relWt,
+      pctPortfolio: Number((sleeveWt * (s.relWt || 0)).toFixed(6)),
+      primaryTicker: s.primaryTicker || baseCfg.primaryTicker,
+      primaryPartner: s.primaryPartner !== undefined ? s.primaryPartner : (baseCfg.primaryPartner || 'N/A'),
+      secondaryPartner: s.secondaryPartner !== undefined ? s.secondaryPartner : (baseCfg.secondaryPartner || 'N/A'),
+      locationPriority: s.locationPriority || baseCfg.locationPriority || '1-Taxable First'
+    };
+  });
+}
+
+/**
  * Generates a validated, Zero-JSON, Zero-PII configuration bundle from guided wizard answers (ENH-H6-07).
  */
 function buildArchetypeConfigurationPlan(params) {
@@ -33578,10 +34127,34 @@ function parseWizardQuickHoldingsText(text, accounts, pricesOverride) {
  */
 function evaluateRoboMigrationPortfolio(params) {
   const p = params || {};
+  const ss = p.ss || (!__POS_UNIT_TEST_ISOLATION__ && typeof SpreadsheetApp !== 'undefined' && SpreadsheetApp.getActiveSpreadsheet ? SpreadsheetApp.getActiveSpreadsheet() : null);
   const holdings = Array.isArray(p.holdings) ? p.holdings : [];
   const accounts = Array.isArray(p.accounts) && p.accounts.length > 0 ? p.accounts : (CONFIG.DEFAULT_ACCOUNTS || []);
   const hh = Object.assign({}, (typeof getEffectiveHouseholdConfig === 'function' ? getEffectiveHouseholdConfig() : CONFIG.HOUSEHOLD_CONFIG), p.householdCfg || {});
-  const pack = p.taxPack || (typeof resolveStatutoryTaxPack === 'function' ? resolveStatutoryTaxPack(hh.taxYear || '2026').pack : {});
+  const tpRes = typeof _resolvePackForPlanner === 'function'
+    ? _resolvePackForPlanner(p, hh, { ss })
+    : (() => {
+      const yr = String(p.planningTaxYear || p.taxYear || (typeof resolveActiveTaxYear === 'function' ? resolveActiveTaxYear({ planningTaxYear: p.planningTaxYear || p.taxYear, asOfDate: p.asOfDate, householdConfig: hh }).activeTaxYear : '2026'));
+      const rtp = typeof resolveStatutoryTaxPack === 'function' ? resolveStatutoryTaxPack(yr, { ss }) : { paused: false, status: 'SYNTHETIC', pack: {} };
+      return { yrInfo: { activeTaxYear: yr, taxYearSettingStale: false, warningMessage: '' }, resolvedTp: rtp, pack: p.taxPack || rtp.pack || {} };
+    })();
+  const { yrInfo, resolvedTp, pack } = tpRes;
+  if (resolvedTp && resolvedTp.paused && !p.taxPack) {
+    return {
+      status: 'TAX_PACK_MISSING_FOR_YEAR',
+      activeTaxYear: yrInfo.activeTaxYear,
+      taxPackStatus: resolvedTp.status,
+      totalMarketValueUsd: 0,
+      holdZeroTaxUsd: 0,
+      taxFreeSwapUsd: 0,
+      lossHarvestUsd: 0,
+      estimatedAvoidedGainTaxUsd: 0,
+      xray: { eqDollars: 0, fiDollars: 0, usEqShare: 0, intlEqShare: 0, weightedErBps: 0 },
+      actions: [],
+      summary: `TAX PACK PAUSED (${yrInfo.activeTaxYear}): Statutory tax pack missing; Robo ACATS analyzer paused.`,
+      zeroPiiClean: true
+    };
+  }
   const rates = typeof resolveHouseholdTaxRates === 'function' ? resolveHouseholdTaxRates(hh, pack) : { combinedLtcgRate: 0.15, combinedOrdRate: 0.24 };
 
   const xray = typeof computePortfolioLookThroughXRay === 'function'
@@ -33672,6 +34245,9 @@ function evaluateRoboMigrationPortfolio(params) {
   const leakCheck = typeof scanForPiiLeaks === 'function' ? scanForPiiLeaks(summary + JSON.stringify(actions)) : { clean: true };
 
   return {
+    status: resolvedTp ? resolvedTp.status : 'OK',
+    activeTaxYear: yrInfo.activeTaxYear,
+    taxPackStatus: resolvedTp ? resolvedTp.status : 'SYNTHETIC',
     totalPortfolioUsd: totalMv,
     xray,
     eqPct,
@@ -34163,6 +34739,8 @@ function runSeededPortfolioInvariantFuzzer(params) {
           prices: fx.prices,
           isPhase4Active: false,
           policyParams: fx.policyParams,
+          archetypeId: arch,
+          strategyMatrix: resolveStrategyMatrixForArchetype(arch),
           asOfDate: '2026-12-17'
         })
         : { blocked: false, orders: [], totalAllocated: 0, residualCash: fx.depositAmount };
@@ -34286,6 +34864,9 @@ function _resolveDefaultCoreTargetAccount(inp) {
  */
 function evaluateArchetypeGoldenScenario(scenarioObj) {
   const sc = scenarioObj || {};
+  const strategyMatrix = Array.isArray(sc.strategyMatrix) && sc.strategyMatrix.length > 0
+    ? sc.strategyMatrix
+    : resolveStrategyMatrixForArchetype(sc.archetypeId, sc.targetEquityPct);
   const mPlan = generateAccountConstrainedOrders({
     targetAccount: _resolveDefaultCoreTargetAccount(sc),
     deployableCash: sc.depositAmount || 3500,
@@ -34294,6 +34875,9 @@ function evaluateArchetypeGoldenScenario(scenarioObj) {
     prices: sc.prices || CONFIG.REFERENCE_PRICES,
     isPhase4Active: Boolean(sc.isPhase4Active),
     policyParams: sc.policyParams || { PHASE4_ACTIVE: Boolean(sc.isPhase4Active) },
+    archetypeId: sc.archetypeId || null,
+    targetEquityPct: sc.targetEquityPct,
+    strategyMatrix,
     asOfDate: sc.asOfDate || '2026-12-17'
   });
   const canonical = {
@@ -34412,6 +34996,9 @@ function createPortfolioOsCoreRuntime(ports) {
     const cash = inp.deployableCash !== undefined ? Number(inp.deployableCash)
       : (inp.depositAmount !== undefined ? Number(inp.depositAmount) : 3500);
     const resolvedTarget = _resolveDefaultCoreTargetAccount(inp);
+    const strategyMatrix = Array.isArray(inp.strategyMatrix) && inp.strategyMatrix.length > 0
+      ? inp.strategyMatrix
+      : resolveStrategyMatrixForArchetype(inp.archetypeId, inp.targetEquityPct);
     const mPlan = generateAccountConstrainedOrders({
       targetAccount: resolvedTarget,
       deployableCash: cash,
@@ -34420,6 +35007,9 @@ function createPortfolioOsCoreRuntime(ports) {
       prices: inp.prices || CONFIG.REFERENCE_PRICES,
       isPhase4Active,
       policyParams: inp.policyParams || { PHASE4_ACTIVE: isPhase4Active },
+      archetypeId: inp.archetypeId || null,
+      targetEquityPct: inp.targetEquityPct,
+      strategyMatrix,
       asOfDate
     });
     const orders = (mPlan.orders || []).map(o => Object.assign({}, o, {
@@ -35966,7 +36556,25 @@ function syncPortfolioDeadlinesToGoogleCalendar(params) {
 }
 
 /**
+ * Constant-time string comparison helper for token validation (R312-08).
+ */
+function constantTimeTokenEquals(a, b) {
+  const sA = String(a === undefined || a === null ? '' : a);
+  const sB = String(b === undefined || b === null ? '' : b);
+  let diff = sA.length ^ sB.length;
+  const maxLen = Math.max(sA.length, sB.length);
+  for (let i = 0; i < maxLen; i++) {
+    const codeA = i < sA.length ? sA.charCodeAt(i) : 0;
+    const codeB = i < sB.length ? sB.charCodeAt(i) : 0;
+    diff |= (codeA ^ codeB);
+  }
+  return diff === 0 && sA.length > 0;
+}
+
+/**
  * UX-06 Owner-Private Access Check for Read-Only Mobile Check-In Web App (`doGet`).
+ * Fail-closed (R312-08): requires configured MOBILE_CHECKIN_TOKEN, constant-time token match,
+ * and non-empty activeUserEmail matching ownerEmail.
  */
 function checkMobileWebAppAccess(e, opts) {
   const o = opts || {};
@@ -35978,12 +36586,24 @@ function checkMobileWebAppAccess(e, opts) {
   } else if (!configuredToken && !__POS_UNIT_TEST_ISOLATION__ && typeof PropertiesService !== 'undefined') {
     try { configuredToken = String(PropertiesService.getScriptProperties().getProperty('MOBILE_CHECKIN_TOKEN') || '').trim(); } catch (err) { }
   }
-  if (configuredToken && reqToken !== configuredToken) {
+  if (!configuredToken) {
+    return { authorized: false, statusCode: 403, reason: 'TOKEN_NOT_CONFIGURED' };
+  }
+  if (!constantTimeTokenEquals(reqToken, configuredToken)) {
     return { authorized: false, statusCode: 403, reason: 'INVALID_OR_MISSING_TOKEN' };
   }
-  const activeEmail = String(o.activeUserEmail || (typeof Session !== 'undefined' && Session.getActiveUser ? Session.getActiveUser().getEmail() : '') || '').trim().toLowerCase();
-  const ownerEmail = String(o.effectiveUserEmail || (typeof Session !== 'undefined' && Session.getEffectiveUser ? Session.getEffectiveUser().getEmail() : '') || '').trim().toLowerCase();
-  if (activeEmail && ownerEmail && activeEmail !== ownerEmail) {
+  const activeEmailRaw = o.activeUserEmail !== undefined
+    ? o.activeUserEmail
+    : (typeof Session !== 'undefined' && Session.getActiveUser ? Session.getActiveUser().getEmail() : '');
+  const ownerEmailRaw = o.effectiveUserEmail !== undefined
+    ? o.effectiveUserEmail
+    : (typeof Session !== 'undefined' && Session.getEffectiveUser ? Session.getEffectiveUser().getEmail() : '');
+  const activeEmail = String(activeEmailRaw || '').trim().toLowerCase();
+  const ownerEmail = String(ownerEmailRaw || '').trim().toLowerCase();
+  if (!activeEmail) {
+    return { authorized: false, statusCode: 403, reason: 'ACTIVE_EMAIL_MISSING' };
+  }
+  if (!ownerEmail || activeEmail !== ownerEmail) {
     return { authorized: false, statusCode: 403, reason: 'OWNER_ONLY_ACCESS_REQUIRED' };
   }
   return { authorized: true, statusCode: 200, reason: 'OWNER_AUTHORIZED' };

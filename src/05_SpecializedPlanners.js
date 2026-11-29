@@ -343,7 +343,7 @@ function _resolvePackForPlanner(params, hh, options) {
       asOfDate: p.asOfDate,
       householdConfig: hh
     })
-    : { activeTaxYear: String(p.planningTaxYear || p.taxYear || (hh && hh.taxYear) || '2026'), taxYearSettingStale: false, warningMessage: '' };
+    : { activeTaxYear: String(p.planningTaxYear || p.taxYear || '2026'), taxYearSettingStale: false, warningMessage: '' };
   const resolvedTp = resolveStatutoryTaxPack(yrInfo.activeTaxYear, {
     taxPackOverride: p.taxPack,
     policyParams: p.policyParams,
@@ -469,11 +469,12 @@ function evaluateAcaCliffGuardrail(params) {
  */
 function evaluateZeroPctLtcgAndRothOptimizer(params) {
   const p = params || {};
-  const hh = Object.assign({}, CONFIG.HOUSEHOLD_CONFIG, p.householdCfg || {});
-  const { resolvedTp, pack } = _resolvePackForPlanner(p, hh);
-  if (resolvedTp.paused) {
+  const hh = Object.assign({}, (typeof getEffectiveHouseholdConfig === 'function' ? getEffectiveHouseholdConfig() : CONFIG.HOUSEHOLD_CONFIG), p.householdCfg || {});
+  const { yrInfo, resolvedTp, pack } = _resolvePackForPlanner(p, hh);
+  if (resolvedTp.paused && !p.taxPack) {
     return {
       status: 'TAX_PACK_MISSING_FOR_YEAR',
+      activeTaxYear: yrInfo.activeTaxYear,
       taxPackStatus: resolvedTp.status,
       taxPackPaused: true,
       taxPackWarning: resolvedTp.bannerWarning,
@@ -515,7 +516,8 @@ function evaluateZeroPctLtcgAndRothOptimizer(params) {
     proposedLtcgHarvest: rawRoom0Pct,
     householdSize: p.householdSize || (Array.isArray(hh.investors) ? hh.investors.length : 2),
     stateCode: hh.stateOfResidence,
-    taxYear: p.taxYear || hh.taxYear || '2026',
+    taxYear: yrInfo.activeTaxYear,
+    asOfDate: p.asOfDate,
     taxPack: pack,
     enrolledInAcaMarketplace: Boolean(p.enrolledInAcaMarketplace),
     annualSubsidyAtRisk: p.annualSubsidyAtRisk,
@@ -587,6 +589,7 @@ function evaluateZeroPctLtcgAndRothOptimizer(params) {
 
   return {
     status: resolvedTp.status,
+    activeTaxYear: yrInfo.activeTaxYear,
     taxPackStatus: resolvedTp.status,
     taxPackPaused: false,
     taxPackWarning: resolvedTp.bannerWarning,
@@ -612,7 +615,7 @@ function evaluateEmploymentSwitchoverPlan(params) {
   const p = params || {};
   const { pack } = _resolvePackForPlanner(p, CONFIG.HOUSEHOLD_CONFIG);
   const caps = pack.retirementCaps || {};
-  const ownerAge = parseInt(p.ownerAge, 10) || 49;
+  const ownerAge = parseInt(p.ownerAge, 10) || 44;
   const regime = (p.employmentRegime || 'HYBRID_MIDYEAR').toUpperCase();
 
   const base402g = caps.elective402g || 24500;
@@ -828,7 +831,7 @@ function generateDecemberTaxChecklist(params) {
 
   const roles = (typeof resolveHouseholdAccountRoles === 'function') ? resolveHouseholdAccountRoles(accounts) : {};
   const soloOwnerAcct = accounts.find(a => a.accountId === roles.soloTrad || a.accountId === roles.soloRoth);
-  const ownerAge = p.ownerAge !== undefined ? parseInt(p.ownerAge, 10) : ((soloOwnerAcct && soloOwnerAcct.ownerAge) || 49);
+  const ownerAge = p.ownerAge !== undefined ? parseInt(p.ownerAge, 10) : ((soloOwnerAcct && soloOwnerAcct.ownerAge) || 44);
 
   const switchoverEval = evaluateEmploymentSwitchoverPlan({
     taxYear,
@@ -964,13 +967,15 @@ function generateDecemberTaxChecklist(params) {
     actionText: backdoorEval.summary
   });
 
-  // DEC-08 (FEAT-16 + R39-03): IRC § 6654 Quarterly Safe-Harbor & Dec 31 IRA Withholding Catch-Up
+  // DEC-08 (FEAT-16 + R39-03 + R312-05): IRC § 6654 Quarterly Safe-Harbor & Dec 31 IRA Withholding Catch-Up
   const estTaxEval = evaluateQuarterlyEstimatedTaxSafeHarbor({
     ss: p.ss,
     taxYear,
     planningTaxYear: p.planningTaxYear,
     asOfDate,
     householdCfg: hh,
+    accounts,
+    investorsOverride: p.investorsOverride,
     policyParams,
     taxPack: pack,
     priorYearTotalTaxUsd: p.priorYearTotalTaxUsd,
@@ -1447,10 +1452,24 @@ function getRmdStartAge(birthYear) {
  */
 function evaluateRmdQcdAndDecumulationPlan(params) {
   const p = params || {};
+  const ss = p.ss || (!__POS_UNIT_TEST_ISOLATION__ && typeof SpreadsheetApp !== 'undefined' && SpreadsheetApp.getActiveSpreadsheet ? SpreadsheetApp.getActiveSpreadsheet() : null);
   const hh = Object.assign({}, (typeof getEffectiveHouseholdConfig === 'function' ? getEffectiveHouseholdConfig() : CONFIG.HOUSEHOLD_CONFIG), p.householdCfg || {});
-  const { resolvedTp, pack } = _resolvePackForPlanner(p, hh, { carryForward: p.carryForwardTaxPack });
+  const { yrInfo, resolvedTp, pack } = _resolvePackForPlanner(p, hh, { carryForward: p.carryForwardTaxPack, ss });
+  if (resolvedTp.paused && !p.taxPack) {
+    return {
+      status: 'TAX_PACK_MISSING_FOR_YEAR',
+      activeTaxYear: yrInfo.activeTaxYear,
+      taxPackStatus: resolvedTp.status,
+      taxYear: parseInt(yrInfo.activeTaxYear, 10) || 2026,
+      owners: [],
+      warnings: [],
+      totalHouseholdRmd: 0,
+      totalEligibleDirectIraQcd: 0,
+      summary: `TAX PACK PAUSED (${yrInfo.activeTaxYear}): Statutory tax pack missing; RMD/QCD planner paused until tax pack is loaded.`
+    };
+  }
   const rates = resolveHouseholdTaxRates(hh, pack);
-  const taxYear = parseInt(p.taxYear || hh.taxYear || 2026, 10);
+  const taxYear = parseInt(yrInfo.activeTaxYear, 10) || 2026;
   const qcdAnnualLimitPerOwner = (pack.retirementCaps && pack.retirementCaps.qcdPerPerson) || 111000;
 
   const ownerSpecs = Array.isArray(p.owners) && p.owners.length > 0
@@ -1600,6 +1619,7 @@ function evaluateRmdQcdAndDecumulationPlan(params) {
   remSpend = Math.max(0, fromCents(toCents(remSpend - step5RothHsa)));
 
   return {
+    activeTaxYear: yrInfo.activeTaxYear,
     taxYear,
     taxPackStatus: resolvedTp.status,
     taxPackPaused: resolvedTp.paused,
@@ -2940,7 +2960,7 @@ function evaluateBackdoorRothAndProRataGuard(params) {
     ? p.investorsOverride
     : (Array.isArray(hh.investors) && hh.investors.length > 0
       ? hh.investors
-      : [{ id: 'INVESTOR_A', name: 'Partner A', ageAtYearEnd: 52, employmentStatus: hh.employmentRegime || 'SELF_EMPLOYED' }]);
+      : [{ id: 'INVESTOR_A', name: 'Partner A', ageAtYearEnd: 46, employmentStatus: hh.employmentRegime || 'SELF_EMPLOYED' }]);
 
   const balByAcctId = {};
   for (const h of holdings) {
@@ -2950,7 +2970,7 @@ function evaluateBackdoorRothAndProRataGuard(params) {
 
   const investorResults = rawInvestors.map((inv, idx) => {
     const label = inv.label || inv.name || inv.id || `Partner ${idx === 0 ? 'A' : 'B'}`;
-    const age = parseInt(inv.ageAtYearEnd || inv.age, 10) || 49;
+    const age = parseInt(inv.ageAtYearEnd || inv.age, 10) || 44;
     const annualIraCap = iraBaseLimit + (age >= 50 ? iraCatchUp50 : 0);
     const plannedBackdoorUsd = inv.plannedBackdoorAmount !== undefined
       ? Math.max(0, parseFloat(inv.plannedBackdoorAmount) || 0)
@@ -3132,7 +3152,7 @@ function evaluateQuarterlyEstimatedTaxSafeHarbor(params) {
       priorYearAgiUsd: hasNum(rawPriorAgi) ? parseFloat(rawPriorAgi) : ''
     }, {
       demoMode: isDemo,
-      demoDefaults: { priorYearTotalTaxUsd: 110000, ytdPaymentsProvided: true, priorYearAgiUsd: 250000 }
+      demoDefaults: { priorYearTotalTaxUsd: 55000, ytdPaymentsProvided: true, priorYearAgiUsd: 250000 }
     })
     : { status: (hasNum(rawPriorTax) && hasPaymentsProvided) ? 'OK' : 'NEEDS_INPUT', missing: [], assumed: [], badge: '' };
 
@@ -3177,7 +3197,7 @@ function evaluateQuarterlyEstimatedTaxSafeHarbor(params) {
   const priorYearAgiUsd = hasNum(rawPriorAgi)
     ? Math.max(0, parseFloat(rawPriorAgi) || 0)
     : (isDemo ? (parseFloat(hh.projectedMagi) || 250000) : 0);
-  const priorYearTotalTaxUsd = hasNum(rawPriorTax) ? Math.max(0, parseFloat(rawPriorTax) || 0) : 110000;
+  const priorYearTotalTaxUsd = hasNum(rawPriorTax) ? Math.max(0, parseFloat(rawPriorTax) || 0) : 55000;
   const safeHarborAgiCutoff = status === 'mfs' ? 75000 : 150000;
   const safeHarborPriorPct = priorYearAgiUsd > safeHarborAgiCutoff ? 1.10 : 1.00;
   const priorYearSafeHarborUsd = fromCents(toCents(priorYearTotalTaxUsd * safeHarborPriorPct));
@@ -3340,7 +3360,64 @@ function evaluateQuarterlyEstimatedTaxSafeHarbor(params) {
   const deMinimisExempt = (currentYearIncomeKnown && currentYearProjectedTaxUsd > 0) ? (netTaxRemainingUsd < 1000) : false;
   const q4AmountDueJan15Usd = deMinimisExempt ? 0 : q4Row.shortfallUsd;
   const earlyQuarterShortfallUsd = Math.max(quarters[0].shortfallUsd, quarters[1].shortfallUsd, quarters[2].shortfallUsd);
-  const iraWithholdingCatchUpSuggestedUsd = q4AmountDueJan15Usd;
+
+  // R312-05: IRA withholding catch-up (§ 6654(g)) is penalty-free ONLY if Trad/Rollover/SEP IRA owner >= 59.5 on Dec 31
+  const acctSource = Array.isArray(p.accounts) && p.accounts.length > 0
+    ? p.accounts
+    : (typeof resolveActiveAccountsConfig === 'function' ? resolveActiveAccountsConfig() : (CONFIG.DEFAULT_ACCOUNTS || []));
+  const invList = Array.isArray(p.investorsOverride) && p.investorsOverride.length > 0
+    ? p.investorsOverride
+    : (Array.isArray(hh.investors) ? hh.investors : []);
+  const calcAgeAtDec31 = (birthYm, rawAge) => {
+    const s = String(birthYm || '').trim();
+    const m = /^(\d{4})-(\d{2})$/.exec(s);
+    if (m) {
+      const by = parseInt(m[1], 10);
+      const bm = parseInt(m[2], 10);
+      if (by > 1900 && bm >= 1 && bm <= 12) {
+        return (taxYear - by) + ((12 - bm) / 12);
+      }
+    }
+    const n = parseFloat(rawAge);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  };
+  const tradIraAccts = acctSource.filter(a => {
+    if (!a) return false;
+    const bucket = typeof normalizeTaxBucket === 'function' ? normalizeTaxBucket(a.taxBucket || '') : String(a.taxBucket || '');
+    const roleUp = String(a.role || a.accountType || '').toUpperCase();
+    const nameUp = String(a.accountName || a.accountId || '').toUpperCase();
+    return /TRAD|ROLLOVER|SEP/.test(roleUp) || (/IRA/.test(nameUp) && !/ROTH/.test(nameUp) && bucket === 'Tax-Deferred');
+  });
+  const iraOwnerAges = [];
+  if (p.iraOwnerAge !== undefined && p.iraOwnerAge !== null && isFinite(parseFloat(p.iraOwnerAge))) {
+    iraOwnerAges.push(parseFloat(p.iraOwnerAge));
+  }
+  tradIraAccts.forEach(a => {
+    let matchedInv = null;
+    if (typeof _matchAccountToInvestor === 'function' && invList.length > 0) {
+      matchedInv = invList.find(inv => _matchAccountToInvestor(a, inv, invList)) || null;
+    }
+    const ageVal = calcAgeAtDec31(
+      a.ownerBirthYearMonth || (matchedInv && matchedInv.birthYearMonth),
+      a.ownerAge !== undefined ? a.ownerAge : (matchedInv && (matchedInv.ageAtYearEnd !== undefined ? matchedInv.ageAtYearEnd : matchedInv.age))
+    );
+    if (ageVal !== null) iraOwnerAges.push(ageVal);
+  });
+  if (iraOwnerAges.length === 0) {
+    invList.forEach(inv => {
+      const ageVal = calcAgeAtDec31(inv && inv.birthYearMonth, inv && (inv.ageAtYearEnd !== undefined ? inv.ageAtYearEnd : inv.age));
+      if (ageVal !== null) iraOwnerAges.push(ageVal);
+    });
+  }
+  const iraOwnerAgeDec31 = Number((iraOwnerAges.length > 0 ? Math.max(...iraOwnerAges) : 46).toFixed(2));
+  const iraWithholdingPenaltyFreeEligible = iraOwnerAgeDec31 >= 59.5;
+  const iraWithholdingCatchUpSuggestedUsd = (q4AmountDueJan15Usd > 0 && iraWithholdingPenaltyFreeEligible)
+    ? q4AmountDueJan15Usd
+    : 0;
+  const iraWithholdingText = iraWithholdingPenaltyFreeEligible
+    ? `Alternative: withhold $${Math.round(iraWithholdingCatchUpSuggestedUsd).toLocaleString()} from Trad IRA before ${taxYear}-12-31 (credited evenly across all 4 quarters, § 6654(g); owner age ${iraOwnerAgeDec31.toFixed(1)} >= 59.5 penalty-free).`
+    : `IRA withholding caveat (age ${iraOwnerAgeDec31.toFixed(1)} < 59.5 on ${taxYear}-12-31): § 6654(g) Trad IRA withholding is NOT penalty-free unless you replace the gross amount from other cash within 60 days (limit: one indirect rollover per 12 months under IRC § 408(d)(3)(B)); otherwise 10% IRC § 72(t) penalty applies.`;
+
   const stateEstimatedTaxDueUsd = (stateProf.ordRate || 0) > 0
     ? fromCents(toCents(Math.max(0, (baseOrdIncomeUsd + rothConvUsd - halfSeDeductionUsd - stdDed) * stateProf.ordRate + (realizedLtcgUsd + dividendsQualUsd) * (stateProf.ltcgRate || 0)) - (parseFloat(p.statePaidYtdUsd) || 0)))
     : 0;
@@ -3349,7 +3426,7 @@ function evaluateQuarterlyEstimatedTaxSafeHarbor(params) {
   const curYrNote = !currentYearIncomeKnown ? ' (current-year income not entered, using prior-year safe harbor)' : '';
   const seNote = seTaxUsd > 0 ? ` [Incl. § 1401 SE tax $${Math.round(seTaxUsd).toLocaleString()}${additionalMedicareTaxUsd > 0 ? ', Addl Med $' + Math.round(additionalMedicareTaxUsd).toLocaleString() : ''}${baseFedDetails.qbiDeductionUsd > 0 ? ', § 199A QBI ded $' + Math.round(baseFedDetails.qbiDeductionUsd).toLocaleString() : ''}]` : '';
   const summary = q4AmountDueJan15Usd > 0
-    ? `${badgePrefix}⚠️ Q4 ESTIMATE (due ${q4Row.dueDate}): pay $${Math.round(q4AmountDueJan15Usd).toLocaleString()} federal.${curYrNote}${seNote} YTD paid $${Math.round(totalPaidYtdUsd).toLocaleString()} vs safe-harbor $${Math.round(requiredAnnualPaymentUsd).toLocaleString()} (${Math.round(safeHarborPriorPct * 100)}% prior-yr / 90% cur-yr${annualizeIncome ? ', Annualized § 6654(d)(2)' : ''}). Alternative: withhold $${Math.round(iraWithholdingCatchUpSuggestedUsd).toLocaleString()} from Trad IRA before ${taxYear}-12-31 (credited evenly across all 4 quarters, § 6654(g)).`
+    ? `${badgePrefix}⚠️ Q4 ESTIMATE (due ${q4Row.dueDate}): pay $${Math.round(q4AmountDueJan15Usd).toLocaleString()} federal.${curYrNote}${seNote} YTD paid $${Math.round(totalPaidYtdUsd).toLocaleString()} vs safe-harbor $${Math.round(requiredAnnualPaymentUsd).toLocaleString()} (${Math.round(safeHarborPriorPct * 100)}% prior-yr / 90% cur-yr${annualizeIncome ? ', Annualized § 6654(d)(2)' : ''}). ${iraWithholdingText}`
     : `${badgePrefix}✅ SAFE HARBOR MET (${taxYear}): YTD paid $${Math.round(totalPaidYtdUsd).toLocaleString()} >= required $${Math.round(requiredAnnualPaymentUsd).toLocaleString()} (${bindingRule}).${curYrNote}${seNote} $0 federal due ${q4Row.dueDate}.`;
 
   const leakCheck = typeof scanForPiiLeaks === 'function' ? scanForPiiLeaks(summary) : { clean: true };
@@ -3383,6 +3460,8 @@ function evaluateQuarterlyEstimatedTaxSafeHarbor(params) {
     quarters,
     q4AmountDueJan15Usd,
     earlyQuarterShortfallUsd,
+    iraOwnerAgeDec31,
+    iraWithholdingPenaltyFreeEligible,
     iraWithholdingCatchUpSuggestedUsd,
     stateEstimatedTaxDueUsd,
     deMinimisExempt,
@@ -3462,8 +3541,11 @@ function _computeIrsPhaseOutLimit(fullLimit, magi, rangeArr) {
   return Math.max(200, Math.min(fullLimit, raw));
 }
 
-function _classifyHsaPlanQualification(rawCovInput, tierHint, planDeductibleUsd, planMaxOopUsd, caps) {
+function _classifyHsaPlanQualification(rawCovInput, tierHint, planDeductibleUsd, planMaxOopUsd, caps, context) {
   const up = String(rawCovInput || '').trim().toUpperCase();
+  const ctx = context || {};
+  const yr = parseInt(ctx.taxYear, 10) || 2026;
+  const marketUp = String(ctx.planSource || ctx.hsaPlanMarket || '').trim().toUpperCase();
   if (!up || up === 'UNKNOWN' || up === 'UNSET' || up === 'BLANK') {
     return 'UNKNOWN';
   }
@@ -3475,6 +3557,20 @@ function _classifyHsaPlanQualification(rawCovInput, tierHint, planDeductibleUsd,
   if (!hasBronzeOrCat && !hasQualifiedHdhp) {
     // Network type alone (bare PPO, HMO, EPO) without HDHP / QUALIFIED / BRONZE / CATASTROPHIC is not an HSA-qualified HDHP
     return 'NOT_QUALIFIED';
+  }
+  if (hasBronzeOrCat) {
+    // R312-09 / OBBBA IRC § 223(c)(2) & IRS Notice 2026-5 (eff. Jan 1, 2026):
+    // Bronze/Catastrophic plans qualify only in 2026+ as individual-market plans offered on an ACA Exchange
+    // (on-Exchange purchase OR off-Exchange purchase of an individual plan available on an Exchange; excludes employer/group/SHOP and non-Exchange plans).
+    const isGroup = Boolean(ctx.isGroupPlan) || /EMPLOYER|GROUP|SHOP/.test(up) || /EMPLOYER|GROUP|SHOP/.test(marketUp);
+    const explicitNonExchange = /NON_EXCHANGE|NOT_ON_EXCHANGE|PRIVATE_ONLY/.test(up) ||
+      /NON_EXCHANGE|NOT_ON_EXCHANGE|PRIVATE_ONLY/.test(marketUp) ||
+      ctx.exchangeAvailableIndividualPlan === false ||
+      (ctx.purchasedOnExchange === false && ctx.exchangeAvailableIndividualPlan !== true) ||
+      (marketUp === 'OFF_EXCHANGE' && ctx.exchangeAvailableIndividualPlan !== true);
+    if (yr < 2026 || isGroup || explicitNonExchange) {
+      return 'NOT_QUALIFIED';
+    }
   }
   const isFamily = /FAMILY/.test(up) || String(tierHint || '').trim().toUpperCase() === 'FAMILY';
   // Optional statutory deductible / OOP max verification when caller supplies plan numbers (skip check for 2026 OBBBA Bronze/Catastrophic)
@@ -3521,13 +3617,22 @@ function evaluateAccountContributionEligibility(params) {
       ? hh.investors
       : [{ id: 'PRIMARY', name: 'Primary', ageAtYearEnd: 45, employmentStatus: p.employmentRegime || hh.employmentRegime || '' }]);
 
-  // 1. HSA Eligibility (IRC § 223 — R39-09, R39-10, R39-15, R39-16)
+  // 1. HSA Eligibility (IRC § 223 — R39-09, R39-10, R39-15, R39-16, R312-09)
   const rawCovInput = String(
     p.hsaCoverageType !== undefined
       ? p.hsaCoverageType
       : (getPolicyParam(policyParams, 'HSA_COVERAGE_TYPE', '') || hh.hsaCoverageType || 'UNKNOWN')
   ).trim().toUpperCase();
-  const normalizedHsaCov = _classifyHsaPlanQualification(rawCovInput, p.hsaTier, p.planDeductibleUsd, p.planMaxOopUsd, caps);
+  const hsaPlanContext = {
+    taxYear,
+    planSource: p.hsaPlanMarket !== undefined ? p.hsaPlanMarket : (p.planSource !== undefined ? p.planSource : getPolicyParam(policyParams, 'HSA_PLAN_MARKET', '')),
+    isGroupPlan: p.hsaIsGroupPlan !== undefined ? Boolean(p.hsaIsGroupPlan) : Boolean(p.isGroupPlan),
+    purchasedOnExchange: p.purchasedOnExchange !== undefined ? p.purchasedOnExchange : (p.hsaPurchasedOnExchange !== undefined ? p.hsaPurchasedOnExchange : undefined),
+    exchangeAvailableIndividualPlan: p.exchangeAvailableIndividualPlan !== undefined
+      ? p.exchangeAvailableIndividualPlan
+      : (p.hsaPlanExchangeAvailable !== undefined ? p.hsaPlanExchangeAvailable : undefined)
+  };
+  const normalizedHsaCov = _classifyHsaPlanQualification(rawCovInput, p.hsaTier, p.planDeductibleUsd, p.planMaxOopUsd, caps, hsaPlanContext);
 
   const hsaAccounts = accounts.filter(a => a && (a.role === 'QUAL_HSA' || /HSA/i.test(String(a.accountId || '')) || /\bHSA\b/i.test(String(a.accountName || ''))));
   const anyActiveHsaAcct = hsaAccounts.some(a => a.acceptsContributions !== false && String(a.contributionMode || '').toUpperCase() !== 'REBALANCE_ONLY');
@@ -3557,10 +3662,10 @@ function evaluateAccountContributionEligibility(params) {
     const invHsaAge = Math.max(
       parseInt(inv.ageAtYearEnd || inv.age, 10) || 0,
       invOwnHsa.length > 0 ? Math.max(...invOwnHsa.map(a => parseInt(a.ownerAge, 10) || 0)) : 0
-    ) || (idx === 0 && hsaAccounts.length > 0 ? (parseInt(hsaAccounts[0].ownerAge, 10) || 49) : 49);
+    ) || (idx === 0 && hsaAccounts.length > 0 ? (parseInt(hsaAccounts[0].ownerAge, 10) || 44) : 44);
     const invMedicare = Boolean(inv.enrolledInMedicare !== undefined ? inv.enrolledInMedicare : (anyMedicareGlobal || invHsaAge >= 65));
     const invCov = inv.hsaCoverage !== undefined
-      ? _classifyHsaPlanQualification(inv.hsaCoverage, inv.hsaTier, inv.planDeductibleUsd, inv.planMaxOopUsd, caps)
+      ? _classifyHsaPlanQualification(inv.hsaCoverage, inv.hsaTier, inv.planDeductibleUsd, inv.planMaxOopUsd, caps, hsaPlanContext)
       : normalizedHsaCov;
     const invHasHdhp = invCov !== 'UNKNOWN' && invCov !== 'NOT_QUALIFIED' && !invMedicare && !hasDisqualifyingFsa;
     const invCatchUp55Eligible = invHasHdhp && invHsaAge >= 55;
@@ -3586,11 +3691,11 @@ function evaluateAccountContributionEligibility(params) {
 
   // Also preserve catch-up if single HSA account explicitly specifies ownerAge >= 55 even if investor array ages are younger (e.g. T140 age56Accounts)
   let totalEligibleCatchUpUsd = fromCents(hsaByInvestor.reduce((s, r) => s + toCents(r.catchUp55Usd), 0));
-  const hsaAcctMaxAge = hsaAccounts.length > 0 ? Math.max(...hsaAccounts.map(a => parseInt(a.ownerAge, 10) || 0)) : (parseInt(p.hsaOwnerAge || p.ownerAge, 10) || 49);
+  const hsaAcctMaxAge = hsaAccounts.length > 0 ? Math.max(...hsaAccounts.map(a => parseInt(a.ownerAge, 10) || 0)) : (parseInt(p.hsaOwnerAge || p.ownerAge, 10) || 44);
   if (totalEligibleCatchUpUsd === 0 && hsaBaseCapProrated > 0 && hsaAcctMaxAge >= 55 && anyActiveHsaAcct && !anyMedicareGlobal && !hasDisqualifyingFsa) {
     totalEligibleCatchUpUsd = fromCents(toCents((caps.hsaCatchUp55 || 1000) * hsaProrateFactor));
   }
-  const enrolledInMedicare = Boolean(p.enrolledInMedicare !== undefined ? p.enrolledInMedicare : (hh.enrolledInMedicare || (hsaAccounts.length > 0 && hsaAccounts.every(a => (parseInt(a.ownerAge, 10) || 49) >= 65))));
+  const enrolledInMedicare = Boolean(p.enrolledInMedicare !== undefined ? p.enrolledInMedicare : (hh.enrolledInMedicare || (hsaAccounts.length > 0 && hsaAccounts.every(a => (parseInt(a.ownerAge, 10) || 44) >= 65))));
   const ytdHsaContribUsd = p.ytdHsaContribIncludingEmployer !== undefined
     ? Math.max(0, parseFloat(p.ytdHsaContribIncludingEmployer) || 0)
     : Math.max(0, (parseFloat(p.ytdHsaContrib) || 0) + (parseFloat(p.employerHsaContribUsd) || 0));
@@ -3621,7 +3726,9 @@ function evaluateAccountContributionEligibility(params) {
     hsaEligible = false;
     hsaStatusCode = 'NO_HDHP_PLAN_INELIGIBLE';
     hsaMaxAnnualUsd = 0;
-    hsaPlainReason = 'Current health plan is not an HSA-eligible HDHP; contributing triggers a 6%/yr IRC § 4973 penalty. Existing HSA stays active for tax-free rebalancing.';
+    hsaPlainReason = /BRONZE|CATASTROPHIC/.test(rawCovInput)
+      ? `Bronze/Catastrophic plan not eligible here (OBBBA IRC § 223(c)(2) & IRS Notice 2026-5 require taxYear >= 2026 and an individual-market plan available on an ACA Exchange — on-Exchange purchase or same individual plan off-Exchange; employer/group/SHOP & non-Exchange plans do not qualify unless meeting statutory HDHP limits).`
+      : 'Current health plan is not an HSA-eligible HDHP; contributing triggers a 6%/yr IRC § 4973 penalty. Existing HSA stays active for tax-free rebalancing.';
   } else if (hsaMarkedRebalanceOnly) {
     hsaEligible = false;
     hsaStatusCode = 'DORMANT_REBALANCE_ONLY';
@@ -3721,7 +3828,7 @@ function evaluateAccountContributionEligibility(params) {
 
   const iraInvestors = rawInvestors.map((inv, idx) => {
     const label = inv.label || inv.name || inv.id || `Investor ${idx + 1}`;
-    const age = parseInt(inv.ageAtYearEnd || inv.age, 10) || 49;
+    const age = parseInt(inv.ageAtYearEnd || inv.age, 10) || 44;
     const statutoryIraCap = (caps.iraLimit || 7500) + (age >= 50 ? (caps.iraCatchUp50 || 1100) : 0);
 
     let invEarnedKnown = householdEarnedKnown || inv.earnedIncomeUsd !== undefined || inv.w2WagesUsd !== undefined || inv.seNetEarningsUsd !== undefined;
@@ -4638,7 +4745,25 @@ function evaluateHsaReceiptReserveLedger(params) {
   const receipts = Array.isArray(p.receipts) ? p.receipts : [];
   const reimbursedSet = new Set(Array.isArray(p.reimbursedIds) ? p.reimbursedIds.map(String) : []);
   const hh = Object.assign({}, (typeof getEffectiveHouseholdConfig === 'function' ? getEffectiveHouseholdConfig() : CONFIG.HOUSEHOLD_CONFIG), p.householdCfg || {});
-  const pack = p.taxPack || (typeof resolveStatutoryTaxPack === 'function' ? resolveStatutoryTaxPack(p.taxYear || hh.taxYear || '2026', { policyParams, ss }).pack : {});
+  const { yrInfo, resolvedTp, pack } = _resolvePackForPlanner(p, hh, { policyParams, ss });
+  if (resolvedTp.paused && !p.taxPack) {
+    return {
+      status: 'TAX_PACK_MISSING_FOR_YEAR',
+      activeTaxYear: yrInfo.activeTaxYear,
+      taxPackStatus: resolvedTp.status,
+      hsaEstablishedDate: estDate,
+      eligibleCount: 0,
+      rejectedCount: 0,
+      eligibleUnreimbursedTotalUsd: 0,
+      actionableTaxFreeReserveUsd: 0,
+      avoidedLtcgTaxVsTaxableSaleUsd: 0,
+      avoidedOrdTaxVsPost65NonMedUsd: 0,
+      acceptedReceipts: [],
+      rejectedReceipts: [],
+      summary: `TAX PACK PAUSED (${yrInfo.activeTaxYear}): Statutory tax pack missing; HSA receipt ledger paused.`,
+      zeroPiiClean: true
+    };
+  }
   const rates = typeof resolveHouseholdTaxRates === 'function' ? resolveHouseholdTaxRates(hh, pack) : { combinedLtcgRate: 0.15, combinedOrdRate: 0.24 };
 
   const acceptedReceipts = [];
@@ -4679,6 +4804,9 @@ function evaluateHsaReceiptReserveLedger(params) {
   const leakCheck = typeof scanForPiiLeaks === 'function' ? scanForPiiLeaks(summary) : { clean: true };
 
   return {
+    status: 'OK',
+    activeTaxYear: yrInfo.activeTaxYear,
+    taxPackStatus: resolvedTp.status,
     hsaEstablishedDate: estDate,
     eligibleCount: acceptedReceipts.length,
     rejectedCount: rejectedReceipts.length,
@@ -5032,7 +5160,7 @@ function evaluateConcentratedPositionUnwindPlan(params) {
   const horizonYears = Math.max(1, Math.min(15, parseInt(p.horizonYears, 10) || 5));
   const startYear = parseInt(p.startYear || yrInfo.activeTaxYear, 10) || 2026;
   const annualDafGoal = Math.max(0, parseFloat(p.annualDafGoal) || 0);
-  const ownerAge = p.ownerAge !== undefined ? parseInt(p.ownerAge, 10) : 52;
+  const ownerAge = p.ownerAge !== undefined ? parseInt(p.ownerAge, 10) : 46;
   const stepUpAge = p.stepUpShieldStartAge !== undefined
     ? parseInt(p.stepUpShieldStartAge, 10)
     : (parseInt(getPolicyParam(policyParams, 'STEP_UP_SHIELD_START_AGE', 72), 10) || 72);

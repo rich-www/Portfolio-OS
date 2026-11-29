@@ -1,24 +1,24 @@
 {
   "fixtureId": "fixture_02_hnw_factor_8ticker",
-  "description": "$1.584M MFJ Florida Self-Employed Consultant, 8-ETF Core+Factor Policy, Phase 4 Ramp & Sec 199A QBI",
+  "description": "$1.584M MFJ Self-Employed Consultant, 8-ETF Core+Factor Policy, Phase 4 Ramp & Sec 199A QBI",
   "asOfDate": "2026-11-22",
   "householdConfig": {
     "taxYear": "2026",
     "filingStatus": "mfj",
-    "stateOfResidence": "FL",
+    "stateOfResidence": "TX",
     "employmentRegime": "SELF_EMPLOYED",
-    "projectedMagi": 460000,
+    "projectedMagi": 250000,
     "monthlyInflow": 3500,
     "isPhase4Active": true,
     "investors": [
-      { "id": "INV_A", "name": "OWNER-A", "birthYearMonth": "1974-06", "ageAtYearEnd": 52 },
-      { "id": "INV_B", "name": "OWNER-B", "birthYearMonth": "1977-08", "ageAtYearEnd": 49 }
+      { "id": "INV_A", "name": "OWNER-A", "birthYearMonth": "1980-06", "ageAtYearEnd": 46 },
+      { "id": "INV_B", "name": "OWNER-B", "birthYearMonth": "1982-06", "ageAtYearEnd": 44 }
     ]
   },
   "accounts": [
-    { "accountId": "ACCT-TAX-01", "custodian": "Fidelity", "owner": "JOINT", "ownerAge": 52, "taxBucket": "Taxable", "specIdActive": true, "dripDisabled": true, "autoEtfBuysDisabled": true, "planMenuCleared": true, "history30dLogged": true, "fractionalSupported": true },
-    { "accountId": "ACCT-TRAD-02", "custodian": "Fidelity", "owner": "OWNER-B", "ownerAge": 49, "taxBucket": "Tax-Deferred", "specIdActive": true, "dripDisabled": true, "autoEtfBuysDisabled": true, "planMenuCleared": true, "history30dLogged": true, "fractionalSupported": true },
-    { "accountId": "ACCT-ROTH-03", "custodian": "Schwab", "owner": "OWNER-A", "ownerAge": 52, "taxBucket": "Tax-Free", "specIdActive": true, "dripDisabled": true, "autoEtfBuysDisabled": true, "planMenuCleared": true, "history30dLogged": true, "fractionalSupported": false }
+    { "accountId": "ACCT-TAX-01", "custodian": "Fidelity", "owner": "JOINT", "ownerAge": 46, "taxBucket": "Taxable", "specIdActive": true, "dripDisabled": true, "autoEtfBuysDisabled": true, "planMenuCleared": true, "history30dLogged": true, "fractionalSupported": true },
+    { "accountId": "ACCT-TRAD-02", "custodian": "Fidelity", "owner": "OWNER-B", "ownerAge": 44, "taxBucket": "Tax-Deferred", "specIdActive": true, "dripDisabled": true, "autoEtfBuysDisabled": true, "planMenuCleared": true, "history30dLogged": true, "fractionalSupported": true },
+    { "accountId": "ACCT-ROTH-03", "custodian": "Schwab", "owner": "OWNER-A", "ownerAge": 46, "taxBucket": "Tax-Free", "specIdActive": true, "dripDisabled": true, "autoEtfBuysDisabled": true, "planMenuCleared": true, "history30dLogged": true, "fractionalSupported": false }
   ],
   "lots": [
     { "lotId": "L1", "accountId": "ACCT-TAX-01", "taxBucket": "Taxable", "ticker": "VTI", "slotId": "EQ_US_CORE", "shares": 600, "price": 340.02, "marketValue": 204012, "costBasis": 180000, "acquisitionDate": "2024-02-01", "daysHeld": 660, "holdingPeriod": "Long-Term", "glDollar": 24012, "glPct": 0.1334, "unrealizedPct": 0.1334 },

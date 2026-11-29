@@ -16,3 +16,6 @@ node_modules/
 debug_issue_bundle_*.json
 *.lnk
 *.rtf
+
+household.config.json
+.pii_denylist.local.json

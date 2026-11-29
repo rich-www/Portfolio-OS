@@ -9,7 +9,12 @@
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
+const { execFileSync } = require('child_process');
 const { readSandboxGlobal } = require('../mcp/vm_sandbox_helper');
+
+// Keep headless CI / MCP / CLI deterministic & isolated from gitignored local household.config.json (R312-07)
+process.env.POS_IGNORE_LOCAL_HOUSEHOLD = '1';
+const updateGolden = process.argv.includes('--update-golden');
 
 const rootDir = path.resolve(__dirname, '..');
 const srcDir = path.join(rootDir, 'src');
@@ -98,7 +103,7 @@ try {
     }
   }
 
-  // OSS-06: Verify all 4 per-archetype golden scenario files under fixtures/golden/
+  // OSS-06 / R312-06: Verify all 4 per-archetype golden scenario files under fixtures/golden/
   const goldenDir = path.join(rootDir, 'fixtures', 'golden');
   if (fs.existsSync(goldenDir) && typeof sandbox.evaluateArchetypeGoldenScenario === 'function') {
     for (const archDir of fs.readdirSync(goldenDir)) {
@@ -109,6 +114,20 @@ try {
       const g2 = sandbox.evaluateArchetypeGoldenScenario(scenario);
       if (g1.ticketSha256 !== g2.ticketSha256 || !g1.zeroPiiClean || g1.totalAllocated > (scenario.depositAmount || 0) + 0.05) {
         runtimeError = new Error(`OSS-06 Golden Scenario parity/invariant check failed for ${archDir}`);
+      }
+      if (archDir === 'BOGLEHEAD_3_FUND' && /\bAVDV\b/.test(g1.orderSummary || '')) {
+        runtimeError = new Error(`R312-06 Archetype Slot Violation: BOGLEHEAD_3_FUND emitted AVDV (${g1.orderSummary})`);
+      }
+      if (updateGolden) {
+        scenario.expectedOrderSummary = g1.orderSummary;
+        scenario.expectedTicketSha256 = g1.ticketSha256;
+        fs.writeFileSync(basePath, JSON.stringify(scenario, null, 2) + '\n', 'utf8');
+      } else {
+        if (typeof scenario.expectedOrderSummary !== 'string' || !scenario.expectedTicketSha256) {
+          runtimeError = new Error(`R312-06 Golden baseline missing expectedOrderSummary/expectedTicketSha256 in ${archDir}/baseline.json (run with --update-golden)`);
+        } else if (scenario.expectedOrderSummary !== g1.orderSummary || scenario.expectedTicketSha256 !== g1.ticketSha256) {
+          runtimeError = new Error(`R312-06 Golden baseline mismatch for ${archDir}: expected ${scenario.expectedOrderSummary} [${scenario.expectedTicketSha256.slice(0, 12)}] got ${g1.orderSummary} [${g1.ticketSha256.slice(0, 12)}]`);
+        }
       }
     }
   }
@@ -144,6 +163,31 @@ try {
     const rawSrc = fs.readFileSync(path.join(srcDir, sf), 'utf8');
     if (/STATUTORY_TAX_PACKS\[/.test(rawSrc)) {
       runtimeError = new Error(`R39-02 Static Gate failed: direct STATUTORY_TAX_PACKS lookup outside src/00_Config.js in src/${sf}`);
+    }
+    if (/(hh|HOUSEHOLD_CONFIG)\.taxYear\s*\|\|/.test(rawSrc)) {
+      runtimeError = new Error(`R312-04 Static Gate failed: direct taxYear fallback outside src/00_Config.js in src/${sf}`);
+    }
+  }
+
+  // R312-09 CLI --cash validation check
+  const cliPath = path.join(rootDir, 'bin', 'portfolio_os_cli.js');
+  const boglePath = path.join(rootDir, 'fixtures', 'golden', 'BOGLEHEAD_3_FUND', 'baseline.json');
+  if (fs.existsSync(cliPath) && fs.existsSync(boglePath)) {
+    for (const badCashArgs of [['--cash', 'abc'], ['--cash', '-500'], ['--cash']]) {
+      let exitedNonZero = false;
+      try {
+        execFileSync(process.execPath, [cliPath, 'tickets', '--household', boglePath, ...badCashArgs], { stdio: 'pipe' });
+      } catch (e) {
+        exitedNonZero = e && typeof e.status === 'number' && e.status !== 0;
+      }
+      if (!exitedNonZero) {
+        runtimeError = new Error(`R312-09 CLI gate failed: expected non-zero exit for ${badCashArgs.join(' ')}`);
+      }
+    }
+    const cliGoodOut = execFileSync(process.execPath, [cliPath, 'tickets', '--household', boglePath, '--cash', '3500'], { encoding: 'utf8' });
+    const cliGoodJson = JSON.parse(cliGoodOut);
+    if (!cliGoodJson || !cliGoodJson.orderSummary || /\bAVDV\b/.test(cliGoodJson.orderSummary)) {
+      runtimeError = new Error(`R312-06/R312-09 CLI verification failed on BOGLEHEAD_3_FUND: ${cliGoodOut}`);
     }
   }
 

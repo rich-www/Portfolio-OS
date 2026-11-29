@@ -829,6 +829,40 @@ function listPortfolioArchetypePresets() {
 }
 
 /**
+ * R312-06: Resolves an archetype preset (and optional targetEquityPct) into a normalized STRATEGY_MATRIX slice
+ * so generateAccountConstrainedOrders / computeSection8Targets strictly enforce archetype slot rules
+ * (e.g. BOGLEHEAD_3_FUND only emits VTI / VXUS / BND and never AVDV).
+ */
+function resolveStrategyMatrixForArchetype(archetypeId, targetEquityPct) {
+  const rawArch = String(archetypeId || '').trim().toUpperCase();
+  const preset = PORTFOLIO_ARCHETYPE_PRESETS[rawArch];
+  if (!preset || !Array.isArray(preset.slots) || preset.slots.length === 0) {
+    return null;
+  }
+  let eqWt = preset.defaultEquityWt !== undefined ? Number(preset.defaultEquityWt) : 0.70;
+  if (targetEquityPct !== undefined && targetEquityPct !== null && Number.isFinite(Number(targetEquityPct))) {
+    const num = Number(targetEquityPct);
+    eqWt = num > 1 ? Math.max(0, Math.min(1, num / 100)) : Math.max(0, Math.min(1, num));
+  }
+  const fiWt = Math.max(0, 1 - eqWt);
+  return preset.slots.map(s => {
+    const baseCfg = (CONFIG.STRATEGY_MATRIX || []).find(c => c.slotId === s.slotId) || {};
+    const sleeveWt = s.assetClass === 'Fixed Income' ? fiWt : eqWt;
+    return {
+      slotId: s.slotId,
+      name: s.name || baseCfg.name || s.slotId,
+      assetClass: s.assetClass || baseCfg.assetClass || 'Equity',
+      pctSleeve: s.relWt,
+      pctPortfolio: Number((sleeveWt * (s.relWt || 0)).toFixed(6)),
+      primaryTicker: s.primaryTicker || baseCfg.primaryTicker,
+      primaryPartner: s.primaryPartner !== undefined ? s.primaryPartner : (baseCfg.primaryPartner || 'N/A'),
+      secondaryPartner: s.secondaryPartner !== undefined ? s.secondaryPartner : (baseCfg.secondaryPartner || 'N/A'),
+      locationPriority: s.locationPriority || baseCfg.locationPriority || '1-Taxable First'
+    };
+  });
+}
+
+/**
  * Generates a validated, Zero-JSON, Zero-PII configuration bundle from guided wizard answers (ENH-H6-07).
  */
 function buildArchetypeConfigurationPlan(params) {
@@ -1226,10 +1260,34 @@ function parseWizardQuickHoldingsText(text, accounts, pricesOverride) {
  */
 function evaluateRoboMigrationPortfolio(params) {
   const p = params || {};
+  const ss = p.ss || (!__POS_UNIT_TEST_ISOLATION__ && typeof SpreadsheetApp !== 'undefined' && SpreadsheetApp.getActiveSpreadsheet ? SpreadsheetApp.getActiveSpreadsheet() : null);
   const holdings = Array.isArray(p.holdings) ? p.holdings : [];
   const accounts = Array.isArray(p.accounts) && p.accounts.length > 0 ? p.accounts : (CONFIG.DEFAULT_ACCOUNTS || []);
   const hh = Object.assign({}, (typeof getEffectiveHouseholdConfig === 'function' ? getEffectiveHouseholdConfig() : CONFIG.HOUSEHOLD_CONFIG), p.householdCfg || {});
-  const pack = p.taxPack || (typeof resolveStatutoryTaxPack === 'function' ? resolveStatutoryTaxPack(hh.taxYear || '2026').pack : {});
+  const tpRes = typeof _resolvePackForPlanner === 'function'
+    ? _resolvePackForPlanner(p, hh, { ss })
+    : (() => {
+      const yr = String(p.planningTaxYear || p.taxYear || (typeof resolveActiveTaxYear === 'function' ? resolveActiveTaxYear({ planningTaxYear: p.planningTaxYear || p.taxYear, asOfDate: p.asOfDate, householdConfig: hh }).activeTaxYear : '2026'));
+      const rtp = typeof resolveStatutoryTaxPack === 'function' ? resolveStatutoryTaxPack(yr, { ss }) : { paused: false, status: 'SYNTHETIC', pack: {} };
+      return { yrInfo: { activeTaxYear: yr, taxYearSettingStale: false, warningMessage: '' }, resolvedTp: rtp, pack: p.taxPack || rtp.pack || {} };
+    })();
+  const { yrInfo, resolvedTp, pack } = tpRes;
+  if (resolvedTp && resolvedTp.paused && !p.taxPack) {
+    return {
+      status: 'TAX_PACK_MISSING_FOR_YEAR',
+      activeTaxYear: yrInfo.activeTaxYear,
+      taxPackStatus: resolvedTp.status,
+      totalMarketValueUsd: 0,
+      holdZeroTaxUsd: 0,
+      taxFreeSwapUsd: 0,
+      lossHarvestUsd: 0,
+      estimatedAvoidedGainTaxUsd: 0,
+      xray: { eqDollars: 0, fiDollars: 0, usEqShare: 0, intlEqShare: 0, weightedErBps: 0 },
+      actions: [],
+      summary: `TAX PACK PAUSED (${yrInfo.activeTaxYear}): Statutory tax pack missing; Robo ACATS analyzer paused.`,
+      zeroPiiClean: true
+    };
+  }
   const rates = typeof resolveHouseholdTaxRates === 'function' ? resolveHouseholdTaxRates(hh, pack) : { combinedLtcgRate: 0.15, combinedOrdRate: 0.24 };
 
   const xray = typeof computePortfolioLookThroughXRay === 'function'
@@ -1320,6 +1378,9 @@ function evaluateRoboMigrationPortfolio(params) {
   const leakCheck = typeof scanForPiiLeaks === 'function' ? scanForPiiLeaks(summary + JSON.stringify(actions)) : { clean: true };
 
   return {
+    status: resolvedTp ? resolvedTp.status : 'OK',
+    activeTaxYear: yrInfo.activeTaxYear,
+    taxPackStatus: resolvedTp ? resolvedTp.status : 'SYNTHETIC',
     totalPortfolioUsd: totalMv,
     xray,
     eqPct,
@@ -1811,6 +1872,8 @@ function runSeededPortfolioInvariantFuzzer(params) {
           prices: fx.prices,
           isPhase4Active: false,
           policyParams: fx.policyParams,
+          archetypeId: arch,
+          strategyMatrix: resolveStrategyMatrixForArchetype(arch),
           asOfDate: '2026-12-17'
         })
         : { blocked: false, orders: [], totalAllocated: 0, residualCash: fx.depositAmount };
@@ -1934,6 +1997,9 @@ function _resolveDefaultCoreTargetAccount(inp) {
  */
 function evaluateArchetypeGoldenScenario(scenarioObj) {
   const sc = scenarioObj || {};
+  const strategyMatrix = Array.isArray(sc.strategyMatrix) && sc.strategyMatrix.length > 0
+    ? sc.strategyMatrix
+    : resolveStrategyMatrixForArchetype(sc.archetypeId, sc.targetEquityPct);
   const mPlan = generateAccountConstrainedOrders({
     targetAccount: _resolveDefaultCoreTargetAccount(sc),
     deployableCash: sc.depositAmount || 3500,
@@ -1942,6 +2008,9 @@ function evaluateArchetypeGoldenScenario(scenarioObj) {
     prices: sc.prices || CONFIG.REFERENCE_PRICES,
     isPhase4Active: Boolean(sc.isPhase4Active),
     policyParams: sc.policyParams || { PHASE4_ACTIVE: Boolean(sc.isPhase4Active) },
+    archetypeId: sc.archetypeId || null,
+    targetEquityPct: sc.targetEquityPct,
+    strategyMatrix,
     asOfDate: sc.asOfDate || '2026-12-17'
   });
   const canonical = {
@@ -2060,6 +2129,9 @@ function createPortfolioOsCoreRuntime(ports) {
     const cash = inp.deployableCash !== undefined ? Number(inp.deployableCash)
       : (inp.depositAmount !== undefined ? Number(inp.depositAmount) : 3500);
     const resolvedTarget = _resolveDefaultCoreTargetAccount(inp);
+    const strategyMatrix = Array.isArray(inp.strategyMatrix) && inp.strategyMatrix.length > 0
+      ? inp.strategyMatrix
+      : resolveStrategyMatrixForArchetype(inp.archetypeId, inp.targetEquityPct);
     const mPlan = generateAccountConstrainedOrders({
       targetAccount: resolvedTarget,
       deployableCash: cash,
@@ -2068,6 +2140,9 @@ function createPortfolioOsCoreRuntime(ports) {
       prices: inp.prices || CONFIG.REFERENCE_PRICES,
       isPhase4Active,
       policyParams: inp.policyParams || { PHASE4_ACTIVE: isPhase4Active },
+      archetypeId: inp.archetypeId || null,
+      targetEquityPct: inp.targetEquityPct,
+      strategyMatrix,
       asOfDate
     });
     const orders = (mPlan.orders || []).map(o => Object.assign({}, o, {

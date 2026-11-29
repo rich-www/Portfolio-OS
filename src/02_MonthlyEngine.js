@@ -68,6 +68,8 @@ function runMonthlyContributionEngine(depositAmount, targetAccountId, mockContex
     isPhase4Active: isPhase4Active,
     policyParams: mockContext && mockContext.policyParams ? mockContext.policyParams : null,
     partnerVerification: mockContext && mockContext.partnerVerification ? mockContext.partnerVerification : null,
+    strategyMatrix: mockContext && mockContext.strategyMatrix ? mockContext.strategyMatrix : null,
+    archetypeId: mockContext && mockContext.archetypeId ? mockContext.archetypeId : null,
     prices: mockContext && mockContext.prices ? mockContext.prices : null,
     quotes: mockContext && mockContext.quotes ? mockContext.quotes : null,
     asOfDate: mockContext && mockContext.asOfDate ? mockContext.asOfDate : null,
@@ -177,8 +179,12 @@ function computeSection8Targets(totalInvestable, vTax, vTrad, vRoth, options) {
   const taxableShare = P > 0 ? (vTax / P) : 0;
   const isAboveCapacity = taxableShare >= capacityLimit;
 
+  const activeMatrix = Array.isArray(opts.strategyMatrix) && opts.strategyMatrix.length > 0
+    ? opts.strategyMatrix
+    : CONFIG.STRATEGY_MATRIX;
   const householdTargets = {};
-  CONFIG.STRATEGY_MATRIX.forEach(s => {
+  activeMatrix.forEach(s => {
+    if (!s || !s.slotId) return;
     householdTargets[s.slotId] = s.pctPortfolio * P;
   });
 
@@ -187,33 +193,33 @@ function computeSection8Targets(totalInvestable, vTax, vTrad, vRoth, options) {
     EQ_INTL_CORE: 0, EQ_INTL_SCV: 0, EQ_US_CORE: 0,
     EQ_US_LCV: 0, EQ_US_SCV: 0, FI_TREAS: 0, FI_TIPS: 0
   };
-  taxAlloc.EQ_INTL_CORE = Math.min(vTax, householdTargets.EQ_INTL_CORE);
+  taxAlloc.EQ_INTL_CORE = Math.min(vTax, householdTargets.EQ_INTL_CORE || 0);
   const r1 = Math.max(0, vTax - taxAlloc.EQ_INTL_CORE);
 
-  taxAlloc.EQ_INTL_SCV = Math.min(r1, householdTargets.EQ_INTL_SCV);
+  taxAlloc.EQ_INTL_SCV = Math.min(r1, householdTargets.EQ_INTL_SCV || 0);
   const r2 = Math.max(0, r1 - taxAlloc.EQ_INTL_SCV);
 
-  taxAlloc.EQ_US_CORE = Math.min(r2, householdTargets.EQ_US_CORE);
+  taxAlloc.EQ_US_CORE = Math.min(r2, householdTargets.EQ_US_CORE || 0);
   const r3 = Math.max(0, r2 - taxAlloc.EQ_US_CORE);
 
   if (r3 > 0 && dflvVerified) {
-    taxAlloc.EQ_US_LCV = Math.min(r3, householdTargets.EQ_US_LCV);
+    taxAlloc.EQ_US_LCV = Math.min(r3, householdTargets.EQ_US_LCV || 0);
   }
   const r4 = Math.max(0, r3 - taxAlloc.EQ_US_LCV);
 
   if (r4 > 0 && dfsvVerified && dfsvRetired) {
-    taxAlloc.EQ_US_SCV = Math.min(r4, householdTargets.EQ_US_SCV);
+    taxAlloc.EQ_US_SCV = Math.min(r4, householdTargets.EQ_US_SCV || 0);
   }
 
   // 2. Remaining Qualified Pool Targets (Q_s = Household_s - Tax_s)
   const qualRem = {
-    FI_TREAS: householdTargets.FI_TREAS,
-    FI_TIPS: householdTargets.FI_TIPS,
-    EQ_US_CORE: Math.max(0, householdTargets.EQ_US_CORE - taxAlloc.EQ_US_CORE),
-    EQ_US_LCV: Math.max(0, householdTargets.EQ_US_LCV - taxAlloc.EQ_US_LCV),
-    EQ_US_SCV: Math.max(0, householdTargets.EQ_US_SCV - taxAlloc.EQ_US_SCV),
-    EQ_INTL_CORE: Math.max(0, householdTargets.EQ_INTL_CORE - taxAlloc.EQ_INTL_CORE),
-    EQ_INTL_SCV: Math.max(0, householdTargets.EQ_INTL_SCV - taxAlloc.EQ_INTL_SCV)
+    FI_TREAS: householdTargets.FI_TREAS || 0,
+    FI_TIPS: householdTargets.FI_TIPS || 0,
+    EQ_US_CORE: Math.max(0, (householdTargets.EQ_US_CORE || 0) - taxAlloc.EQ_US_CORE),
+    EQ_US_LCV: Math.max(0, (householdTargets.EQ_US_LCV || 0) - taxAlloc.EQ_US_LCV),
+    EQ_US_SCV: Math.max(0, (householdTargets.EQ_US_SCV || 0) - taxAlloc.EQ_US_SCV),
+    EQ_INTL_CORE: Math.max(0, (householdTargets.EQ_INTL_CORE || 0) - taxAlloc.EQ_INTL_CORE),
+    EQ_INTL_SCV: Math.max(0, (householdTargets.EQ_INTL_SCV || 0) - taxAlloc.EQ_INTL_SCV)
   };
 
   // 3. Traditional Pre-Tax Fill Order: SCHR -> SCHP -> ITOT -> AVLV -> AVUV (-> Intl overflow)
@@ -249,6 +255,7 @@ function computeSection8Targets(totalInvestable, vTax, vTrad, vRoth, options) {
     itotBuffer,
     netDepositHeadroom,
     householdTargets,
+    strategyMatrix: activeMatrix,
     taxAlloc,
     tradAlloc,
     rothAlloc
@@ -283,10 +290,16 @@ function generateAccountConstrainedOrders(params) {
 
   // Include new cash arrival in pro-forma bucket & total if not already in Tab 03 cash rows
   const totalInvestable = totalInvestablePre > 0 ? totalInvestablePre : deployableCash;
+  const strategyMatrix = Array.isArray(params.strategyMatrix) && params.strategyMatrix.length > 0
+    ? params.strategyMatrix
+    : (params.archetypeId && typeof resolveStrategyMatrixForArchetype === 'function'
+      ? resolveStrategyMatrixForArchetype(params.archetypeId, params.targetEquityPct)
+      : null);
   const sec8 = computeSection8Targets(totalInvestable, vTaxPre, vTradPre, vRothPre, {
     ss,
     policyParams: params.policyParams,
-    partnerVerification: params.partnerVerification
+    partnerVerification: params.partnerVerification,
+    strategyMatrix
   });
 
   if (params.applySizeBand === true && sizePolicy.holdInReserve) {
@@ -315,7 +328,7 @@ function generateAccountConstrainedOrders(params) {
     };
   }
 
-  const eligibleSlots = _getEligibleSlotsForBucket(normBucket, sec8);
+  const eligibleSlots = _getEligibleSlotsForBucket(normBucket, sec8, strategyMatrix);
   const candidateItems = [];
 
   for (const slot of eligibleSlots) {
@@ -665,14 +678,19 @@ function _getQualifiedTickerForSlot(slot) {
   return slot.primaryTicker;
 }
 
-function _getEligibleSlotsForBucket(normBucket, sec8) {
+function _getEligibleSlotsForBucket(normBucket, sec8, strategyMatrix) {
+  const activeMatrix = Array.isArray(strategyMatrix) && strategyMatrix.length > 0
+    ? strategyMatrix
+    : ((sec8 && Array.isArray(sec8.strategyMatrix) && sec8.strategyMatrix.length > 0) ? sec8.strategyMatrix : CONFIG.STRATEGY_MATRIX);
+  const slotSet = new Set(activeMatrix.map(s => s && s.slotId).filter(Boolean));
+
   if (normBucket === 'Taxable') {
-    const list = CONFIG.STRATEGY_MATRIX.filter(
+    const list = activeMatrix.filter(
       s => s.slotId === 'EQ_INTL_CORE' || s.slotId === 'EQ_INTL_SCV' || s.slotId === 'EQ_US_CORE'
     );
     if (sec8 && sec8.isAboveCapacity) {
-      const lcv = CONFIG.STRATEGY_MATRIX.find(s => s.slotId === 'EQ_US_LCV');
-      const scv = CONFIG.STRATEGY_MATRIX.find(s => s.slotId === 'EQ_US_SCV');
+      const lcv = activeMatrix.find(s => s.slotId === 'EQ_US_LCV');
+      const scv = activeMatrix.find(s => s.slotId === 'EQ_US_SCV');
       if (lcv && sec8.dflvUnlocked) list.push({ ...lcv, primaryTicker: 'DFLV' });
       if (scv && sec8.dfsvUnlocked) list.push({ ...scv, primaryTicker: 'DFSV' });
     }
@@ -681,15 +699,15 @@ function _getEligibleSlotsForBucket(normBucket, sec8) {
   if (normBucket === 'Tax-Deferred') {
     const slots = ['FI_TREAS', 'FI_TIPS', 'EQ_US_CORE', 'EQ_US_LCV', 'EQ_US_SCV'];
     return slots
-      .filter(id => !sec8 || (sec8.tradAlloc[id] || 0) > 0 || ['FI_TREAS', 'FI_TIPS', 'EQ_US_CORE'].includes(id))
-      .map(id => CONFIG.STRATEGY_MATRIX.find(s => s.slotId === id))
+      .filter(id => slotSet.has(id) && (!sec8 || (sec8.tradAlloc[id] || 0) > 0 || ['FI_TREAS', 'FI_TIPS', 'EQ_US_CORE'].includes(id)))
+      .map(id => activeMatrix.find(s => s.slotId === id))
       .filter(Boolean);
   }
   if (normBucket === 'Tax-Free') {
     const slots = ['EQ_US_SCV', 'EQ_US_LCV', 'EQ_US_CORE', 'FI_TREAS', 'FI_TIPS'];
     return slots
-      .filter(id => !sec8 || (sec8.rothAlloc[id] || 0) > 0 || ['EQ_US_SCV', 'EQ_US_LCV'].includes(id))
-      .map(id => CONFIG.STRATEGY_MATRIX.find(s => s.slotId === id))
+      .filter(id => slotSet.has(id) && (!sec8 || (sec8.rothAlloc[id] || 0) > 0 || ['EQ_US_SCV', 'EQ_US_LCV'].includes(id)))
+      .map(id => activeMatrix.find(s => s.slotId === id))
       .filter(Boolean);
   }
   return [];
@@ -1507,7 +1525,7 @@ function routeNewMonthlySavingsPreTransfer(params) {
   let switchEval = null;
   if (typeof evaluateW2EmployerSwitchoverAnd402g === 'function' && (p.w2Wages !== undefined || p.projectedConsultingNetQbi !== undefined || p.priorYearFicaWagesUsd !== undefined)) {
     switchEval = evaluateW2EmployerSwitchoverAnd402g({
-      ownerAge: parseInt(p.ownerAge || hhCfg.ownerAge, 10) || 49,
+      ownerAge: parseInt(p.ownerAge || hhCfg.ownerAge, 10) || 44,
       employmentRegime: p.employmentRegime || hhCfg.employmentRegime || 'HYBRID_W2_AND_CONSULTING',
       w2Wages: parseFloat(p.w2Wages) || 0,
       otherOrdinaryIncome: parseFloat(p.spouseWagesOrOtherOrd) || 0,

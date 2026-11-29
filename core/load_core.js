@@ -55,6 +55,21 @@ function loadCore(options) {
   vm.createContext(sandbox);
   vm.runInContext(concatenated, sandbox);
 
+  const ignoreLocalHousehold = Boolean(opts.ignoreLocalHouseholdConfig || process.env.POS_IGNORE_LOCAL_HOUSEHOLD === '1');
+  const localCfgPath = opts.householdConfigPath
+    ? path.resolve(String(opts.householdConfigPath))
+    : path.join(rootDir, 'household.config.json');
+  if (!ignoreLocalHousehold && fs.existsSync(localCfgPath)) {
+    try {
+      const parsedLocal = JSON.parse(fs.readFileSync(localCfgPath, 'utf8'));
+      if (parsedLocal && typeof parsedLocal === 'object') {
+        sandbox.LOCAL_HOUSEHOLD_OVERRIDE = parsedLocal;
+      }
+    } catch (err) {
+      throw new Error(`Invalid local household config at ${localCfgPath}: ${err.message}`);
+    }
+  }
+
   const engineVersion = readSandboxGlobal(sandbox, 'CONFIG.VERSION');
   const schemaVersion = readSandboxGlobal(sandbox, 'CONFIG.SCHEMA_VERSION');
   const runtimeFactory = readSandboxGlobal(sandbox, 'createPortfolioOsCoreRuntime');

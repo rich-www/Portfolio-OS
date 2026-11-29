@@ -65,11 +65,15 @@ foreach ($dirName in @('tests', 'mcp', 'core', 'bin')) {
 }
 
 # R39-02 Static Gate: Forbid direct STATUTORY_TAX_PACKS[...] lookups outside src/00_Config.js
+# R312-04 Static Gate: Forbid direct (hh|HOUSEHOLD_CONFIG).taxYear || fallbacks outside src/00_Config.js
 foreach ($f in $files) {
   if ($f.Name -eq '00_Config.js') { continue }
   $rawSrc = Get-Content -Raw -Encoding UTF8 -Path $f.FullName
   if ($rawSrc -match 'STATUTORY_TAX_PACKS\[') {
     throw "R39-02 Static Gate failed: direct STATUTORY_TAX_PACKS[...] lookup outside src/00_Config.js in $($f.Name)"
+  }
+  if ($rawSrc -match '(hh|HOUSEHOLD_CONFIG)\.taxYear\s*\|\|') {
+    throw "R312-04 Static Gate failed: direct taxYear fallback outside src/00_Config.js in $($f.Name)"
   }
 }
 

@@ -4,17 +4,17 @@
   "householdConfig": {
     "taxYear": "2026",
     "filingStatus": "mfj",
-    "stateOfResidence": "FL",
+    "stateOfResidence": "TX",
     "propertyRegime": "COMMON_LAW",
     "employmentRegime": "SELF_EMPLOYED",
     "valuationBasis": "DUAL_REPORTING",
     "projectedOrdinaryRetirementRate": 0.24,
-    "projectedMagi": 350000,
+    "projectedMagi": 250000,
     "waveEmailReminders": true,
     "notificationEmail": "AUTO",
     "investors": [
-      { "id": "PARTNER_A", "name": "Partner A", "birthYearMonth": "1976-01", "ageAtYearEnd": 50 },
-      { "id": "PARTNER_B", "name": "Partner B", "birthYearMonth": "1978-06", "ageAtYearEnd": 48 }
+      { "id": "PARTNER_A", "name": "Partner A", "birthYearMonth": "1980-06", "ageAtYearEnd": 46 },
+      { "id": "PARTNER_B", "name": "Partner B", "birthYearMonth": "1982-06", "ageAtYearEnd": 44 }
     ]
   },
   "accounts": [
@@ -24,7 +24,7 @@
       "custodian": "Chase",
       "accountNumber": "REDACTED",
       "owner": "Joint",
-      "ownerAge": 50,
+      "ownerAge": 46,
       "taxBucket": "Emergency_Reserve",
       "specIdActive": true,
       "dripDisabled": true,
@@ -40,7 +40,7 @@
       "custodian": "Fidelity",
       "accountNumber": "REDACTED",
       "owner": "Joint",
-      "ownerAge": 50,
+      "ownerAge": 46,
       "taxBucket": "Taxable",
       "specIdActive": true,
       "dripDisabled": true,
@@ -56,7 +56,7 @@
       "custodian": "Schwab",
       "accountNumber": "REDACTED",
       "owner": "Partner A",
-      "ownerAge": 50,
+      "ownerAge": 46,
       "taxBucket": "Tax-Deferred",
       "specIdActive": true,
       "dripDisabled": true,
