@@ -146,6 +146,9 @@ function runSimpleFinSync(mockPayload) {
         const selRng = ss ? ss.getRangeByName('STAGED_SELECTED_WAVE') : null;
         if (selRng) selRng.setValue('Next due (auto)');
       } catch (e) { }
+      if (typeof refreshStagedWaveStatusColumn === 'function') {
+        try { refreshStagedWaveStatusColumn(ss); } catch (e) { }
+      }
       if (typeof runStagedWaveTicketGenerator === 'function') {
         try { runStagedWaveTicketGenerator(null); } catch (e) { }
       }
@@ -2304,7 +2307,7 @@ function quickResolveUnreconciledSalesBatch(params) {
       govSheet,
       txnId: item.txnId,
       realizedGL: resolvedGL,
-      notes: 'Confirmed via Cockpit Quick-Fix',
+      notes: 'Confirmed via Today Quick-Fix',
       useScriptProps: p.useScriptProps
     });
     if (res && res.ok) {
@@ -2443,7 +2446,7 @@ function parkAccountCashIntoPhase4Wave(params) {
         `Parked $${movedUsd.toFixed(2)} in ${accountId} into CASH_P4 Staged Wave reserve (reclassified ${reclassifiedCount} deposit clock row(s) -> ROLLOVER_XFER).`,
         '',
         '',
-        'Action Cockpit (Park for Next Wave)'
+        'Today Panel (Park for Next Wave)'
       ]]);
     } catch (e) { }
   }
@@ -3556,7 +3559,7 @@ function evaluateAndDispatchHealthAlertEmail(params) {
     '',
     ...reasons.map((r, i) => `${i + 1}. ${r}`),
     '',
-    'Open the Google Sheet -> Portfolio OS -> System Health / Action Cockpit to resolve.'
+    'Open the Google Sheet -> Portfolio OS -> System Health / ⚡ Today to resolve.'
   ].join('\n'));
 
   const recipient = p.recipient

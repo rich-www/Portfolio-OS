@@ -217,7 +217,17 @@ function runAllAcceptanceTests(headless) {
       _runIsolatedTest('T190', 'UX-ITER-02: Native Fidelity/Schwab Preamble Lot CSV Auto-Match & Cockpit Drawer UX', _testT190_UxIter02NativeCustodianLotCsvPreambleAndCockpitDrawer),
       _runIsolatedTest('T191', 'UX-ITER-03: onOpen(e) AuthMode.NONE & Throwing Sheet-Read Menu Resilience', _testT191_UxIter03OnOpenAuthModeNoneMenuResilience),
       _runIsolatedTest('T192', 'UX-ITER-04: Tax-Exempt Qualified Sales Auto-Heal, Blocker Scoping & 1-Click Sale Resolver', _testT192_UxIter04QualifiedSalesExemptAndCockpitOneClickSaleResolver),
-      _runIsolatedTest('T193', 'UX-ITER-05: 1-Click Top-Card AI Coach, MMF Sweep Provenance & Wave Cash Parker', _testT193_UxIter05OneClickAiCoachAndSwvxxWaveCashProvenance)
+      _runIsolatedTest('T193', 'UX-ITER-05: 1-Click Top-Card AI Coach, MMF Sweep Provenance & Wave Cash Parker', _testT193_UxIter05OneClickAiCoachAndSwvxxWaveCashProvenance),
+      _runIsolatedTest('T194', 'CT-01: Single Source of Truth for Tab 09 Wave Status (Values Only, No Formulas)', _testT194_Ct01SingleWaveStatusSourceValuesOnly),
+      _runIsolatedTest('T195', 'CT-02: Preview-Only Lump-Sum Stager & Default Stage 4 Plan Retention', _testT195_Ct02LumpSumPreviewOnlyAndDefaultPlanRetention),
+      _runIsolatedTest('T196', 'CT-03: Today Queue Split (Wave plan vs Other cash & dividends) & Sync Note', _testT196_Ct03QueueSplitAndWaveAutoCompletionNote),
+      _runIsolatedTest('T197', 'CT-04: Single Wave Action Name ("Get today\'s wave orders") & Conductor Paths', _testT197_Ct04UnifiedWaveOrderActionName),
+      _runIsolatedTest('T198', 'CT-05/07: Non-Directive Tab 09 Banners, Dynamic Floor KPI & Menu De-Duplication', _testT198_Ct05And07NonDirectiveTab09AndMenuDedup),
+      _runIsolatedTest('T199', 'CT-06: Today Surface Renames & Zero User-Facing "Cockpit" Strings', _testT199_Ct06SurfaceRenamesZeroUserFacingCockpit),
+      _runIsolatedTest('T200', 'CT-08: Default PHASE4_ACTIVE=false & Policy Preservation Across Tab Rebuild', _testT200_Ct08Phase4DefaultFalseAndPolicyPreservation),
+      _runIsolatedTest('T201', 'CT-09: Tab 09 Dynamic Custom Waves Rendering & Derived Phase 5 Date', _testT201_Ct09Tab09CustomWaveDefinitionsDynamicRender),
+      _runIsolatedTest('T202', 'AI-01/02: Today Conductor Parity & Scaled-Dollars State Invariance', _testT202_Ai01And02ConductorParityAndScaledInvariance),
+      _runIsolatedTest('T203', 'AI-03/04/05: Grounded Menu Labels, Dynamic Policy Rules & Trust Disclosure', _testT203_Ai03To05MenuLabelsDynamicPolicyAndTrustLine)
     ];
   } finally {
     __POS_UNIT_TEST_ISOLATION__ = false;
@@ -2146,6 +2156,7 @@ function _mkFullMockSheet(initRows) {
   const arr = (initRows || []).map(r => r.slice());
   const formulas = {};
   const bgs = {};
+  const notes = {};
   const ensureCell = (r, c) => {
     while (arr.length <= r) arr.push([]);
     while (arr[r].length <= c) arr[r].push('');
@@ -2169,11 +2180,20 @@ function _mkFullMockSheet(initRows) {
       setVerticalAlignment: () => chain,
       setHorizontalAlignment: () => chain,
       setNumberFormat: () => chain,
+      setDataValidation: () => chain,
+      setBorder: () => chain,
+      setNote: (n) => {
+        notes[`${r1}:${c1}`] = String(n || '');
+        return chain;
+      },
+      getNote: () => notes[`${r1}:${c1}`] || '',
+      getFormula: () => formulas[`${r1}:${c1}`] || '',
       clearContent: () => {
         for (let i = 0; i < (nr || 1); i++) {
           for (let j = 0; j < (nc || 1); j++) {
             ensureCell(r1 - 1 + i, c1 - 1 + j);
             arr[r1 - 1 + i][c1 - 1 + j] = '';
+            delete formulas[`${r1 + i}:${c1 + j}`];
           }
         }
         return chain;
@@ -2181,6 +2201,7 @@ function _mkFullMockSheet(initRows) {
       setValue: (v) => {
         ensureCell(r1 - 1, c1 - 1);
         arr[r1 - 1][c1 - 1] = v;
+        delete formulas[`${r1}:${c1}`];
         return chain;
       },
       setFormula: (f) => {
@@ -2194,6 +2215,7 @@ function _mkFullMockSheet(initRows) {
           for (let j = 0; j < vals[i].length; j++) {
             ensureCell(r1 - 1 + i, c1 - 1 + j);
             arr[r1 - 1 + i][c1 - 1 + j] = vals[i][j];
+            delete formulas[`${r1 + i}:${c1 + j}`];
           }
         }
         return chain;
@@ -2217,6 +2239,8 @@ function _mkFullMockSheet(initRows) {
     _arr: arr,
     _bgs: bgs,
     _formulas: formulas,
+    _notes: notes,
+    clear: () => { arr.length = 0; for (const k of Object.keys(formulas)) delete formulas[k]; for (const k of Object.keys(bgs)) delete bgs[k]; },
     getMaxRows: () => Math.max(55, arr.length),
     getMaxColumns: () => arr.reduce((m, r) => Math.max(m, Array.isArray(r) ? r.length : 0), 6),
     getLastRow: () => arr.length,
@@ -2227,6 +2251,10 @@ function _mkFullMockSheet(initRows) {
     deleteColumns: () => { },
     setRowHeight: () => { },
     setColumnWidth: () => { },
+    autoResizeColumns: () => { },
+    setFrozenRows: () => { },
+    setConditionalFormatRules: () => { },
+    setTabColor: () => { },
     getDataRange: () => mkRange(1, 1, Math.max(1, arr.length), arr.reduce((m, r) => Math.max(m, Array.isArray(r) ? r.length : 0), 14)),
     getRange: (r1, c1, nr, nc) => {
       if (typeof r1 === 'string') {
@@ -3375,16 +3403,16 @@ function _testT83_EnhE2ActionCockpitHtmlAndZeroPii() {
 
   const passed = res.zeroPiiClean &&
     !res.html.includes('Z12345678') &&
-    res.html.includes('Portfolio OS Action Cockpit') &&
+    res.html.includes('⚡ Today') &&
     res.html.includes('$3,960/yr') &&
     res.html.includes('Route ACH') &&
-    res.html.includes('1-Click Lump-Sum Stager');
+    res.html.includes('Lump-sum: invest now or spread it out?');
 
   return {
     id: 'T83',
-    name: 'ENH-E2: Docked Action Cockpit HTML Zero-PII & Submenus',
+    name: 'ENH-E2: Docked Today Sidebar HTML Zero-PII & Submenus',
     passed,
-    expected: 'ZeroPII=true, HasFee($3,960/yr)+RouteACH+LumpSumStager',
+    expected: 'ZeroPII=true, HasFee($3,960/yr)+RouteACH+LumpSumPreview',
     actual: `Clean=${res.zeroPiiClean}, Len=${res.html.length}`
   };
 }
@@ -5027,19 +5055,20 @@ function _testT135_Ux03SimplifiedMenuAndAllHandlersResolve() {
     .map(it => it.label)
     .filter(lbl => /^\d+\.\s/.test(lbl));
 
-  const passed = spec.topLevelActions.length === 2 &&
+  const passed = spec.topLevelActions.length === 3 &&
     spec.topLevelSubmenus.length === 2 &&
     spec.topLevelActions[0].label === '▶ Do my routine' &&
-    spec.topLevelActions[1].label === '⚡ Cockpit' &&
+    spec.topLevelActions[1].label === '⚡ Today' &&
+    spec.topLevelActions[2].label === "Get today's wave orders" &&
     spec.advancedMenuLabel === 'All tools (advanced)' &&
     allItems.length >= 35 &&
     missingHandlers.length === 0 &&
     legacyNumberedLabels.length === 0;
   return {
     id: 'T135',
-    name: 'UX-03: 4-Item Verb-First Menu, CONFIG.MENU_IDS & 100% Handler Resolution',
+    name: 'UX-03: 5-Item Verb-First Menu, CONFIG.MENU_IDS & 100% Handler Resolution',
     passed,
-    expected: '4 TopItems, AllToolsSubmenu, >=35 Handlers All Resolve, 0 Numbered Labels',
+    expected: '5 TopItems, AllToolsSubmenu, >=35 Handlers All Resolve, 0 Numbered Labels',
     actual: `Top=${spec.topLevelActions.length + spec.topLevelSubmenus.length}, Items=${allItems.length}, Missing=${missingHandlers.length}, Numbered=${legacyNumberedLabels.length}`
   };
 }
@@ -7593,7 +7622,7 @@ function _testT191_UxIter03OnOpenAuthModeNoneMenuResilience() {
     specOk = Boolean(
       spec &&
       Array.isArray(spec.topLevelActions) &&
-      spec.topLevelActions.length === 2 &&
+      spec.topLevelActions.length === 3 &&
       runCoreItem &&
       /T1-T\d+/.test(String(runCoreItem.label || ''))
     );
@@ -7851,6 +7880,543 @@ function _testT193_UxIter05OneClickAiCoachAndSwvxxWaveCashProvenance() {
     passed,
     expected: 'MmfOk=true, AiPackOk=true, UiOk=true (no dropdowns), ParkOk=true ($14381->CASH_P4)',
     actual: `MmfOk=${mmfOk}, AiPack=${aiPackOk}, UiOk=${uiOk}, Park=${parkOk}(${parkRes.summary})`
+  };
+}
+
+function _withMockBuilderSpreadsheetEnv(fn) {
+  const prevIsolation = typeof __POS_UNIT_TEST_ISOLATION__ !== 'undefined' ? __POS_UNIT_TEST_ISOLATION__ : false;
+  const prevSa = typeof SpreadsheetApp !== 'undefined' ? SpreadsheetApp : undefined;
+  const cfChain = {
+    whenTextEqualTo: () => cfChain,
+    whenTextContains: () => cfChain,
+    whenTextStartsWith: () => cfChain,
+    setBackground: () => cfChain,
+    setFontColor: () => cfChain,
+    setRanges: () => cfChain,
+    build: () => ({})
+  };
+  const dvChain = {
+    requireValueInList: () => dvChain,
+    build: () => ({})
+  };
+  try {
+    globalThis.SpreadsheetApp = {
+      newConditionalFormatRule: () => cfChain,
+      newDataValidation: () => dvChain,
+      getUi: () => ({ ButtonSet: { OK: 'OK', YES_NO: 'YES_NO' }, Button: { OK: 'OK', YES: 'YES' }, alert: () => 'OK' })
+    };
+    return fn();
+  } finally {
+    __POS_UNIT_TEST_ISOLATION__ = prevIsolation;
+    if (prevSa === undefined) delete globalThis.SpreadsheetApp;
+    else globalThis.SpreadsheetApp = prevSa;
+  }
+}
+
+function _mkAccountsSheetFromRegistry(accts) {
+  const rows = [['Account_ID', 'Account_Name', 'Custodian', 'Masked_Num', 'Owner', 'Owner_Age', 'Tax_Bucket', 'SpecID', 'DRIP_Off', 'AutoBuy_Off', 'Plan_Cleared', 'Hist_30d', 'Frac', 'Gate', 'SF_ID'], ['H2'], ['H3']];
+  for (const a of (accts || [])) {
+    rows.push([
+      a.accountId, a.accountName || a.accountId, a.custodian || 'Generic', a.accountNumber || '...0001',
+      a.owner || 'Primary', a.ownerAge || 45, a.taxBucket || 'Taxable',
+      a.specIdActive !== false, a.dripDisabled !== false, a.autoEtfBuysDisabled !== false,
+      a.planMenuCleared !== false, a.history30dLogged !== false, Boolean(a.fractionalSupported), 'CLEARED', ''
+    ]);
+  }
+  return _mkFullMockSheet(rows);
+}
+
+function _mkHoldingsSheetFromLots(lots) {
+  const rows = [['Lot_ID', 'Account_ID', 'Tax_Bucket', 'Ticker', 'Slot_ID', 'Shares', 'Price', 'MV', 'Basis', 'Cost_Per_Sh', 'Acq_Date', 'Days', 'Term', 'GL$', 'GL%', 'Wash', 'Action', 'Notes', 'Recon', 'SyncTs'], ['H2'], ['H3']];
+  for (const l of (lots || [])) {
+    rows.push([
+      l.lotId || 'L1', l.accountId, l.taxBucket, l.ticker, l.slotId,
+      l.shares || 1, l.price || 100, l.marketValue || 0, l.costBasis || l.marketValue || 0,
+      l.shares > 0 ? (l.costBasis || l.marketValue || 0) / l.shares : 0, l.acquisitionDate || '2025-01-01',
+      l.daysHeld || 400, 'Long-Term', 0, 0, false, 'HOLD_POLICY', '', 'OK', ''
+    ]);
+  }
+  return _mkFullMockSheet(rows);
+}
+
+function _testT194_Ct01SingleWaveStatusSourceValuesOnly() {
+  const demo = buildSyntheticDemoHouseholdFixture();
+  const demoTab09 = _mkFullMockSheet([]);
+  const demoAcctSh = _mkAccountsSheetFromRegistry(demo.accounts);
+  const demoHoldSh = _mkHoldingsSheetFromLots(demo.lots);
+  const demoSs = {
+    setNamedRange: () => { },
+    getSheetByName: (n) => n === CONFIG.TABS.STAGED_DEPLOYMENT_PLAN ? demoTab09 : (n === CONFIG.TABS.ACCOUNTS_MASTER ? demoAcctSh : (n === CONFIG.TABS.HOLDINGS_LOTS ? demoHoldSh : null))
+  };
+  Object.defineProperty(demoTab09, 'getParent', { value: () => demoSs, configurable: true });
+
+  const full11Accts = CONFIG.DEFAULT_ACCOUNTS.map(a => Object.assign({}, a, { phase0Cleared: true }));
+  const full11Holdings = [
+    _mockHolding('ACCT-HSA-01', 'Tax-Free', 'AVUV', 'EQ_US_SCV', 19288),
+    _mockHolding('ACCT-ROTH-01', 'Tax-Free', 'SCHP', 'FI_TIPS', 138757),
+    _mockHolding('ACCT-ROTH-02', 'Tax-Free', 'AVLV', 'EQ_US_LCV', 42037),
+    _mockHolding('ACCT-TRAD-01', 'Tax-Deferred', 'SCHR', 'FI_TREAS', 150000),
+    _mockHolding('ACCT-ROTH-02', 'Tax-Free', 'AVUV', 'EQ_US_SCV', 120000),
+    _mockHolding('ACCT-TAX-01', 'Taxable', 'VTI', 'EQ_US_CORE', 120000),
+    _mockHolding('ACCT-TAX-01', 'Taxable', 'CASH_P4', 'CASH_P4', 520000)
+  ];
+  const fullTab09 = _mkFullMockSheet([]);
+  const fullAcctSh = _mkAccountsSheetFromRegistry(full11Accts);
+  const fullHoldSh = _mkHoldingsSheetFromLots(full11Holdings);
+  const fullSs = {
+    setNamedRange: () => { },
+    getSheetByName: (n) => n === CONFIG.TABS.STAGED_DEPLOYMENT_PLAN ? fullTab09 : (n === CONFIG.TABS.ACCOUNTS_MASTER ? fullAcctSh : (n === CONFIG.TABS.HOLDINGS_LOTS ? fullHoldSh : null))
+  };
+  Object.defineProperty(fullTab09, 'getParent', { value: () => fullSs, configurable: true });
+
+  _withMockBuilderSpreadsheetEnv(() => {
+    _buildStagedDeploymentPlanTab(demoTab09, demo.accounts, { holdings: demo.lots });
+    _buildStagedDeploymentPlanTab(fullTab09, full11Accts, { holdings: full11Holdings });
+  });
+
+  const demoEval = evaluateStagedWaveStatuses(demo.lots, demo.accounts);
+  const fullEval = evaluateStagedWaveStatuses(full11Holdings, full11Accts);
+
+  const demoColE = demoTab09.getRange(8, 5, 8, 1).getValues().map(r => r[0]);
+  const fullColE = fullTab09.getRange(8, 5, 8, 1).getValues().map(r => r[0]);
+  const demoMatch = demoEval.waves.every((w, i) => w.status === demoColE[i]);
+  const fullMatch = fullEval.waves.every((w, i) => w.status === fullColE[i]);
+  let noFormulas = true;
+  for (let r = 8; r <= 16; r++) {
+    const f1 = demoTab09.getRange(r, 5).getFormula();
+    const f2 = fullTab09.getRange(r, 5).getFormula();
+    const v1 = String(demoTab09.getRange(r, 5).getValue() || '');
+    const v2 = String(fullTab09.getRange(r, 5).getValue() || '');
+    if (f1 || f2 || v1.startsWith('=') || v2.startsWith('=')) noFormulas = false;
+  }
+  const e7NoteOk = demoTab09.getRange('E7').getNote() === 'Live Status (updated by sync)';
+
+  const passed = demoMatch && fullMatch && noFormulas && e7NoteOk;
+  return {
+    id: 'T194',
+    name: 'CT-01: Single Source of Truth for Tab 09 Wave Status (Values Only, No Formulas)',
+    passed,
+    expected: 'DemoE8:E15===eval, Full11E8:E15===eval, ZeroFormulasInE8:E16, E7Note=Live Status (updated by sync)',
+    actual: `DemoMatch=${demoMatch}, FullMatch=${fullMatch}, NoFormulas=${noFormulas}, E7Note=${demoTab09.getRange('E7').getNote()}`
+  };
+}
+
+function _testT195_Ct02LumpSumPreviewOnlyAndDefaultPlanRetention() {
+  const accounts = CONFIG.DEFAULT_ACCOUNTS.map(a => Object.assign({}, a, { phase0Cleared: true }));
+  const cockpit = buildActionCockpitHtml({
+    accounts,
+    holdings: [_mockHolding('ACCT-TAX-02', 'Taxable', 'CASH_CONTRIB', 'CASH_CONTRIB', 3500)],
+    txns: [],
+    prices: CONFIG.REFERENCE_PRICES,
+    health: { status: 'OK', bannerBadge: 'GREEN', checks: [] },
+    wrongLot: { hasWrongLotAlert: false, alerts: [] }
+  });
+  const propsStore = {};
+  const cmpWithWave = buildLumpSumStagingComparison({
+    amountUsd: 40000,
+    waveCount: 4,
+    accounts,
+    holdings: [_mockHolding('ACCT-TAX-02', 'Taxable', 'VTI', 'EQ_US_CORE', 100000)],
+    prices: CONFIG.REFERENCE_PRICES,
+    isPhase4Active: true
+  });
+  const cmpNoWave = buildLumpSumStagingComparison({
+    amountUsd: 40000,
+    waveCount: 4,
+    accounts,
+    holdings: [_mockHolding('ACCT-TAX-02', 'Taxable', 'VTI', 'EQ_US_CORE', 100000)],
+    prices: CONFIG.REFERENCE_PRICES,
+    isPhase4Active: false
+  });
+  commitAutoStagedLumpSumPlan({ comparison: cmpNoWave, propsOverride: propsStore });
+  const listedPlans = listSavedDeploymentPlans(null, propsStore);
+
+  const htmlOk = !cockpit.html.includes('commitLs') &&
+    !cockpit.html.includes('Save Auto-Staged Plan') &&
+    cockpit.html.includes('Lump-sum: invest now or spread it out? (preview only, nothing is saved)');
+  const summaryOk = cmpWithWave.summary.includes('To actually stage it, add the tranches to your wave plan (Tab 09).') &&
+    cmpNoWave.summary.endsWith('or invest it via the cash card above.');
+  const plansOk = listedPlans.length === 2 &&
+    listedPlans.some(p => p && p.planId === 'STAGE4_PHASE4_DEFAULT') &&
+    listedPlans.some(p => p && String(p.planId || '').startsWith('LUMP_SUM_'));
+
+  const passed = htmlOk && summaryOk && plansOk;
+  return {
+    id: 'T195',
+    name: 'CT-02: Preview-Only Lump-Sum Stager & Default Stage 4 Plan Retention',
+    passed,
+    expected: 'NoCommitLsOrSaveBtn, CompareEndingsOk, listSavedDeploymentPlans=2(incl STAGE4_PHASE4_DEFAULT)',
+    actual: `HtmlOk=${htmlOk}, SummaryOk=${summaryOk}, Plans=${listedPlans.length}(${listedPlans.map(p => p.planId).join(',')})`
+  };
+}
+
+function _testT196_Ct03QueueSplitAndWaveAutoCompletionNote() {
+  const accounts = CONFIG.DEFAULT_ACCOUNTS.map(a => Object.assign({}, a, { phase0Cleared: true }));
+  const queue = {
+    totalDeployableUsd: 203500,
+    queueItems: [
+      {
+        accountId: 'ACCT-TAX-02',
+        priority: 'P1',
+        sourceType: 'CASH_CONTRIB',
+        deployableCash: 3500,
+        targetTicker: 'VXUS',
+        statusNote: 'New contribution cash ($3,500) -> 5-BDay window'
+      },
+      {
+        accountId: 'STAGED_WAVE_2',
+        priority: 'P1',
+        sourceType: 'STAGED_WAVE',
+        actionMode: 'WAVE_TRADE_TODAY',
+        deployableCash: 200000,
+        targetTicker: 'WAVE_2',
+        waveNumber: 2,
+        statusNote: 'Wave 2 trade day'
+      }
+    ]
+  };
+  const cockpit = buildActionCockpitHtml({
+    accounts,
+    holdings: [_mockHolding('ACCT-TAX-02', 'Taxable', 'CASH_CONTRIB', 'CASH_CONTRIB', 3500)],
+    txns: [],
+    queue,
+    conductor: {
+      state: 'ACTION_DUE_TODAY',
+      severity: 'ACTION',
+      headline: 'Wave 2 + Taxable Cash Due',
+      whereToGoFirst: '⚡ Today',
+      estimatedMinutes: 5,
+      suppressExecutionCards: false,
+      steps: ['Review both queues below.']
+    },
+    health: { status: 'OK', bannerBadge: 'GREEN', checks: [] },
+    wrongLot: { hasWrongLotAlert: false, alerts: [] }
+  });
+
+  const waveIdx = cockpit.html.indexOf('Wave plan');
+  const otherIdx = cockpit.html.indexOf('Other cash &amp; dividends');
+  const passed = cockpit.zeroPiiClean &&
+    cockpit.html.includes('1. Money waiting to be invested') &&
+    waveIdx >= 0 &&
+    otherIdx > waveIdx &&
+    cockpit.html.includes("Get today's wave orders &rarr;") &&
+    cockpit.html.includes('Completes automatically after the next-morning sync. No need to mark it.');
+  return {
+    id: 'T196',
+    name: 'CT-03: Today Queue Split (Wave plan vs Other cash & dividends) & Sync Note',
+    passed,
+    expected: 'WavePlanBeforeOtherCash=true, HasAutoCompleteNote=true, HasWaveButton=true',
+    actual: `WaveIdx=${waveIdx}, OtherIdx=${otherIdx}, HasNote=${cockpit.html.includes('Completes automatically')}`
+  };
+}
+
+function _testT197_Ct04UnifiedWaveOrderActionName() {
+  const accounts = CONFIG.DEFAULT_ACCOUNTS.map(a => Object.assign({}, a, { phase0Cleared: true }));
+  const w1DoneHoldings = [
+    _mockHolding('ACCT-HSA-01', 'Tax-Free', 'AVUV', 'EQ_US_SCV', 19288),
+    _mockHolding('ACCT-ROTH-01', 'Tax-Free', 'SCHP', 'FI_TIPS', 138757),
+    _mockHolding('ACCT-ROTH-02', 'Tax-Free', 'AVLV', 'EQ_US_LCV', 42037),
+    _mockHolding('ACCT-TRAD-01', 'Tax-Deferred', 'CASH_P4', 'CASH_P4', 150000)
+  ];
+  const condT1 = evaluateOperatorNextSteps({
+    accounts,
+    holdings: w1DoneHoldings,
+    txns: [],
+    asOfDate: '2026-12-16',
+    policyParams: { PHASE4_ACTIVE: true },
+    isPhase4Active: true,
+    skipAutoRecon: true,
+    skipSpecIdCheck: true
+  });
+  const tab09 = _mkFullMockSheet([]);
+  _withMockBuilderSpreadsheetEnv(() => _buildStagedDeploymentPlanTab(tab09, accounts));
+  const plan = computeWaveTickets(2, {
+    accounts,
+    holdings: [_mockHolding('ACCT-TRAD-01', 'Tax-Deferred', 'CASH_P4', 'CASH_P4', 150000)],
+    prices: CONFIG.REFERENCE_PRICES,
+    asOfDate: '2026-12-17'
+  });
+  const email = renderStagedWaveEmailHtml({ plan, milestone: 'T_0', evalDateIso: '2026-12-17' });
+  const combined = JSON.stringify({ condT1, tab09Arr: tab09._arr, htmlBody: email.htmlBody });
+
+  const noOldLabel = !combined.includes('Generate Staged Wave Order Tickets');
+  const directStepOk = (condT1.steps || []).some(s => String(s).includes("Click Portfolio OS -> [Get today's wave orders]"));
+  const passed = noOldLabel && directStepOk && !email.htmlBody.includes('Open Tab 09 Wave');
+  return {
+    id: 'T197',
+    name: 'CT-04: Single Wave Action Name ("Get today\'s wave orders") & Conductor Paths',
+    passed,
+    expected: 'ZeroOldWaveLabel=true, DirectStepPath=true',
+    actual: `NoOld=${noOldLabel}, DirectStep=${directStepOk}`
+  };
+}
+
+function _testT198_Ct05And07NonDirectiveTab09AndMenuDedup() {
+  const tab09 = _mkFullMockSheet([]);
+  _withMockBuilderSpreadsheetEnv(() => _buildStagedDeploymentPlanTab(tab09, CONFIG.DEFAULT_ACCOUNTS));
+  const a1 = String(tab09.getRange('A1').getValue() || '');
+  const e2 = String(tab09._formulas['2:5'] || tab09.getRange('E2').getValue() || '');
+  const a19 = String(tab09.getRange('A19').getValue() || '');
+
+  const menuSpec = getPortfolioOsMenuSpec();
+  const advLabels = menuSpec.advancedGroups.reduce((acc, g) => acc.concat((g.items || []).map(i => i.label)), []);
+
+  // Verify Dashboard row 24 text builder pattern does not fail and exact header matches
+  const tab09Ok = a1.includes('WAVE PLAN & ORDER TICKETS') &&
+    a1.includes('⚡ Today') &&
+    !e2.includes('150000') &&
+    !e2.includes('PREP NEEDED') &&
+    e2.includes('Emergency floor:') &&
+    e2.includes('Waves complete automatically after sync') &&
+    a19.includes("Tickets appear here when you click Get today's wave orders (from ⚡ Today on a wave day).");
+  const menuDedupOk = !advLabels.includes('Refresh cash & dividend queue') &&
+    Boolean(CONFIG.MENU_IDS.REFRESH_INFLOW_QUEUE);
+
+  const passed = tab09Ok && menuDedupOk;
+  return {
+    id: 'T198',
+    name: 'CT-05/07: Non-Directive Tab 09 Banners, Dynamic Floor KPI & Menu De-Duplication',
+    passed,
+    expected: 'No150000Literal, NoPrepNeeded, EmergencyFloor+AutoSync, NoDuplicateRefreshQueueMenu',
+    actual: `Tab09Ok=${tab09Ok}, MenuDedupOk=${menuDedupOk}`
+  };
+}
+
+function _testT199_Ct06SurfaceRenamesZeroUserFacingCockpit() {
+  const accounts = CONFIG.DEFAULT_ACCOUNTS.map(a => Object.assign({}, a, { phase0Cleared: true }));
+  const holdings = [_mockHolding('ACCT-TAX-02', 'Taxable', 'CASH_CONTRIB', 'CASH_CONTRIB', 3500)];
+  const cockpit = buildActionCockpitHtml({
+    accounts,
+    holdings,
+    txns: [],
+    prices: CONFIG.REFERENCE_PRICES,
+    health: { status: 'OK', bannerBadge: 'GREEN', checks: [] },
+    wrongLot: { hasWrongLotAlert: false, alerts: [] }
+  });
+  const routine = buildGuidedRoutineSidebarHtml({ accounts, holdings, txns: [], prices: CONFIG.REFERENCE_PRICES, asOfDate: '2026-11-27' });
+  const visibleCockpitText = String(cockpit.html || '').replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<[^>]+>/g, ' ');
+  const visibleRoutineText = String(routine.html || '').replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<[^>]+>/g, ' ');
+  const conductorStr = JSON.stringify(cockpit.conductor || {});
+
+  const passed = CONFIG.MENU_IDS.COCKPIT === '⚡ Today' &&
+    CONFIG.PARAMS.some(row => row[0] === 'AUTO_OPEN_COCKPIT_ON_LOAD') &&
+    routine.html.includes('See everything (⚡ Today)') &&
+    !routine.html.includes('Power Cockpit') &&
+    !/Cockpit/i.test(visibleCockpitText) &&
+    !/Cockpit/i.test(visibleRoutineText) &&
+    !/Cockpit/i.test(conductorStr);
+  return {
+    id: 'T199',
+    name: 'CT-06: Today Surface Renames & Zero User-Facing "Cockpit" Strings',
+    passed,
+    expected: 'COCKPIT=⚡ Today, RoutineBtn=See everything (⚡ Today), ZeroUserFacingCockpit=true, ParamKept=true',
+    actual: `Label=${CONFIG.MENU_IDS.COCKPIT}, VisCockpitHas=${/Cockpit/i.test(visibleCockpitText)}, CondHas=${/Cockpit/i.test(conductorStr)}`
+  };
+}
+
+function _testT200_Ct08Phase4DefaultFalseAndPolicyPreservation() {
+  const defaultCfgFalse = CONFIG.PARAMS.find(r => r[0] === 'PHASE4_ACTIVE' && r[1] === false);
+  const polSheet = _mkFullMockSheet([
+    ['TARGET_EQUITY_WT', 0.70], ['TARGET_FI_WT', 0.30], ['MAX_FACTOR_SHARE_OF_EQ', 0.40],
+    ['MAX_VALUE_SHARE_OF_EQ', 0.40], ['EMERGENCY_RESERVE_FLOOR', 150000], ['PHASE4_ACTIVE', true],
+    ['HSA_COVERAGE_TYPE', 'UNKNOWN'], ['UI_MODE', 'EXPERT']
+  ]);
+  const emptyHoldSheet = _mkFullMockSheet([['H1'], ['H2'], ['H3']]);
+  const acctSheet = _mkFullMockSheet([['H1'], ['H2'], ['H3']]);
+  const govSheet = _mkFullMockSheet([['Log_ID', 'Date', 'Type', 'Summary', 'Val', 'Contrib', 'Who'], ['H2'], ['H3']]);
+  const ss = {
+    getSheetByName: (n) => n === CONFIG.TABS.POLICY_CONFIG ? polSheet
+      : (n === CONFIG.TABS.HOLDINGS_LOTS ? emptyHoldSheet
+        : (n === CONFIG.TABS.ACCOUNTS_MASTER ? acctSheet
+          : (n === CONFIG.TABS.GOVERNANCE_DECISION_LOG ? govSheet : null)))
+  };
+  const applyRes = applyArchetypeSetupToWorkbook(ss, {
+    dryRun: false, archetypeId: 'BOGLEHEAD_3_FUND', primaryCustodian: 'Fidelity'
+  });
+  const p4ValAfterWizard = polSheet._arr.find(r => r[0] === 'PHASE4_ACTIVE');
+  const demo = buildSyntheticDemoHouseholdFixture();
+  const qRes = buildUnifiedInflowQueue({
+    accounts: applyRes.starterAccounts,
+    holdings: demo.lots.filter(l => l.ticker === 'VTI'),
+    txns: [],
+    policyParams: { PHASE4_ACTIVE: p4ValAfterWizard ? p4ValAfterWizard[1] : false },
+    asOfDate: '2026-11-29',
+    persistState: false
+  });
+  const noStagedWaves = !qRes.queueItems.some(it => it.sourceType === 'STAGED_WAVE');
+
+  // Preserve PHASE4_ACTIVE = TRUE across _buildPolicyConfigTab rebuild
+  const polRebuildSh = _mkFullMockSheet([
+    ['H1'], ['H2'], ['H3'], ['Param', 'Val', 'Unit', 'Sec', 'Desc'],
+    ['PHASE4_ACTIVE', true, 'Boolean', 'Sec 12', 'Test']
+  ]);
+  const ssRebuild = { setNamedRange: () => { }, getSheetByName: () => null };
+  _withMockBuilderSpreadsheetEnv(() => _buildPolicyConfigTab(polRebuildSh, ssRebuild));
+  const preservedRow = polRebuildSh._arr.find(r => r && r[0] === 'PHASE4_ACTIVE');
+
+  const passed = Boolean(defaultCfgFalse) &&
+    applyRes.applied === true &&
+    Boolean(p4ValAfterWizard && p4ValAfterWizard[1] === false) &&
+    noStagedWaves &&
+    Boolean(preservedRow && preservedRow[1] === true);
+  return {
+    id: 'T200',
+    name: 'CT-08: Default PHASE4_ACTIVE=false & Policy Preservation Across Tab Rebuild',
+    passed,
+    expected: 'ConfigDefault=false, WizardWritesFalse=true, ZeroStagedWaves=true, RebuildPreservesTrue=true',
+    actual: `CfgFalse=${Boolean(defaultCfgFalse)}, WizVal=${p4ValAfterWizard ? p4ValAfterWizard[1] : 'MISSING'}, Preserved=${preservedRow ? preservedRow[1] : 'MISSING'}`
+  };
+}
+
+function _testT201_Ct09Tab09CustomWaveDefinitionsDynamicRender() {
+  const customWaves = [
+    { wave: 1, waveId: 'CW1', tradeDate: '2027-03-02', prepDate: '2027-03-01', weekdayLabel: 'Tue, Mar 2, 2027', title: 'Custom Wave Alpha', accountsSummary: 'ACCT-TAX-01', plannedBonds: 0, plannedEquities: 50000, holidayNote: 'Step Alpha checklist' },
+    { wave: 2, waveId: 'CW2', tradeDate: '2027-04-06', prepDate: '2027-04-05', weekdayLabel: 'Tue, Apr 6, 2027', title: 'Custom Wave Beta', accountsSummary: 'ACCT-ROTH-01', plannedBonds: 25000, plannedEquities: 25000, holidayNote: 'Step Beta checklist' },
+    { wave: 3, waveId: 'CW3', tradeDate: '2027-05-04', prepDate: '2027-05-03', weekdayLabel: 'Tue, May 4, 2027', title: 'Custom Wave Gamma', accountsSummary: 'ACCT-TAX-01', plannedBonds: 0, plannedEquities: 50000, holidayNote: 'Step Gamma checklist' }
+  ];
+  const tab09 = _mkFullMockSheet([]);
+  _withMockBuilderSpreadsheetEnv(() => _buildStagedDeploymentPlanTab(tab09, CONFIG.DEFAULT_ACCOUNTS, {
+    localHouseholdJson: { stagedDeploymentWaves: customWaves }
+  }));
+
+  const rows8To10 = tab09.getRange(8, 1, 3, 6).getValues();
+  const rows11To15 = tab09.getRange(11, 1, 5, 6).getValues();
+  const row16 = tab09.getRange(16, 1, 1, 6).getValues()[0];
+  const allTabText = JSON.stringify(tab09._arr);
+  const p5Expected = _computePhase5DateInfo('2027-05-04').displayLabel;
+
+  const titlesOk = String(rows8To10[0][2]).includes('Custom Wave Alpha') &&
+    String(rows8To10[1][2]).includes('Custom Wave Beta') &&
+    String(rows8To10[2][2]).includes('Custom Wave Gamma') &&
+    String(rows8To10[0][1]).includes('Tue, Mar 2, 2027') &&
+    String(rows8To10[2][1]).includes('Tue, May 4, 2027');
+  const blanksOk = rows11To15.every(r => r.every(c => c === ''));
+  const phase5Ok = row16[0] === 'Phase 5' && String(row16[1]).includes(p5Expected);
+  const noHardcodedNov23 = !allTabText.includes('Nov 23, 2026') && !allTabText.includes('Jul 23, 2027');
+
+  const passed = titlesOk && blanksOk && phase5Ok && noHardcodedNov23;
+  return {
+    id: 'T201',
+    name: 'CT-09: Tab 09 Dynamic Custom Waves Rendering & Derived Phase 5 Date',
+    passed,
+    expected: '3CustomRowsRendered, Rows11-15Blank, Phase5Derived(Jun 4, 2027), ZeroNov23OrJul23Literals',
+    actual: `Titles=${titlesOk}, Blanks=${blanksOk}, P5=${phase5Ok}(${row16[1]}), NoLit=${noHardcodedNov23}`
+  };
+}
+
+function _testT202_Ai01And02ConductorParityAndScaledInvariance() {
+  const accounts = CONFIG.DEFAULT_ACCOUNTS.map(a => Object.assign({}, a, { phase0Cleared: true }));
+  const holdings = [
+    _mockHolding('ACCT-TAX-02', 'Taxable', 'CASH_CONTRIB', 'CASH_CONTRIB', 12000),
+    _mockHolding('ACCT-TAX-02', 'Taxable', 'VTI', 'EQ_US_CORE', 180000)
+  ];
+  const expiredAudit = { isBlocked: true, reason: 'Expired 110d ago' };
+
+  const blockedCockpit = buildActionCockpitHtml({
+    accounts, holdings, txns: [], prices: CONFIG.REFERENCE_PRICES, specIdAudit: expiredAudit,
+    health: { status: 'OK', bannerBadge: 'GREEN', checks: [] }, recon: { reconBlockActive: false, affectedPositions: [] }
+  });
+  const blockedPrompt = buildAiCopilotPromptPack({
+    mode: 'AUTO_COACH', accounts, holdings, txns: [], specIdAudit: expiredAudit,
+    health: { status: 'OK', bannerBadge: 'GREEN', checks: [] }, recon: { reconBlockActive: false, affectedPositions: [] }
+  });
+
+  // Threshold-crossing scaled test ($12,000 * 0.418 = $5,016 -> real threshold behavior must remain identical!)
+  const cliffPack = buildAiCopilotPromptPack({
+    mode: 'AUTO_COACH', privacyMode: 'CLIFF_PRESERVING', accounts, holdings, txns: [], asOfDate: '2026-11-27',
+    policyParams: { PHASE4_ACTIVE: false },
+    health: { status: 'OK', bannerBadge: 'GREEN', checks: [] }, recon: { reconBlockActive: false, affectedPositions: [] }
+  });
+  const scaledPack = buildAiCopilotPromptPack({
+    mode: 'AUTO_COACH', privacyMode: 'HOMOMORPHIC_SCALED', accounts, holdings, txns: [], asOfDate: '2026-11-27',
+    policyParams: { PHASE4_ACTIVE: false },
+    health: { status: 'OK', bannerBadge: 'GREEN', checks: [] }, recon: { reconBlockActive: false, affectedPositions: [] }
+  });
+
+  const ai01Ok = blockedCockpit.conductor.state === 'RESOLVE_BLOCKER_FIRST' &&
+    blockedPrompt.conductorState === 'RESOLVE_BLOCKER_FIRST' &&
+    blockedPrompt.promptText.includes('The Today panel currently says: [RESOLVE_BLOCKER_FIRST]');
+  const ai02Ok = cliffPack.conductorState === scaledPack.conductorState &&
+    scaledPack.promptText.includes('Dollar amounts are scaled by an undisclosed factor. Do not quote dollar figures; describe actions and proportions only.') &&
+    blockedCockpit.html.includes('Hide my real dollar amounts (scaled)');
+
+  const passed = ai01Ok && ai02Ok;
+  return {
+    id: 'T202',
+    name: 'AI-01/02: Today Conductor Parity & Scaled-Dollars State Invariance',
+    passed,
+    expected: 'BlockedParity=RESOLVE_BLOCKER_FIRST, ScaledState===CliffState, ScaledNotice+LabelPresent',
+    actual: `AI01=${ai01Ok}(${blockedPrompt.conductorState}/${blockedCockpit.conductor.state}), AI02=${ai02Ok}(${cliffPack.conductorState}/${scaledPack.conductorState})`
+  };
+}
+
+function _testT203_Ai03To05MenuLabelsDynamicPolicyAndTrustLine() {
+  const wizPlan = buildArchetypeConfigurationPlan({
+    archetypeId: 'BOGLEHEAD_3_FUND',
+    filingStatus: 'single',
+    employmentRegime: 'W2_EMPLOYED',
+    primaryCustodian: 'Fidelity',
+    phase4Active: false,
+    unlockPhase0Confirmed: true
+  });
+  const demoHoldings = [
+    _mockHolding('ACCT-TAX-01', 'Taxable', 'VTI', 'EQ_US_CORE', 60000),
+    _mockHolding('ACCT-ROTH-01', 'Tax-Free', 'VXUS', 'EQ_INTL_CORE', 25000),
+    _mockHolding('ACCT-TRAD-01', 'Tax-Deferred', 'BND', 'FI_TOTAL', 35000)
+  ];
+  const promptPack = buildAiCopilotPromptPack({
+    mode: 'AUTO_COACH',
+    privacyMode: 'CLIFF_PRESERVING',
+    householdConfig: wizPlan.householdConfig,
+    accounts: wizPlan.starterAccounts,
+    holdings: demoHoldings,
+    txns: [],
+    policyParams: { PHASE4_ACTIVE: false },
+    asOfDate: '2026-11-27',
+    health: { status: 'OK', bannerBadge: 'GREEN', checks: [] },
+    recon: { reconBlockActive: false, affectedPositions: [] }
+  });
+  const knowledgeBundle = exportAiProjectKnowledgeBundle({
+    householdConfig: wizPlan.householdConfig,
+    accounts: wizPlan.starterAccounts,
+    holdings: demoHoldings,
+    txns: [],
+    policyParams: { PHASE4_ACTIVE: false },
+    asOfDate: '2026-11-27'
+  });
+  const cockpit = buildActionCockpitHtml({
+    accounts: wizPlan.starterAccounts,
+    holdings: demoHoldings,
+    txns: [],
+    policyParams: { PHASE4_ACTIVE: false },
+    health: { status: 'OK', bannerBadge: 'GREEN', checks: [] },
+    wrongLot: { hasWrongLotAlert: false, alerts: [] }
+  });
+
+  // AI-03
+  const labels = (promptPack.contextPayload && promptPack.contextPayload.menuLabels) || [];
+  const ai03Ok = labels.some(l => l.includes("Get today's wave orders")) &&
+    promptPack.promptText.includes('never name a menu item that is not listed') &&
+    promptPack.promptText.includes('Beginner Order Guide');
+
+  // AI-04: none of "1.4.8", "51.1%", "Solo 401", "spouse", "Phase 4"
+  const forbidden = [/1\.4\.8/, /51\.1%/, /Solo 401/i, /spouse/i, /Phase 4/i];
+  const ai04PromptClean = forbidden.every(re => !re.test(promptPack.promptText));
+  const ai04BundleClean = forbidden.every(re => !re.test(knowledgeBundle.combinedMarkdown));
+
+  // AI-05: "If the AI disagrees" outside <details>
+  const detailsStart = cockpit.html.indexOf('<details id="aiAdvDetails"');
+  const trustIdx = cockpit.html.indexOf('If the AI disagrees with ⚡ Today, follow ⚡ Today.');
+  const ai05Ok = trustIdx >= 0 && (detailsStart < 0 || trustIdx < detailsStart) &&
+    promptPack.promptText.includes('If anything here seems to conflict with the conductor, say so and tell me to follow the Today panel.');
+
+  const passed = ai03Ok && ai04PromptClean && ai04BundleClean && ai05Ok && cockpit.zeroPiiClean && promptPack.zeroPiiClean;
+  return {
+    id: 'T203',
+    name: 'AI-03/04/05: Grounded Menu Labels, Dynamic Policy Rules & Trust Disclosure',
+    passed,
+    expected: 'AI03=true, AI04Prompt&BundleClean=true, AI05OutsideDetails=true',
+    actual: `AI03=${ai03Ok}, AI04=${ai04PromptClean}/${ai04BundleClean}, AI05=${ai05Ok}(trust=${trustIdx},details=${detailsStart})`
   };
 }
 

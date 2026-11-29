@@ -12,7 +12,7 @@
 var __POS_UNIT_TEST_ISOLATION__ = false;
 
 const CONFIG = {
-  VERSION: '3.13.4',
+  VERSION: '3.13.5',
   SCHEMA_VERSION: 3,
   POLICY_VERSION: '1.4.8',
   LAST_UPDATED: '2026-11-29',
@@ -20,7 +20,7 @@ const CONFIG = {
   // UX-03: Stable Verb-First Menu Label Registry (single source cited by onOpen, Conductor & weekly check-in email)
   MENU_IDS: {
     DO_MY_ROUTINE: '▶ Do my routine',
-    COCKPIT: '⚡ Cockpit',
+    COCKPIT: '⚡ Today',
     CALENDAR_DEADLINES: '📅 Calendar & deadlines',
     SETTINGS_HELP: '⚙️ Settings & help',
     ALL_TOOLS_ADVANCED: 'All tools (advanced)',
@@ -73,7 +73,7 @@ const CONFIG = {
     TAXABLE_REBALANCE_SOLVER: 'Tax-budgeted taxable rebalance solver',
     SURVIVOR_AND_SS_OPTIMIZER: 'Survivor & Social Security optimizer',
     CONCENTRATED_UNWIND_PLANNER: 'Concentrated position multi-year unwind',
-    RUN_CORE_TESTS: 'Run core acceptance suite (T1-T193)',
+    RUN_CORE_TESTS: 'Run core acceptance suite (T1-T203)',
     RUN_INGESTION_TESTS: 'Run ingestion acceptance tests (I-1 to I-12)',
     BUILD_RESET_WORKBOOK: 'Build / reset workbook structure'
   },
@@ -129,7 +129,7 @@ const CONFIG = {
     ['PLANNED_TAX_CONTRIB_MAX', 5000, '$/mo', 'Sec 1, 10', 'Upper bound of modeled monthly taxable contribution ($60,000/yr)'],
     ['PLANNED_QUAL_CONTRIB_YR', 50000, '$/yr', 'Sec 1, 10', 'Modeled annual qualified contribution (~$4,167/mo)'],
     ['HOBBY_FUND_CAP', 0, '$', 'Sec 10, 13', 'Fixed dollar cap on excluded Hobby Fund (excess transfers to core)'],
-    ['PHASE4_ACTIVE', true, 'Boolean', 'Sec 12', 'Treats undeployed Phase 4 cash (CASH_P4) as pro forma equity in transit'],
+    ['PHASE4_ACTIVE', false, 'Boolean', 'Sec 12', 'Treats undeployed Phase 4 cash (CASH_P4) as pro forma equity in transit'],
     ['PHASE4_QUAL_SUBBAND', 0.050, '%', 'Sec 12', 'Qualified equity sub-band (±5% around Sec 8 implied share)'],
     ['EMERGENCY_RESERVE_FLOOR', 150000, '$', 'Sec 4', 'Excluded from investable assets; 12-month essential floor'],
     ['MAX_DRAWDOWN_TRIGGER', -0.350, '%', 'Sec 3', 'Portfolio decline from peak triggering written review (37.6% expected in 10-pt factor lag stress)'],
@@ -178,7 +178,7 @@ const CONFIG = {
     ['GK_GUARDRAIL_BAND_PCT', 0.200, '%', 'Sec 4 / ENH-H5-1', 'Relative +-20% withdrawal-rate corridor (3.2% - 4.8%) triggering +-10% Guyton-Klinger spending adjustments'],
     ['SUCCESSOR_INACTIVITY_DAYS', 0, 'Integer', 'Sec 14 / ENH-B3', 'Opt-in inactivity check-in threshold in days (0 = disabled; e.g. 45 emails Continuity Runbook if no sync/audit for 45d)'],
     ['SUCCESSOR_CONTACT_EMAIL', '', 'Email', 'Sec 14 / ENH-B3', 'Optional spouse/successor email CCed when SUCCESSOR_INACTIVITY_DAYS > 0 threshold is exceeded'],
-    ['AUTO_OPEN_COCKPIT_ON_LOAD', false, 'Boolean', 'Ops UX / ENH-H6-01', 'Automatically opens the Portfolio OS Action Cockpit sidebar when opening the Google Sheet'],
+    ['AUTO_OPEN_COCKPIT_ON_LOAD', false, 'Boolean', 'Ops UX / ENH-H6-01', 'Automatically opens the Portfolio OS ⚡ Today sidebar when opening the Google Sheet'],
     ['TAX_PACK_CARRY_FORWARD', false, 'Boolean', 'OSS-05 / v3.6.1', 'When TRUE, allows inflation-indexed carry-forward if statutory tax pack for active year is missing (amber warning)'],
     ['TAX_PACK_INFLATION_FACTOR', 1.027, 'Number', 'OSS-05 / v3.6.1', 'C-CPI-U fallback indexing factor applied only when TAX_PACK_CARRY_FORWARD = TRUE'],
     ['WEEKLY_CHECKIN_EMAIL_ENABLED', true, 'Boolean', 'Ops UX / UX-02', 'Sends an always-on Monday 07:00 ET 60-second check-in email (Nothing to do vs N actions + heartbeat)'],
@@ -2751,7 +2751,7 @@ function validateTradeTicketBundle(params) {
   const safeMode = p.safeMode !== undefined ? Boolean(p.safeMode) : Boolean(getPolicyParam(policyParams, 'SAFE_MODE', false));
   const isPhase4Active = p.isPhase4Active !== undefined
     ? Boolean(p.isPhase4Active)
-    : Boolean(getPolicyParam(policyParams, 'PHASE4_ACTIVE', true));
+    : Boolean(getPolicyParam(policyParams, 'PHASE4_ACTIVE', false));
   const underwaterLimit = parseFloat(getPolicyParam(policyParams, 'UNDERWATER_LOT_ROUTING_PCT', -0.050));
   const maxRefDev = p.maxRefPriceDeviation !== undefined ? parseFloat(p.maxRefPriceDeviation) : 0.35;
   const specIdAudit = p.specIdAudit || null;

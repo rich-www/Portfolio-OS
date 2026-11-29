@@ -167,6 +167,9 @@ try {
     if (/(hh|HOUSEHOLD_CONFIG)\.taxYear\s*\|\|/.test(rawSrc)) {
       runtimeError = new Error(`R312-04 Static Gate failed: direct taxYear fallback outside src/00_Config.js in src/${sf}`);
     }
+    if (!/TestHarness/i.test(sf) && rawSrc.includes('Generate Staged Wave Order Tickets')) {
+      runtimeError = new Error(`CT-04 Static Gate failed: stale "Generate Staged Wave Order Tickets" found in src/${sf}`);
+    }
   }
 
   // R312-09 CLI --cash validation check

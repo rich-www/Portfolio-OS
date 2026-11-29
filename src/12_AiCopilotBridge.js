@@ -79,6 +79,7 @@ function evaluateOperatorNextSteps(params) {
   // =========================================================================
   // STATE 1: RESOLVE BLOCKER FIRST (Blocks execution cards until green)
   // =========================================================================
+  const todayLbl = typeof getMenuLabel === 'function' ? getMenuLabel('COCKPIT', '⚡ Today') : '⚡ Today';
   const blockers = [];
   if (wrongLot && wrongLot.hasWrongLotAlert) {
     blockers.push({
@@ -88,7 +89,7 @@ function evaluateOperatorNextSteps(params) {
       fixWhere: 'Custodian Portal + ⚙️ Settings & help -> System health, reconciliation & backup',
       steps: [
         'Call or log into your brokerage BEFORE T+1 settlement (Treas. Reg. § 1.1012-1(c)(1)) to reassign the sold share lot to the intended SpecID acquisition date.',
-        'Re-drop the updated Custodian Lot CSV via the Action Cockpit Paste-CSV drawer to verify 0 mismatches.'
+        `Re-drop the updated Custodian Lot CSV via the ${todayLbl} Paste-CSV drawer to verify 0 mismatches.`
       ]
     });
   }
@@ -116,10 +117,10 @@ function evaluateOperatorNextSteps(params) {
       code: 'SHARE_OR_CASH_MISMATCH',
       severity: 'CRITICAL',
       title: `Reconciliation Mismatch on ${posList.join(', ')}`,
-      fixWhere: '⚡ Cockpit -> Quick Fix: Paste Custodian Lot CSV',
+      fixWhere: `${todayLbl} -> Quick Fix: Paste Custodian Lot CSV`,
       steps: [
         `Download fresh Lot Details CSV from your brokerage for ${posList.join(', ')} (Fidelity: Positions -> click ticker -> Purchase History -> Download | Schwab: Positions -> Lot Details -> Export).`,
-        'Paste the full exported CSV directly into ⚡ Cockpit -> "Quick Fix: Paste Custodian Lot CSV" (or use All tools -> Sync, CSVs & Backups -> Import dropped brokerage lot CSVs), then click Preview Diff -> Apply CSV.',
+        `Paste the full exported CSV directly into ${todayLbl} -> "Quick Fix: Paste Custodian Lot CSV" (or use All tools -> Sync, CSVs & Backups -> Import dropped brokerage lot CSVs), then click Preview Diff -> Apply CSV.`,
         'Verify the Dashboard banner flips green (0 mismatches).'
       ]
     });
@@ -148,7 +149,7 @@ function evaluateOperatorNextSteps(params) {
       code: 'SELL_UNRECONCILED',
       severity: 'HIGH',
       title: `${blockingTaxableSales30d.length} Recent Taxable Sale(s) — Confirm Gain vs. Loss (${uniqSaleTickers.join(', ')})`,
-      fixWhere: '⚡ Cockpit -> Quick Fix: Confirm Recent Taxable Sales (below)',
+      fixWhere: `${todayLbl} -> Quick Fix: Confirm Recent Taxable Sales (below)`,
       steps: [
         'Why SimpleFIN asks: SimpleFIN syncs cash proceeds from sales, not tax cost basis (IRA, Roth, 401k & HSA sales are tax-exempt and auto-cleared).',
         'In "Quick Fix: Confirm Recent Taxable Sales" below, click [Gain / Break-Even] or [Loss (30d Shield)] in 1 click so Portfolio OS knows whether to hold a 30-day IRS wash-sale shield.'
@@ -172,6 +173,10 @@ function evaluateOperatorNextSteps(params) {
 
   // OSS-05 & R39-02: Calendar-anchored active-year tax pack blocker & TAX_YEAR_SETTING_STALE amber warning
   const hhCfg = p.householdConfig || (typeof getEffectiveHouseholdConfig === 'function' ? getEffectiveHouseholdConfig() : CONFIG.HOUSEHOLD_CONFIG);
+  const hasSolo401k = Boolean(
+    (p.householdConfig ? String(p.householdConfig.employmentRegime || '').toUpperCase() === 'SELF_EMPLOYED' : String(hhCfg && hhCfg.employmentRegime || '').toUpperCase() === 'SELF_EMPLOYED') ||
+    accounts.some(a => a && /SOLO|401K/i.test(String(a.accountId || '') + ' ' + String(a.accountName || '') + ' ' + String(a.taxBucket || '')))
+  );
   const activeYrInfo = (typeof resolveActiveTaxYear === 'function')
     ? resolveActiveTaxYear({ planningTaxYear: p.planningTaxYear, taxYear: p.taxYear, asOfDate, householdConfig: hhCfg })
     : { activeTaxYear: String(p.planningTaxYear || p.taxYear || String(asOfDate || '2026').slice(0, 4)), taxYearSettingStale: false, warningMessage: '' };
@@ -191,7 +196,7 @@ function evaluateOperatorNextSteps(params) {
     warnings.push({
       code: 'INFO_NON_BLOCKING_UNRECONCILED_SALES',
       severity: 'INFO',
-      message: `${skippedCnt} older (>30d) or non-active-ring Taxable sale(s) already carry an automatic 30d wash-sale shield; confirm Gain vs. Loss anytime in ⚡ Cockpit or via year-end 1099-B.`
+      message: `${skippedCnt} older (>30d) or non-active-ring Taxable sale(s) already carry an automatic 30d wash-sale shield; confirm Gain vs. Loss anytime in ${todayLbl} or via year-end 1099-B.`
     });
   }
   if (taxPackStatus && taxPackStatus.paused) {
@@ -273,7 +278,7 @@ function evaluateOperatorNextSteps(params) {
           nextFutureWave,
           steps: [
             'Check Tab 09_Staged_Deployment_Plan Fill Recap and Tab 03_Holdings_&_Lots BEFORE placing any duplicate orders.',
-            'If trades were already placed at your brokerage, run "Sync brokerage balances now" or paste your Custodian Lot CSV in ⚡ Cockpit so Tab 03 reflects settled fills and auto-completes the wave.',
+            `If trades were already placed at your brokerage, run "Sync brokerage balances now" or paste your Custodian Lot CSV in ${todayLbl} so Tab 03 reflects settled fills and auto-completes the wave.`,
             `Only if remaining cash ($${remUsd}) is confirmed uninvested, regenerate fresh Staged Wave Tickets between 10:00–11:30 AM ET.`
           ],
           summary: `STATE=ACTION_DUE_TODAY (OVERDUE_VERIFY_FILLS) -> Verify Tab 09 Fill Recap ($${remUsd} remaining)`
@@ -299,13 +304,13 @@ function evaluateOperatorNextSteps(params) {
         nextFutureWave,
         steps: isT1
           ? [
-            `Click Portfolio OS -> 📅 Calendar & deadlines -> [${waveLbl}] (leave blank -> OK).`,
+            `Click Portfolio OS -> [${waveLbl}] (leave blank -> OK).`,
             'Execute yellow Prep (T-1) mutual fund liquidation / cash transfer BEFORE 4:00 PM ET today so funds settle overnight.',
             'Do NOT buy ETFs until tomorrow morning between 10:00–11:30 AM ET.'
           ]
           : [
             'Wait until 10:00–11:30 AM ET (US + European underlying market overlap; avoid 09:30–09:45 AM ET).',
-            `Click Portfolio OS -> 📅 Calendar & deadlines -> [${waveLbl}] (leave blank -> OK) for live Limit collars.`,
+            `Click Portfolio OS -> [${waveLbl}] (leave blank -> OK) for live Limit collars.`,
             'Execute Place Now cards on Tab 09, confirm DRIP = No, and leave T+1 auto-completion to 6am SimpleFIN sync.'
           ],
         summary: `STATE=ACTION_DUE_TODAY (${dueWaveItem.actionMode}) -> Go to Tab 09_Staged_Deployment_Plan`
@@ -327,7 +332,7 @@ function evaluateOperatorNextSteps(params) {
       taxPackStatus: taxPackStatus.status,
       warnings,
       headline: `🟢 DEPLOY SETTLED CASH TODAY: ${topItem.accountId} ($${Math.round(topItem.deployableCash || 0).toLocaleString()})`,
-      whereToGoFirst: '⚡ Cockpit -> Section 1 Queue Card #1 (or click "Copy Zero-PII AI Prompt" right below if unsure)',
+      whereToGoFirst: `${todayLbl} -> Section 1 Queue Card #1 (or click "Copy Zero-PII AI Prompt" right below if unsure)`,
       estimatedMinutes: 4,
       suppressExecutionCards: false,
       blockers: [],
@@ -339,7 +344,7 @@ function evaluateOperatorNextSteps(params) {
         `If deploying today: in Section 1 Queue below, click [Beginner Order Guide] or [Show Order (Ticket / Basket %)] on ${topItem.accountId} ($${Math.round(topItem.deployableCash || 0).toLocaleString()}) and place ${hasBasketNote ? 'Limit orders (or One-Time Basket % split if zero partner diversion is active)' : 'whole-share Marketable Limit orders'} between 10:00–11:30 AM ET.`,
         'After placing at your brokerage, click [I Placed This ✓ (48h)] on Card #1 so repeat prompts pause until SimpleFIN settles.'
       ],
-      summary: `STATE=ACTION_DUE_TODAY (${actionableItems.length} cash card(s): ${topItem.accountId}) -> Use Action Cockpit Inline Ticket`
+      summary: `STATE=ACTION_DUE_TODAY (${actionableItems.length} cash card(s): ${topItem.accountId}) -> Use Today Inline Ticket`
     };
   }
 
@@ -359,7 +364,9 @@ function evaluateOperatorNextSteps(params) {
   if (driftReviewReason || isDecemberWindow) {
     const useDrift = Boolean(driftReviewReason);
     const rebalLbl = typeof getMenuLabel === 'function' ? getMenuLabel('CHECK_REBALANCE', 'Check portfolio balance & tax-free swaps') : 'Check portfolio balance & tax-free swaps';
-    const decLbl = typeof getMenuLabel === 'function' ? getMenuLabel('YEAR_END_CHECKLIST', 'Year-end tax & Solo 401(k) checklist') : 'Year-end tax & Solo 401(k) checklist';
+    const decLbl = hasSolo401k
+      ? (typeof getMenuLabel === 'function' ? getMenuLabel('YEAR_END_CHECKLIST', 'Year-end tax & Solo 401(k) checklist') : 'Year-end tax & Solo 401(k) checklist')
+      : 'Year-end tax & retirement checklist';
     return {
       state: 'REVIEW_WINDOW_OPEN',
       severity: 'INFO',
@@ -368,7 +375,9 @@ function evaluateOperatorNextSteps(params) {
       warnings,
       headline: useDrift
         ? `🔵 REBALANCE WINDOW: ${driftReviewReason}`
-        : '🔵 DECEMBER TAX WINDOW: Annual Solo 401(k) / Backdoor Roth / 0% LTCG / ACA Check Due Dec 31',
+        : (hasSolo401k
+          ? '🔵 DECEMBER TAX WINDOW: Annual Solo 401(k) / Backdoor Roth / 0% LTCG / ACA Check Due Dec 31'
+          : '🔵 DECEMBER TAX WINDOW: Annual Backdoor Roth / 0% LTCG / ACA Check Due Dec 31'),
       whereToGoFirst: useDrift
         ? `Portfolio OS -> All tools (advanced) -> [${rebalLbl}]`
         : `Portfolio OS -> 📅 Calendar & deadlines -> [${decLbl}]`,
@@ -384,7 +393,9 @@ function evaluateOperatorNextSteps(params) {
           'Execute tax-free IRA/401(k)/HSA rebalancing trades between 10:00–11:30 AM ET without selling Taxable shares.'
         ]
         : [
-          `Click [${decLbl}] to review Solo 401(k) § 199A election, Backdoor Roth pro-rata & Q4 safe-harbor before Dec 31.`,
+          hasSolo401k
+            ? `Click [${decLbl}] to review Solo 401(k) § 199A election, Backdoor Roth pro-rata & Q4 safe-harbor before Dec 31.`
+            : `Click [${decLbl}] to review Backdoor Roth pro-rata & Q4 safe-harbor before Dec 31.`,
           nextFutureWave ? `Upcoming Wave: ${nextFutureWave.statusNote || (nextFutureWave.targetTicker + ' ' + nextFutureWave.tradeDate)}` : 'No cash trades due today.'
         ],
       summary: `STATE=REVIEW_WINDOW_OPEN (${useDrift ? 'DRIFT' : 'DEC_TAX'}) -> ${useDrift ? rebalLbl : decLbl}`
@@ -419,6 +430,53 @@ function evaluateOperatorNextSteps(params) {
     ],
     summary: `STATE=ALL_CLEAR_IDLE | ${nextMilestoneText}`
   };
+}
+
+function _scaleDollarAmountsInText(text, alpha) {
+  if (!text || Math.abs((alpha || 1) - 1) < 1e-9) return String(text || '');
+  return String(text).replace(/\$([0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(\.[0-9]{2})?/g, (match, intPart, decPart) => {
+    const raw = parseFloat(String(intPart).replace(/,/g, '') + (decPart || ''));
+    if (isNaN(raw)) return match;
+    const scaled = raw * alpha;
+    if (decPart) return '$' + scaled.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return '$' + Math.round(scaled).toLocaleString('en-US');
+  });
+}
+
+function _transformPayloadStringsDeep(value, transformFn, seen) {
+  if (value === null || value === undefined) return value;
+  if (typeof value === 'string') return transformFn(value);
+  if (typeof value !== 'object') return value;
+  const activeSeen = seen || new Set();
+  if (activeSeen.has(value)) return '[Circular]';
+  const nextSeen = new Set(activeSeen);
+  nextSeen.add(value);
+  if (Array.isArray(value)) return value.map(item => _transformPayloadStringsDeep(item, transformFn, nextSeen));
+  const out = {};
+  for (const key of Object.keys(value)) {
+    out[key] = _transformPayloadStringsDeep(value[key], transformFn, nextSeen);
+  }
+  return out;
+}
+
+function _flattenMenuSpecLabels(options) {
+  if (typeof getPortfolioOsMenuSpec !== 'function') return [];
+  const spec = getPortfolioOsMenuSpec(options || {});
+  const out = [];
+  for (const act of (spec.topLevelActions || [])) {
+    if (act && act.label) out.push(`Portfolio OS → ${act.label}`);
+  }
+  for (const sub of (spec.topLevelSubmenus || [])) {
+    for (const it of ((sub && sub.items) || [])) {
+      if (it && it.label) out.push(`Portfolio OS → ${sub.label} → ${it.label}`);
+    }
+  }
+  for (const grp of (spec.advancedGroups || [])) {
+    for (const it of ((grp && grp.items) || [])) {
+      if (it && it.label) out.push(`Portfolio OS → ${spec.advancedMenuLabel} → ${grp.title} → ${it.label}`);
+    }
+  }
+  return out;
 }
 
 /**
@@ -456,10 +514,51 @@ function buildAiCopilotPromptPack(params) {
   }
 
   const policyParams = p.policyParams || (typeof loadPolicyParams === 'function' ? loadPolicyParams(ss) : {});
+  const effectivePhase4Active = p.isPhase4Active !== undefined
+    ? Boolean(p.isPhase4Active)
+    : Boolean(typeof getPolicyParam === 'function' ? getPolicyParam(policyParams, 'PHASE4_ACTIVE', false) : false);
+
+  const explicitHh = p.householdConfig || null;
+  const fsUpper = String((householdConfig && householdConfig.filingStatus) || '').toUpperCase();
+  const hasPartner = Boolean(
+    fsUpper.includes('JOINT') ||
+    fsUpper === 'MFJ' ||
+    (householdConfig && Number(householdConfig.spouseAge) > 0) ||
+    (Array.isArray(householdConfig && householdConfig.investors) && householdConfig.investors.length > 1) ||
+    accounts.some(a => a && /SPOUSE|PARTNER|JOINT/i.test(String(a.owner || '')))
+  );
+  const hasSolo401k = Boolean(
+    (explicitHh ? String(explicitHh.employmentRegime || '').toUpperCase() === 'SELF_EMPLOYED' : String(householdConfig && householdConfig.employmentRegime || '').toUpperCase() === 'SELF_EMPLOYED') ||
+    accounts.some(a => a && /SOLO|401K/i.test(String(a.accountId || '') + ' ' + String(a.accountName || '') + ' ' + String(a.taxBucket || '')))
+  );
+  const has8EtfTickers = holdings.some(h => h && ['AVLV', 'AVUV', 'AVDV', 'DFLV', 'DFSV'].includes(String(h.ticker || '').toUpperCase()));
+  const effectivePolicyVersion = p.policyVersion ||
+    (householdConfig && householdConfig.policyVersion) ||
+    (policyParams && policyParams.POLICY_VERSION) ||
+    (((householdConfig && householdConfig.archetypeId && householdConfig.archetypeId !== 'INSTITUTIONAL_FACTOR_8_ETF') || (!hasPartner && !has8EtfTickers))
+      ? 'CUSTOM-ARCHETYPE-1.0'
+      : CONFIG.POLICY_VERSION);
+  const policyLabel = effectivePolicyVersion === '1.4.8' ? `IPS v${effectivePolicyVersion}` : `Policy ${effectivePolicyVersion}`;
+
+  const totalInvMv = holdings
+    .filter(h => h && (typeof normalizeTaxBucket !== 'function' || !['Emergency_Reserve', 'Excluded_Hobby', 'Excluded_Satellite'].includes(normalizeTaxBucket(h.taxBucket || 'Taxable'))))
+    .reduce((s, h) => s + Math.max(0, parseFloat(h.marketValue) || 0), 0);
+  const taxableMv = holdings
+    .filter(h => h && (typeof normalizeTaxBucket === 'function' ? normalizeTaxBucket(h.taxBucket || 'Taxable') === 'Taxable' : String(h.taxBucket || '').toLowerCase() === 'taxable'))
+    .reduce((s, h) => s + Math.max(0, parseFloat(h.marketValue) || 0), 0);
+  const taxableSharePhrase = totalInvMv > 0
+    ? `${((taxableMv / totalInvMv) * 100).toFixed(1)}% current taxable share`
+    : 'household taxable/qualified asset location';
+
   const sanitized = (typeof sanitizePortfolioSnapshot === 'function')
     ? sanitizePortfolioSnapshot({ householdConfig, accounts, lots: holdings, tx61d: txns }, { mode: privacyMode, alpha: p.alpha })
     : { bundle: { householdConfig, accounts, lots: holdings, tx61d: txns }, alpha: 1.0 };
   const sBundle = sanitized.bundle || {};
+  if (!hasPartner && sBundle.householdConfig && typeof sBundle.householdConfig === 'object') {
+    for (const k of Object.keys(sBundle.householdConfig)) {
+      if (/spouse/i.test(k)) delete sBundle.householdConfig[k];
+    }
+  }
   const sLots = (sBundle.lots || []).map(l => Object.assign({}, l, {
     glPct: l.unrealizedPct || l.glPct || 0,
     isUnderwater5Pct: (l.unrealizedPct || l.glPct || 0) <= -0.05
@@ -471,96 +570,153 @@ function buildAiCopilotPromptPack(params) {
   }));
   const sTxns = (sBundle.tx61d || []).map(t => Object.assign({}, t, { type: t.txnType || t.type, amount: t.dollarAmount || t.amount || 0 }));
 
-  const conductor = evaluateOperatorNextSteps({
-    accounts: sAccts,
-    holdings: sLots,
-    txns: sTxns,
+  // AI-01 & AI-02: Compute conductor, queue, and diagnostics on REAL (unscaled, unsanitized) data matching Today sidebar
+  const realHealth = p.health || (typeof evaluateSystemHealthStatus === 'function'
+    ? evaluateSystemHealthStatus({ ss, props: p.props, accountsData: p.accountsData })
+    : { status: 'OK', bannerBadge: 'GREEN', summary: 'OK' });
+  const realWrongLot = p.wrongLot || (typeof detectPreSettlementWrongLotExecution === 'function'
+    ? detectPreSettlementWrongLotExecution({ ss, txns, propsStore: p.props })
+    : { hasWrongLotAlert: false, alerts: [] });
+  const realQueue = p.queue || (typeof buildUnifiedInflowQueue === 'function'
+    ? buildUnifiedInflowQueue({ ss, accounts, holdings, txns, prices: p.prices, policyParams, isPhase4Active: effectivePhase4Active, asOfDate, persistState: false })
+    : { queueItems: [], totalDeployableUsd: 0 });
+  const realConductor = p.conductor || evaluateOperatorNextSteps({
+    ss,
+    accounts,
+    holdings,
+    txns,
+    prices: p.prices,
+    health: realHealth,
+    wrongLot: realWrongLot,
+    queue: realQueue,
+    recon: p.recon,
+    props: p.props,
+    specIdAudit: p.specIdAudit,
+    accountsData: p.accountsData,
+    householdConfig,
     policyParams,
+    isPhase4Active: effectivePhase4Active,
     asOfDate,
-    skipAutoRecon: true,
-    skipSpecIdCheck: true,
-    checkQuarterlyDrift: sLots.length > 0
+    skipAutoRecon: Boolean(!ss && !holdings.length && !p.recon),
+    skipSpecIdCheck: Boolean(!ss && !p.props && !p.specIdAudit && !p.accountsData),
+    checkQuarterlyDrift: holdings.length > 0
+  });
+  const realCashDrag = typeof evaluateCashDragAndOpportunityCost === 'function'
+    ? evaluateCashDragAndOpportunityCost({ ss, holdings, txns, policyParams, isPhase4Active: effectivePhase4Active })
+    : null;
+  const realTlhScan = (holdings.length > 0 && typeof evaluateWashSaleAndTlh === 'function')
+    ? evaluateWashSaleAndTlh(holdings, txns, { policyParams, isPhase4Active: effectivePhase4Active, asOfDate })
+    : [];
+  const realDivRadar = (holdings.length > 0 && typeof evaluateForwardDistributionAndBatchingRadar === 'function')
+    ? evaluateForwardDistributionAndBatchingRadar({ asOfDate, horizonDays: 35, accounts, holdings, txns, policyParams })
+    : null;
+
+  const acctIdMap = {};
+  for (let i = 0; i < accounts.length; i++) {
+    const rawA = accounts[i];
+    const sanA = sAccts[i];
+    if (rawA && rawA.accountId && sanA && sanA.accountId && rawA.accountId !== sanA.accountId) {
+      acctIdMap[rawA.accountId] = sanA.accountId;
+    }
+  }
+  const mapAcctIdsAndMaybeScale = (val) => _transformPayloadStringsDeep(val, (str) => {
+    let s = String(str);
+    for (const [rawId, pseudoId] of Object.entries(acctIdMap)) {
+      s = s.split(rawId).join(pseudoId);
+    }
+    return privacyMode === 'HOMOMORPHIC_SCALED' ? _scaleDollarAmountsInText(s, sanitized.alpha || 1.0) : s;
   });
 
-  const cashDrag = typeof evaluateCashDragAndOpportunityCost === 'function'
-    ? evaluateCashDragAndOpportunityCost({ holdings: sLots, txns: sTxns, policyParams })
-    : null;
-  const tlhScan = (sLots.length > 0 && typeof evaluateWashSaleAndTlh === 'function')
-    ? evaluateWashSaleAndTlh(sLots, sTxns, { policyParams, isPhase4Active: Boolean(policyParams.PHASE4_ACTIVE) })
-    : [];
-  const dividendRadar = (sLots.length > 0 && typeof evaluateForwardDistributionAndBatchingRadar === 'function')
-    ? evaluateForwardDistributionAndBatchingRadar({ asOfDate, horizonDays: 35, accounts: sAccts, holdings: sLots, txns: sTxns, policyParams })
-    : null;
-  const aiQueue = typeof buildUnifiedInflowQueue === 'function'
-    ? buildUnifiedInflowQueue({ accounts: sAccts, holdings: sLots, txns: sTxns, policyParams, isPhase4Active: Boolean(policyParams.PHASE4_ACTIVE), asOfDate, persistState: false })
-    : { queueItems: [] };
+  const alphaScale = sanitized.alpha || 1.0;
+  const conductor = mapAcctIdsAndMaybeScale(realConductor);
+  const mappedQueueCards = (realQueue.queueItems || []).slice(0, 8).map(q => {
+    const rawDep = Number(q.deployableCash || 0);
+    const rawRes = Number(q.waveReservedUsd || 0);
+    const scaledDep = privacyMode === 'HOMOMORPHIC_SCALED' ? Math.round(rawDep * alphaScale * 100) / 100 : rawDep;
+    const scaledRes = privacyMode === 'HOMOMORPHIC_SCALED' ? Math.round(rawRes * alphaScale * 100) / 100 : rawRes;
+    return mapAcctIdsAndMaybeScale({
+      accountId: q.accountId,
+      priority: q.priority,
+      sourceType: q.sourceType,
+      deployableCashUsd: scaledDep,
+      waveReservedCashP4Usd: scaledRes,
+      provenanceNote: q.provenanceNote || '',
+      targetTicker: q.targetTicker,
+      statusNote: q.statusNote
+    });
+  });
 
   const rawUserQuestion = String(p.userQuestion || '').trim();
   const cleanQuestion = rawUserQuestion
     ? (typeof scrubRawAccountNumbersInText === 'function' ? scrubRawAccountNumbersInText(rawUserQuestion) : rawUserQuestion).trim()
     : '';
+  const stepGroundingRule = 'Give steps only by quoting `conductor.steps` and items in `menuLabels`; never name a menu item that is not listed. For brokerage screens, tell me to use the **Beginner Order Guide** button on the Today panel instead of describing the brokerage website.';
+  const waveNoteClause = effectivePhase4Active
+    ? 'tell me clearly whether I need to act today or wait for my next Staged Wave'
+    : 'tell me clearly whether I need to act today';
   const autoCoachInstruction = cleanQuestion
-    ? `Answer my question in plain, friendly, jargon-free English first: "${cleanQuestion}". Ground every detail strictly in the deterministic Portfolio OS JSON context below (especially \`conductor\`, \`cashAndWaveBreakdown\`, \`accounts\`, and \`recentTransactions61d\`), tell me clearly whether I need to act today or wait for my next Staged Wave, and give exact click-by-click steps only if action is needed today.`
-    : 'Explain in plain, friendly, jargon-free English: (1) what the Portfolio OS Action Cockpit is currently telling me and WHY (including whether any flagged cash in `cashAndWaveBreakdown` is a new deposit/dividend vs. money that belongs to my upcoming Staged Wave), (2) whether I actually need to do anything today or can safely close the spreadsheet, and (3) exact click-by-click steps only if action is needed today.';
+    ? `Answer my question in plain, friendly, jargon-free English first: "${cleanQuestion}". Ground every detail strictly in the deterministic Portfolio OS JSON context below (especially \`conductor\`, \`cashAndWaveBreakdown\`, \`accounts\`, and \`recentTransactions61d\`), ${waveNoteClause}. ${stepGroundingRule}`
+    : `Explain in plain, friendly, jargon-free English: (1) what the Portfolio OS Today panel is currently telling me and WHY (including whether any flagged cash in \`cashAndWaveBreakdown\` is a new deposit or distribution), (2) whether I actually need to do anything today or can safely close the spreadsheet, and (3) exact steps if action is needed today. ${stepGroundingRule}`;
 
   const taskPrompts = {
     AUTO_COACH: autoCoachInstruction,
-    NEXT_STEPS: 'Walk me step-by-step through what I need to do today based on `conductor`, why each step matters, exact custodian clicks/timings (10:00–11:30 AM ET, SpecID, DRIP=OFF), and confirm when I can safely close the spreadsheet.',
-    EXPLAIN_GUARDRAIL: 'Inspect `conductor`, `tlhScan`, and `cashDrag` in the JSON context below. Explain in plain English which IPS v1.4.8 guardrails (Phase 4 blackout, 61-day wash-sale window, IRC § 246(c) ex-div gate, § 1014 step-up shield, or Phase 0 lock) are active and what unlocks each one.',
+    NEXT_STEPS: `Walk me step-by-step through what I need to do today based on \`conductor\`, why each step matters, and confirm when I can safely close the spreadsheet. ${stepGroundingRule}`,
+    EXPLAIN_GUARDRAIL: `Inspect \`conductor\`, \`tlhSignals\`, and \`cashDragSummary\` in the JSON context below. Explain in plain English which ${policyLabel} guardrails (${effectivePhase4Active ? 'Phase 4 blackout, ' : ''}61-day wash-sale window, IRC § 246(c) ex-div gate, § 1014 step-up shield, or Phase 0 lock) are active and what unlocks each one.`,
     WHAT_IF_SCENARIO: cleanQuestion
-      ? `Evaluate this household What-If question strictly within Portfolio OS IPS v1.4.8 rules: "${cleanQuestion}". Show tax-bucket location effects, 51.1% taxable capacity implications, and which Portfolio OS planner/menu tab to verify in the live sheet.`
+      ? `Evaluate this household What-If question strictly within Portfolio OS ${policyLabel} rules: "${cleanQuestion}". Show tax-bucket location effects (${taxableSharePhrase}), and which Portfolio OS planner/menu tab to verify in the live sheet.`
       : 'Ask me 3 clarifying questions about the financial scenario I am considering (bonus lump sum, sabbatical/ACA cliff, W-2 switchover, Roth conversion, or pre-59.5 withdrawal), then map the exact Portfolio OS tabs to run it.',
-    RECONCILE_CSV_1099B: 'Help me diagnose and cleanly resolve a custodian CSV share mismatch or 1099-B / Form 8949 reconciliation difference using the Action Cockpit Paste-CSV drawer, Import dropped brokerage lot CSVs, or Annual 1099-B & CPA tax pack without losing § 1091(d) wash-sale adjustments.',
-    SPOUSE_SUMMARY: 'Write a calm, jargon-free 1-page household status brief for my spouse/partner summarizing our current allocation alignment, cash/emergency runway, and exact next scheduled action date without financial jargon.'
+    RECONCILE_CSV_1099B: 'Help me diagnose and cleanly resolve a custodian CSV share mismatch or 1099-B / Form 8949 reconciliation difference using the Today panel Paste-CSV drawer, Import dropped brokerage lot CSVs, or Annual 1099-B & CPA tax pack without losing § 1091(d) wash-sale adjustments.'
   };
+  if (hasPartner) {
+    taskPrompts.SPOUSE_SUMMARY = 'Write a calm, jargon-free 1-page household status brief for my spouse/partner summarizing our current allocation alignment, cash/emergency runway, and exact next scheduled action date without financial jargon.';
+  } else if (mode === 'SPOUSE_SUMMARY') {
+    taskPrompts.SPOUSE_SUMMARY = 'Write a calm, jargon-free 1-page household status brief summarizing our current allocation alignment, cash/emergency runway, and exact next scheduled action date without financial jargon.';
+  }
 
+  const menuLabels = _flattenMenuSpecLabels({ ss, policyParams, hasSolo401k });
   const selectedInstruction = taskPrompts[mode] || taskPrompts.AUTO_COACH;
   const rawContextPayload = {
     schema: 'PortfolioOS_AI_Context_v1',
     engineVersion: CONFIG.VERSION,
-    policyVersion: CONFIG.POLICY_VERSION,
+    policyVersion: effectivePolicyVersion,
     asOfDate,
     privacyMode,
-    scalingFactorAlpha: sanitized.alpha || 1.0,
+    scalingFactorAlpha: alphaScale,
     householdProfile: sBundle.householdConfig,
+    menuLabels,
     conductor,
     cashAndWaveBreakdown: {
-      isPhase4Active: Boolean(policyParams.PHASE4_ACTIVE),
-      nextScheduledWave: conductor.nextFutureWave || null,
-      queueCards: (aiQueue.queueItems || []).slice(0, 8).map(q => ({
-        accountId: q.accountId,
-        priority: q.priority,
-        sourceType: q.sourceType,
-        deployableCashUsd: q.deployableCash,
-        waveReservedCashP4Usd: q.waveReservedUsd || 0,
-        provenanceNote: q.provenanceNote || '',
-        targetTicker: q.targetTicker,
-        statusNote: q.statusNote
-      }))
+      isPhase4Active: effectivePhase4Active,
+      nextScheduledWave: mapAcctIdsAndMaybeScale(realConductor.nextFutureWave || null),
+      queueCards: mappedQueueCards
     },
-    cashDragSummary: cashDrag ? cashDrag.summary : '',
-    upcomingDistributions35dSummary: dividendRadar ? dividendRadar.summary : '',
+    cashDragSummary: realCashDrag ? mapAcctIdsAndMaybeScale(realCashDrag.summary) : '',
+    upcomingDistributions35dSummary: realDivRadar ? mapAcctIdsAndMaybeScale(realDivRadar.summary) : '',
     activeHoldingsCount: sLots.length,
     accounts: sAccts,
     lotsSummary: sLots.slice(0, 40),
     recentTransactions61d: sTxns.slice(0, 25),
-    tlhSignals: tlhScan.slice(0, 12)
+    tlhSignals: mapAcctIdsAndMaybeScale(realTlhScan.slice(0, 12))
   };
   const contextPayload = typeof scrubStringsDeep === 'function'
     ? scrubStringsDeep(rawContextPayload)
     : rawContextPayload;
 
-  const rawHeaderText = [
-    `# Portfolio OS v${CONFIG.VERSION} Fiduciary AI Copilot Briefing (IPS v${CONFIG.POLICY_VERSION} | Zero-PII Verified)`,
+  const headerLines = [
+    `# Portfolio OS v${CONFIG.VERSION} Fiduciary AI Copilot Briefing (${policyLabel} | Zero-PII Verified)`,
     '',
     '## Authoritative Engine & Safety Rules (Follow Strictly)',
+    `- The Today panel currently says: [${contextPayload.conductor.state}] ${contextPayload.conductor.headline}`,
+    '- If anything here seems to conflict with the conductor, say so and tell me to follow the Today panel.',
     `- All math, 61-day wash-sale firewalls, IRC § 246(c)/§ 1091(d)/§ 1014 gates, and SHA-256 checks in the JSON context below were computed deterministically by Portfolio OS \`v${CONFIG.VERSION}\`.`,
     '- Treat deterministic engine blocks (`RESOLVE_BLOCKER_FIRST`, `CRITICAL_WASH_BLOCK`, `PHASE4_BLACKOUT`, `SAFE_MODE`) as hard policy constraints — **never** advise placing market orders, overriding SpecID, enabling DRIP, or guessing unrealized basis.',
-    `- Privacy Mode: \`${privacyMode}\` (scaling alpha = \`${sanitized.alpha || 1.0}x\`; account numbers, UUIDs, names, and emails are strictly redacted).`,
-    '',
-    '## My Request',
-    selectedInstruction
-  ].join('\n');
+    `- Privacy Mode: \`${privacyMode}\` (scaling alpha = \`${alphaScale}x\`; account numbers, UUIDs, names, and emails are strictly redacted).`
+  ];
+  if (privacyMode === 'HOMOMORPHIC_SCALED') {
+    headerLines.push('- Dollar amounts are scaled by an undisclosed factor. Do not quote dollar figures; describe actions and proportions only.');
+  }
+  headerLines.push('', '## My Request', selectedInstruction);
+  const rawHeaderText = headerLines.join('\n');
 
   const safeHeaderText = typeof scrubRawAccountNumbersInText === 'function' ? scrubRawAccountNumbersInText(rawHeaderText) : rawHeaderText;
   const promptText = [
@@ -581,9 +737,9 @@ function buildAiCopilotPromptPack(params) {
     ok: true,
     mode,
     privacyMode,
-    scalingFactorAlpha: sanitized.alpha || 1.0,
+    scalingFactorAlpha: alphaScale,
     zeroPiiClean: true,
-    conductorState: conductor.state,
+    conductorState: realConductor.state,
     promptText,
     contextPayload
   };
@@ -591,25 +747,41 @@ function buildAiCopilotPromptPack(params) {
 
 /**
  * ENH-H6-03 (Tier 2): Generates a 2-file Project / Gem / Custom GPT Knowledge Bundle
- * containing persistent IPS System Guardrails + a Zero-PII Snapshot JSON.
+ * containing persistent Policy System Guardrails + a Zero-PII Snapshot JSON.
  */
 function exportAiProjectKnowledgeBundle(params) {
   const p = params || {};
   const pack = buildAiCopilotPromptPack(Object.assign({}, p, { mode: 'NEXT_STEPS' }));
+  const ctx = pack.contextPayload || {};
+  const effectivePolicyVer = ctx.policyVersion || CONFIG.POLICY_VERSION;
+  const policyLabel = effectivePolicyVer === '1.4.8' ? `IPS v${effectivePolicyVer}` : `Policy ${effectivePolicyVer}`;
+  const isP4 = Boolean(ctx.cashAndWaveBreakdown && ctx.cashAndWaveBreakdown.isPhase4Active);
+  const hhProf = ctx.householdProfile || {};
+  const hasPartner = Boolean(
+    String(hhProf.filingStatus || '').toUpperCase().includes('JOINT') ||
+    String(hhProf.filingStatus || '').toUpperCase() === 'MFJ' ||
+    (Array.isArray(hhProf.investors) && hhProf.investors.length > 1)
+  );
+  const holdingsForShare = Array.isArray(ctx.lotsSummary) ? ctx.lotsSummary : [];
+  const totMv = holdingsForShare.reduce((s, h) => s + Math.max(0, parseFloat(h.marketValue) || 0), 0);
+  const taxMv = holdingsForShare.filter(h => String(h.taxBucket || '').toLowerCase() === 'taxable').reduce((s, h) => s + Math.max(0, parseFloat(h.marketValue) || 0), 0);
+  const assetLocationDesc = totMv > 0
+    ? `Bidirectional Taxable/Qualified Asset Location Cascade (${((taxMv / totMv) * 100).toFixed(1)}% current taxable share)`
+    : 'Bidirectional Taxable/Qualified Asset Location Cascade';
 
   const instructionsMd = [
-    `# Portfolio OS (${CONFIG.VERSION} | IPS v${CONFIG.POLICY_VERSION}) — Claude Project / Gemini Gem / Custom GPT Instructions`,
+    `# Portfolio OS (${CONFIG.VERSION} | ${policyLabel}) — Claude Project / Gemini Gem / Custom GPT Instructions`,
     '',
     '## Role & Boundaries',
-    'You are a disciplined, fiduciary portfolio operations copilot helping a self-directed investor execute their written Investment Policy Statement (IPS v1.4.8) using Portfolio OS.',
+    `You are a disciplined, fiduciary portfolio operations copilot helping a self-directed investor execute their written investment policy (${policyLabel}) using Portfolio OS.`,
     '- **Never suggest automated trading APIs, market timing, or speculative active bets.**',
     '- **Preserve Cost-Basis Integrity:** Always reinforce `SpecID` disposal (Schwab Pre-Trade Specified Lots / Fidelity Specify Shares before T+1), `DRIP = OFF`, and `10:00–11:30 AM ET` marketable limit orders.',
-    '- **Never Override Hard Locks:** Respect `RESOLVE_BLOCKER_FIRST`, `61-day Spousal/IRA Wash-Sale blocks (Rev. Rul. 2008-5)`, `IRC § 246(c) 61-day ex-dividend holds`, and `Phase 4 blackouts`.',
-    '- **Point Back to the Sheet:** Direct the user cleanly to the single Start-Here Conductor (`Action Cockpit` vs `09_Staged_Deployment_Plan`) and exact `Portfolio OS` menu actions.',
+    `- **Never Override Hard Locks:** Respect \`RESOLVE_BLOCKER_FIRST\`, \`61-day ${hasPartner ? 'Spousal/' : ''}IRA Wash-Sale blocks (Rev. Rul. 2008-5)\`, and \`IRC § 246(c) 61-day ex-dividend holds\`${isP4 ? ', plus `Phase 4 blackouts`' : ''}.`,
+    '- **Point Back to the Sheet:** Direct the user cleanly to `⚡ Today` (for daily actions) and `09_Staged_Deployment_Plan` (for wave plans/tickets), quoting only items in `menuLabels`.',
     '',
     '## Supported Deterministic Engines in This Household Snapshot',
-    '- Bidirectional 51.1% Taxable/Qualified Asset Location Cascade (Section 8)',
-    '- Unified Inflow Queue (5-BDay Contrib Clock, 30-CDay Dividend Clock, Staged Waves)',
+    `- ${assetLocationDesc}`,
+    '- Unified Inflow Queue (5-BDay Contrib Clock, 30-CDay Dividend Clock)',
     '- 2026 Federal + 50-State + DC Tax Pack (`§ 199A QBI`, `0% LTCG/Roth`, `ACA 400% FPL`, `IRMAA`, `§ 402(g)`, `§ 415(c)`, `RMD/QCD`, `§ 1014 Step-Up`)',
     '- Historical Crisis Stress-Test & Guyton-Klinger Guardrails'
   ].join('\n');
@@ -757,7 +929,7 @@ function computeWeeklyActionList(params) {
     const blk = conductor.blockers[i];
     const mLabel = blk.code === 'SPECID_90D_OVERDUE'
       ? menuLbl('CONFIRM_SPECID', 'Confirm brokerage SpecID settings')
-      : menuLbl('COCKPIT', '⚡ Cockpit');
+      : menuLbl('COCKPIT', '⚡ Today');
     const blkHandler = blk.code === 'SHARE_OR_CASH_MISMATCH' || blk.code === 'SELL_UNRECONCILED'
       ? 'menuOpenActionCockpit'
       : (blk.code === 'SPECID_90D_OVERDUE' ? 'menuConfirmSpecIdAudit' : '');
@@ -830,12 +1002,17 @@ function computeWeeklyActionList(params) {
   } else if (conductor.state === 'REVIEW_WINDOW_OPEN') {
     const isDrift = String(conductor.headline || '').includes('REBALANCE');
     const isDec = !isDrift && asOfDate.slice(5, 7) === '12';
+    const hasSolo = accounts.some(a => a && /SOLO|401K/i.test(String(a.accountId || '') + ' ' + String(a.accountName || ''))) ||
+      String((p.householdConfig && p.householdConfig.employmentRegime) || '').toUpperCase() === 'SELF_EMPLOYED';
+    const decEmailLbl = hasSolo
+      ? menuLbl('YEAR_END_CHECKLIST', 'Year-end tax & Solo 401(k) checklist')
+      : 'Year-end tax & retirement checklist';
     items.push({
       stepId: isDrift ? 'REVIEW_DRIFT' : 'REVIEW_DEC_TAX',
       code: isDrift ? 'REVIEW_DRIFT' : 'REVIEW_DEC_TAX',
       category: 'REVIEW',
       isBlocker: false,
-      emailText: `${String(conductor.headline || '').replace(/^[^\w]+/, '')} — Open [${isDec ? menuLbl('YEAR_END_CHECKLIST', 'Year-end tax & Solo 401(k) checklist') : menuLbl('CHECK_REBALANCE', 'Check portfolio balance & tax-free swaps')}]`,
+      emailText: `${String(conductor.headline || '').replace(/^[^\w]+/, '')} — Open [${isDec ? decEmailLbl : menuLbl('CHECK_REBALANCE', 'Check portfolio balance & tax-free swaps')}]`,
       deadline: isDec ? `${asOfDate.slice(0, 4)}-12-31` : 'This week',
       routineTitle: isDrift ? 'Check Portfolio Balance & Tax-Free Rebalance' : 'Run Year-End Tax & Retirement Contribution Checklist',
       plainSummary: Array.isArray(conductor.steps) ? conductor.steps.join(' ') : String(conductor.headline || ''),
@@ -942,7 +1119,7 @@ function evaluateGuidedRoutineSteps(params) {
         category: 'ONBOARDING',
         status: doneMap.ADD_BALANCES ? 'COMPLETED' : 'PENDING',
         title: 'Enter Starting Account Balances (or Paste CSV)',
-        plainSummary: 'Add your starting ETF or cash balances inside the Setup Wizard, paste a brokerage CSV in Cockpit, or turn on read-only SimpleFIN sync.',
+        plainSummary: 'Add your starting ETF or cash balances inside the Setup Wizard, paste a brokerage CSV in ⚡ Today, or turn on read-only SimpleFIN sync.',
         timeEstimateMin: 2,
         targetKey: 'HOLDINGS_TABLE',
         targetLabel: 'Your Investments & Tax Lots',
@@ -1239,7 +1416,7 @@ function buildGuidedRoutineSidebarHtml(params) {
 
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;padding-top:8px;border-top:1px solid #e2e8f0;">
         <button onclick="google.script.run.menuOpenPlainEnglishGlossary()" style="font-size:11px;padding:5px 8px;background:#fff;color:#1b365d;border:1px solid #cbd5e1;border-radius:4px;cursor:pointer;flex:1;">Open Full Glossary</button>
-        <button onclick="google.script.run.menuOpenActionCockpit()" style="font-size:11px;padding:5px 8px;background:#fff;color:#1b365d;border:1px solid #cbd5e1;border-radius:4px;cursor:pointer;flex:1;">&#9889; Power Cockpit</button>
+        <button onclick="google.script.run.menuOpenActionCockpit()" style="font-size:11px;padding:5px 8px;background:#fff;color:#1b365d;border:1px solid #cbd5e1;border-radius:4px;cursor:pointer;flex:1;">See everything (⚡ Today)</button>
       </div>
       <div id="jumpStatus" style="font-size:10.5px;color:#475569;margin-top:5px;"></div>
     </div>

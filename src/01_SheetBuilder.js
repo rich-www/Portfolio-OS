@@ -609,8 +609,8 @@ function _buildExecutiveDashboardTab(sheet, rolesOverride) {
   const pi = helperRefs.passiveIncome;
   const tb = helperRefs.taxableBasis;
 
-  // Retail Wealth, Passive Income & Action-Clock Cockpit (Rows 24-27; keeps Rows 1-23 coordinates 100% invariant)
-  sheet.getRange('A24:J24').merge().setValue('RETAIL WEALTH, PASSIVE CASH FLOW & ACTION-CLOCK COCKPIT (ALL-IN HOUSEHOLD VIEW)')
+  // Wealth, Passive Income & Cash Clocks (Rows 24-27; keeps Rows 1-23 coordinates 100% invariant)
+  sheet.getRange('A24:J24').merge().setValue('WEALTH, INCOME & CASH CLOCKS (status only: act in ⚡ Today)')
     .setBackground('#1b365d').setFontColor('#ffffff').setFontWeight('bold').setFontSize(11).setHorizontalAlignment('center');
   sheet.setRowHeight(24, 24);
 
@@ -1353,8 +1353,9 @@ function _buildGovernanceTab(sheet, preserveExistingLogs) {
  * 09_Staged_Deployment_Plan Tab Builder (v2.4.0 Compact 6-Column Zero-Horizontal-Scroll Command Center)
  * Fits cleanly inside a standard 1,160px laptop viewport with wrapped prescriptive cards and auto-status badges.
  */
-function _buildStagedDeploymentPlanTab(sheet, accountsOverride) {
+function _buildStagedDeploymentPlanTab(sheet, accountsOverride, options) {
   const ss = sheet.getParent ? sheet.getParent() : null;
+  const opts = options || {};
   sheet.clear();
   if (sheet.getMaxRows() < 55) {
     sheet.insertRowsAfter(sheet.getMaxRows(), 55 - sheet.getMaxRows());
@@ -1366,44 +1367,36 @@ function _buildStagedDeploymentPlanTab(sheet, accountsOverride) {
   }
 
   const dash = "'00_Executive_Dashboard'";
-  const hLots = "'03_Holdings_&_Lots'";
+  const pCfg = "'01_Policy_Config'";
   const acctsList = accountsOverride || (typeof resolveActiveAccountsConfig === 'function' ? resolveActiveAccountsConfig() : CONFIG.DEFAULT_ACCOUNTS);
-  const roles = (typeof resolveHouseholdAccountRoles === 'function')
-    ? resolveHouseholdAccountRoles(acctsList)
-    : {
-      hsa: 'ACCT-HSA-01', soloRoth: 'ACCT-R401K-01', soloTrad: 'ACCT-T401K-01',
-      rothIraB: 'ACCT-ROTH-01', rothIraA: 'ACCT-ROTH-02', tradIraB: 'ACCT-TRAD-01', tradIraA: 'ACCT-TRAD-02',
-      taxPrimaryP4: 'ACCT-TAX-01', taxDcaFrac: 'ACCT-TAX-02'
-    };
-  const sfx = (id) => {
-    const reg = (acctsList || []).find(a => a && a.accountId === id);
-    if (typeof maskAccountSuffix === 'function') {
-      return maskAccountSuffix(reg ? reg.accountNumber : '', id);
-    }
-    const parts = String(id || '').split('-');
-    return parts.length > 1 ? ('\u2026' + parts[parts.length - 1]) : String(id || '');
-  };
+  const waveDefs = (typeof getStagedWaveDefinitions === 'function')
+    ? getStagedWaveDefinitions(acctsList, opts)
+    : [];
+  const activeWaves = waveDefs.slice(0, 8);
+  const nWaves = activeWaves.length || 8;
+  const lastWaveEndRow = 7 + nWaves;
 
-  sheet.getRange('A1:F1').merge().setValue('STAGED DEPLOYMENT COMMAND CENTER & EMAIL BRIEFING ENGINE (IPS v1.4.8 | WAVES 1–8)')
-    .setBackground('#1b365d').setFontColor('#ffffff').setFontWeight('bold').setFontSize(12).setHorizontalAlignment('center').setVerticalAlignment('middle');
-  sheet.setRowHeight(1, 32);
+  sheet.getRange('A1:F1').merge().setValue('WAVE PLAN & ORDER TICKETS\nYour to-do for today is always in ⚡ Today. This tab holds the plan, tickets and fill recap.')
+    .setBackground('#1b365d').setFontColor('#ffffff').setFontWeight('bold').setFontSize(11).setWrap(true).setHorizontalAlignment('center').setVerticalAlignment('middle');
+  sheet.setRowHeight(1, 38);
 
   // Top 3-Card KPI Ribbon (Rows 2-4 across Columns A:F)
   const kpiBg = '#f0f4f8';
   sheet.getRange('A2:B4').merge().setFormula(
-    '="NEXT AUTO-DETECTED WAVE" & CHAR(10) & IFERROR(INDEX(A8:A15, MATCH("NEXT DUE", E8:E15, 0)) & " — " & LEFT(INDEX(B8:B15, MATCH("NEXT DUE", E8:E15, 0)), FIND(CHAR(10), INDEX(B8:B15, MATCH("NEXT DUE", E8:E15, 0)))-1), "ALL 8 WAVES COMPLETE!") & CHAR(10) & "Completed: " & COUNTIF(E8:E15, "COMPLETED") & " / 8 Waves"'
+    `="NEXT AUTO-DETECTED WAVE" & CHAR(10) & IFERROR(INDEX(A8:A${lastWaveEndRow}, MATCH("NEXT DUE", E8:E${lastWaveEndRow}, 0)) & " — " & LEFT(INDEX(B8:B${lastWaveEndRow}, MATCH("NEXT DUE", E8:E${lastWaveEndRow}, 0)), FIND(CHAR(10), INDEX(B8:B${lastWaveEndRow}, MATCH("NEXT DUE", E8:E${lastWaveEndRow}, 0)))-1), "ALL ${nWaves} WAVES COMPLETE!") & CHAR(10) & "Completed: " & COUNTIF(E8:E${lastWaveEndRow}, "COMPLETED") & " / ${nWaves} Waves"`
   ).setBackground('#fff2cc').setFontWeight('bold').setHorizontalAlignment('center').setVerticalAlignment('middle').setWrap(true);
 
   sheet.getRange('C2:D4').merge().setFormula(
-    `="CORE DEPLOYMENT PROGRESS" & CHAR(10) & "Invested ETFs: " & TEXT(${dash}!F18-${dash}!F13, "$#,##0") & " (" & TEXT(IF(${dash}!F18>0, (${dash}!F18-${dash}!F13)/${dash}!F18, 0), "0.0%") & ")" & CHAR(10) & "Earning ~4%+ in SWVXX/SPAXX: " & TEXT(${dash}!F13, "$#,##0")`
+    `="CORE DEPLOYMENT PROGRESS" & CHAR(10) & "Invested ETFs: " & TEXT(${dash}!F18-${dash}!F13, "$#,##0") & " (" & TEXT(IF(${dash}!F18>0, (${dash}!F18-${dash}!F13)/${dash}!F18, 0), "0.0%") & ")" & CHAR(10) & "Staged / Idle Cash: " & TEXT(${dash}!F13, "$#,##0")`
   ).setBackground(kpiBg).setFontWeight('bold').setHorizontalAlignment('center').setVerticalAlignment('middle').setWrap(true);
 
+  const emergFloorExpr = `IFERROR(INDEX(${pCfg}!$B:$B, MATCH("EMERGENCY_RESERVE_FLOOR", ${pCfg}!$A:$A, 0)), 0)`;
   sheet.getRange('E2:F4').merge().setFormula(
-    `="AUTO-TRACKING & EMAIL REMINDERS" & CHAR(10) & IF(${dash}!F20>=150000, "EMERG FLOOR: PASS ($150k+)", "PREP NEEDED: TRANSFER $1,000 TO EMERG") & CHAR(10) & "Zero Manual Checkoff — Auto-Syncs T+1 & Emails T-7/T-1/T0/T+1"`
+    `="EMERGENCY FLOOR & AUTO-SYNC" & CHAR(10) & "Emergency floor: " & IF(${dash}!F20>=${emergFloorExpr}, "PASS (", "BELOW (") & TEXT(${dash}!F20, "$#,##0") & ")" & CHAR(10) & "Waves complete automatically after sync"`
   ).setBackground('#d9ead3').setFontColor('#274e13').setFontWeight('bold').setHorizontalAlignment('center').setVerticalAlignment('middle').setWrap(true);
 
-  // Section 1: Compact 6-Column Master 8-Wave Calendar (Rows 6-16)
-  sheet.getRange('A6:F6').merge().setValue('1. MASTER 8-MONTH DEPLOYMENT SCHEDULE (AUTO-TRACKED FROM TAB 03 — NO MANUAL CHECKOFF REQUIRED)')
+  // Section 1: Compact 6-Column Master Wave Calendar (Rows 6-16)
+  sheet.getRange('A6:F6').merge().setValue('1. STAGED WAVE SCHEDULE (PLAN REFERENCE)')
     .setBackground('#cfe2f3').setFontWeight('bold').setVerticalAlignment('middle');
   sheet.setRowHeight(6, 26);
 
@@ -1412,46 +1405,53 @@ function _buildStagedDeploymentPlanTab(sheet, accountsOverride) {
     'Planned Capital', 'Live Status', 'Same-Day / Next-Day Lifecycle Checklist'
   ]]).setBackground('#334e68').setFontColor('#ffffff').setFontWeight('bold').setWrap(true).setVerticalAlignment('middle');
   sheet.setRowHeight(7, 28);
+  try {
+    sheet.getRange('E7').setNote('Live Status (updated by sync)');
+  } catch (e) { }
 
-  // Live SUMIFS completion formulas against 03_Holdings_&_Lots (H7: bound dynamically to active account IDs)
-  const fW1Done = `AND(SUMIFS(${hLots}!$H:$H,${hLots}!$B:$B,"${roles.hsa}",${hLots}!$D:$D,"AVUV")>5000, SUMIFS(${hLots}!$H:$H,${hLots}!$B:$B,"${roles.rothIraB}",${hLots}!$D:$D,"SCHP")>50000, SUMIFS(${hLots}!$H:$H,${hLots}!$B:$B,"${roles.rothIraA}",${hLots}!$D:$D,"AVLV")>10000)`;
-  const fW2Done = `AND(E8="COMPLETED", SUMIFS(${hLots}!$H:$H,${hLots}!$B:$B,"${roles.tradIraB}",${hLots}!$D:$D,"SCHR")>50000, SUMIFS(${hLots}!$H:$H,${hLots}!$B:$B,"${roles.rothIraA}",${hLots}!$D:$D,"AVUV")>50000)`;
-  const fW3Done = `AND(E9="COMPLETED", SUMIFS(${hLots}!$H:$H,${hLots}!$B:$B,"${roles.rothIraB}",${hLots}!$E:$E,"CASH_*")<1500, SUMIFS(${hLots}!$H:$H,${hLots}!$B:$B,"${roles.taxDcaFrac}",${hLots}!$E:$E,"CASH_P4")<1000)`;
-  const taxP4Expr = `SUMIFS(${hLots}!$H:$H,${hLots}!$B:$B,"${roles.taxPrimaryP4}",${hLots}!$E:$E,"CASH_P4")`;
-  const fW4Done = `AND(E10="COMPLETED", ${taxP4Expr}<610000)`;
-  const fW5Done = `AND(E11="COMPLETED", ${taxP4Expr}<475000)`;
-  const fW6Done = `AND(E12="COMPLETED", ${taxP4Expr}<340000)`;
-  const fW7Done = `AND(E13="COMPLETED", ${taxP4Expr}<200000)`;
-  const fW8Done = `AND(E14="COMPLETED", ${taxP4Expr}<1000)`;
+  const p5Info = (typeof _computePhase5DateInfo === 'function')
+    ? _computePhase5DateInfo(activeWaves.length > 0 ? activeWaves[activeWaves.length - 1].tradeDate : '')
+    : { iso: '', displayLabel: 'Post-Wave Day 31', shortUpper: 'DAY 31' };
 
-  const waveDefs = (typeof getStagedWaveDefinitions === 'function')
-    ? getStagedWaveDefinitions(accountsOverride)
-    : [];
-  const pCap = (idx, defB, defE) => {
-    const w = waveDefs[idx];
-    const b = w ? w.plannedBonds : defB;
-    const e = w ? w.plannedEquities : defE;
-    return `Bonds: $${Math.round(b).toLocaleString()}\nEquities: $${Math.round(e).toLocaleString()}`;
-  };
-  const taxP4Label = roles.taxPrimaryP4 || 'ACCT-TAX-01';
-  const taxP4Sfx = sfx(taxP4Label);
-  const taxDcaLabel = roles.taxDcaFrac || 'ACCT-TAX-02';
-
-  const waveRows = [
-    ['Wave 1', 'Trade: Mon, Nov 23, 2026\nT-1 Prep: Pre-Market', `HSA + Solo Roth + SCHP TIPS + 1/3 Roth Eq + Div\nAccts: ${sfx(roles.hsa)}, ${sfx(roles.soloRoth)}, ${sfx(roles.rothIraB)}, ${sfx(roles.rothIraA)}, ${taxDcaLabel}`, pCap(0, 100000, 100000), `=IF(${fW1Done},"COMPLETED","NEXT DUE")`, '• T+0: Place orders 10:00–11:30 ET; set DRIP=No\n• T+1 (Tue Nov 24): Run Menu #6 Sync -> auto-completes!'],
-    ['Wave 2', 'Trade: Thu, Dec 17, 2026\nT-1 Prep: Wed, Dec 16', `Day 31 Wash-Sale Clear: 100% SCHR + 2/3 Roth Eq (AVUV)\nAccts: ${sfx(roles.soloTrad)}, ${sfx(roles.tradIraA)}, ${sfx(roles.tradIraB)}, ${sfx(roles.rothIraB)}, ${sfx(roles.rothIraA)}`, pCap(1, 150000, 100000), `=IF(${fW2Done},"COMPLETED",IF(E8="COMPLETED","NEXT DUE","SCHEDULED"))`, '• T-1 (Dec 16 <4pm): Sell SWVXX in Schwab IRAs\n• T+1 (Dec 18): Sync Menu #6; confirm Solo 401k mode by Dec 31'],
-    ['Wave 3', 'Trade: Wed, Jan 20, 2027\nT-1 Prep: Tue, Jan 19', `Finish All 7 Qualified Accts (AVLV + ITOT) + ${taxDcaLabel}\nAccts: ${sfx(roles.rothIraA)}, ${sfx(roles.rothIraB)} (Qual 100%!) + ${taxDcaLabel}`, pCap(2, 0, 100000), `=IF(${fW3Done},"COMPLETED",IF(E9="COMPLETED","NEXT DUE","SCHEDULED"))`, '• T-1 (Jan 19 <4pm): Sell remaining IRA SWVXX\n• T+1 (Jan 21): Verify ITOT DRIP=No; drop Tax CSV (Menu #7)'],
-    ['Wave 4', 'Trade: Tue, Feb 23, 2027\nT-1 Prep: Mon, Feb 22', `${taxP4Label} Taxable Tranche 1 of 5 (20% of P4 Cash)\nAcct: ${taxP4Label} -> VXUS / AVDV / VTI`, pCap(3, 0, 100000), `=IF(${fW4Done},"COMPLETED",IF(E10="COMPLETED","NEXT DUE","SCHEDULED"))`, `• T-1 (Feb 22 <4pm): Sell SWVXX tranche in ${taxP4Sfx}\n• T+1 (Feb 24): Sync Menu #6 & confirm DRIP=No on ETFs`],
-    ['Wave 5', 'Trade: Tue, Mar 23, 2027\nT-1 Prep: Mon, Mar 22', `${taxP4Label} Taxable Tranche 2 of 5 (25% of Rem P4)\nAcct: ${taxP4Label} + Q1 Menu #5 Drift Check`, pCap(4, 0, 100000), `=IF(${fW5Done},"COMPLETED",IF(E11="COMPLETED","NEXT DUE","SCHEDULED"))`, '• T-1 (Mar 22 <4pm): Sell SWVXX tranche (dodges Good Fri)\n• T+1 (Mar 24): Run Q1 Menu #5 & #14 SpecID 90d Audit'],
-    ['Wave 6', 'Trade: Tue, Apr 20, 2027\nT-1 Prep: Mon, Apr 19', `${taxP4Label} Taxable Tranche 3 of 5 (33.3% of Rem P4)\nAcct: ${taxP4Label} -> VXUS / AVDV / VTI`, pCap(5, 0, 100000), `=IF(${fW6Done},"COMPLETED",IF(E12="COMPLETED","NEXT DUE","SCHEDULED"))`, `• T-1 (Apr 19 <4pm): Sell SWVXX tranche in ${taxP4Sfx}\n• T+1 (Apr 21): Run Menu #6 SimpleFIN Sync`],
-    ['Wave 7', 'Trade: Wed, May 19, 2027\nT-1 Prep: Tue, May 18', `${taxP4Label} Taxable Tranche 4 of 5 (50% of Rem P4)\nAcct: ${taxP4Label} -> VXUS / AVDV / VTI`, pCap(6, 0, 100000), `=IF(${fW7Done},"COMPLETED",IF(E13="COMPLETED","NEXT DUE","SCHEDULED"))`, '• T-1 (May 18 <4pm): Sell SWVXX tranche (post-Whit Mon)\n• T+1 (May 20): Run Menu #6 SimpleFIN Sync'],
-    ['Wave 8', 'Trade: Tue, Jun 22, 2027\nT-1 Prep: Mon, Jun 21', `${taxP4Label} Final Tranche 5 of 5 (100% of Rem P4)\nAcct: ${taxP4Label} + Q2 Menu #5 Final Snap`, pCap(7, 0, 100000), `=IF(${fW8Done},"COMPLETED",IF(E14="COMPLETED","NEXT DUE","SCHEDULED"))`, '• T-1 (Mon Jun 21 <4pm — Jun 18 Closed!): Sell ALL SWVXX\n• T+0/T+1 (Jun 22): Sync Menu #6 (stamps LAST_PHASE4_TRANCHE_DATE)'],
-    ['Phase 5', 'Fri, Jul 23, 2027\n(Day 31 Post-Wave 8)', 'Phase 5 Verification & Steady-State TLH Unlock\n01_Policy_Config + 02_Custodian_Lot_Drops/', '70/30 Live\n($0 P4 Cash)', '=IF(E15="COMPLETED","READY ON JUL 23","AWAITING WAVE 8")', '• Confirm LAST_PHASE4_TRANCHE_DATE = 2027-06-22, set PHASE4_ACTIVE = FALSE\n• Drop Custodian Lot CSVs -> Run Menu #7 & #8']
-  ];
+  const waveRows = [];
+  for (let i = 0; i < 8; i++) {
+    if (i < activeWaves.length) {
+      const w = activeWaves[i];
+      const wNum = w.wave || (i + 1);
+      const bVal = w.plannedBonds !== undefined ? w.plannedBonds : 0;
+      const eVal = w.plannedEquities !== undefined ? w.plannedEquities : 0;
+      const tradeStr = w.weekdayLabel || w.tradeDate || '';
+      const prepLine = w.prepDate ? `\nT-1 Prep: ${w.prepDate}` : '';
+      const focusLine = w.accountsSummary ? `\nAccts: ${w.accountsSummary}` : '';
+      const colFText = w.checklistText || w.checklist || w.holidayNote || '';
+      waveRows.push([
+        `Wave ${wNum}`,
+        `Trade: ${tradeStr}${prepLine}`,
+        `${w.title || ''}${focusLine}`,
+        `Bonds: $${Math.round(bVal).toLocaleString()}\nEquities: $${Math.round(eVal).toLocaleString()}`,
+        '',
+        colFText
+      ]);
+    } else {
+      waveRows.push(['', '', '', '', '', '']);
+    }
+  }
+  const lastW = activeWaves[activeWaves.length - 1] || {};
+  waveRows.push([
+    'Phase 5',
+    `${p5Info.displayLabel}\n(Day 31 Post-Wave ${lastW.wave || nWaves})`,
+    'Phase 5 Verification & Steady-State TLH Unlock\n01_Policy_Config + 02_Custodian_Lot_Drops/',
+    'Steady-State Live\n($0 Wave Cash)',
+    '',
+    `• Confirm LAST_PHASE4_TRANCHE_DATE = ${lastW.tradeDate || ''}, set PHASE4_ACTIVE = FALSE\n• Drop Custodian Lot CSVs -> Verify 0 share mismatches`
+  ]);
 
   sheet.getRange('B8:D16').setNumberFormat('@');
   const schedRange = sheet.getRange(8, 1, waveRows.length, 6);
   schedRange.setValues(waveRows).setWrap(true).setVerticalAlignment('middle');
+  if (typeof refreshStagedWaveStatusColumn === 'function') {
+    refreshStagedWaveStatusColumn(ss, Object.assign({}, opts, { sheet, accounts: acctsList }));
+  }
   sheet.getRange('A8:A16').setFontWeight('bold').setHorizontalAlignment('center');
   sheet.getRange('E8:E16').setFontWeight('bold').setHorizontalAlignment('center');
   for (let r = 8; r <= 16; r++) {
@@ -1471,15 +1471,16 @@ function _buildStagedDeploymentPlanTab(sheet, accountsOverride) {
   sheet.setConditionalFormatRules(rules);
 
   // FIX-09-2: Section 2 Wave Selector Row (Row 17 -> Named Range STAGED_SELECTED_WAVE in F17)
-  sheet.getRange('A17:D17').merge().setValue('Pick "Next due (auto)" or a specific Wave in F17, then run Portfolio OS -> 🚀 Generate Staged Wave Order Tickets')
+  sheet.getRange('A17:D17').merge().setValue('Pick "Next due (auto)" or a specific Wave in F17, then run Portfolio OS -> Get today\'s wave orders')
     .setBackground('#f8fafc').setFontColor('#475569').setFontStyle('italic').setFontSize(9.5).setVerticalAlignment('middle');
   sheet.getRange('E17').setValue('Showing:')
     .setBackground('#e8eef5').setFontColor('#1b365d').setFontWeight('bold').setHorizontalAlignment('right').setVerticalAlignment('middle');
   const selCell = sheet.getRange('F17');
   selCell.setValue('Next due (auto)').setBackground('#ffffff').setFontColor('#1b365d').setFontWeight('bold').setHorizontalAlignment('center').setVerticalAlignment('middle');
   try {
+    const waveValidationList = ['Next due (auto)'].concat(activeWaves.map((w, idx) => 'Wave ' + (w.wave || (idx + 1))));
     const waveRule = SpreadsheetApp.newDataValidation()
-      .requireValueInList(['Next due (auto)', 'Wave 1', 'Wave 2', 'Wave 3', 'Wave 4', 'Wave 5', 'Wave 6', 'Wave 7', 'Wave 8'], true)
+      .requireValueInList(waveValidationList, true)
       .build();
     selCell.setDataValidation(waveRule);
     if (ss && ss.setNamedRange) ss.setNamedRange('STAGED_SELECTED_WAVE', selCell);
@@ -1487,15 +1488,15 @@ function _buildStagedDeploymentPlanTab(sheet, accountsOverride) {
   sheet.setRowHeight(17, 24);
 
   // Section 2: Compact 6-Column Prescriptive Order Cards (Rows 18+)
-  sheet.getRange('A18:F18').merge().setValue('2. PRESCRIPTIVE ORDER TICKETS FOR SELECTED WAVE (Portfolio OS -> 🚀 Generate Staged Wave Order Tickets)')
+  sheet.getRange('A18:F18').merge().setValue('2. PRESCRIPTIVE ORDER TICKETS FOR SELECTED WAVE (Portfolio OS -> Get today\'s wave orders)')
     .setBackground('#1b365d').setFontColor('#ffffff').setFontWeight('bold').setFontSize(11).setVerticalAlignment('middle');
   sheet.setRowHeight(18, 28);
 
-  sheet.getRange('A19:F19').merge().setValue('Leave prompt blank to generate live tickets for your NEXT DUE wave, or click 📧 Email Staged Wave Briefing Now for an inbox checklist!')
+  sheet.getRange('A19:F19').merge().setValue('Tickets appear here when you click Get today\'s wave orders (from ⚡ Today on a wave day).')
     .setBackground('#d9ead3').setFontColor('#274e13').setFontWeight('bold').setWrap(true).setVerticalAlignment('middle');
   sheet.setRowHeight(19, 32);
 
-  sheet.getRange('A20:F20').merge().setValue('Plan <-> Tickets Reconciliation: Run Generate Staged Wave Order Tickets to populate live variance & Ticket SHA-256.')
+  sheet.getRange('A20:F20').merge().setValue('Plan <-> Tickets Reconciliation: Run Get today\'s wave orders to populate live variance & Ticket SHA-256.')
     .setBackground('#eef2f6').setFontColor('#1b365d').setFontWeight('bold').setFontSize(9.5).setWrap(true).setVerticalAlignment('middle');
   sheet.setRowHeight(20, 28);
 

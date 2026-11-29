@@ -25,12 +25,12 @@ function getPortfolioOsMenuSpec(options) {
     }
   }
 
+  const hasSolo401k = opts.hasSolo401k !== undefined ? Boolean(opts.hasSolo401k) : true;
   const calendarDeadlinesItems = [
-    { label: lbl('GET_WAVE_ORDERS', "Get today's wave orders"), handler: 'menuGenerateStagedWaveTickets' },
     { label: lbl('SEND_WEEKLY_CHECKIN', 'Send weekly check-in email now'), handler: 'menuSendWeeklyCheckInNow' },
     { label: lbl('EXPORT_CALENDAR_ICS', 'Export deadlines calendar (.ics)'), handler: 'menuExportDeadlinesCalendarIcs' },
     { label: lbl('MOBILE_CHECKIN_PREVIEW', 'Preview mobile check-in page'), handler: 'menuPreviewMobileCheckInPage' },
-    { label: lbl('YEAR_END_CHECKLIST', 'Year-end tax & Solo 401(k) checklist'), handler: 'menuOpenDecemberTaxChecklist' },
+    { label: hasSolo401k ? lbl('YEAR_END_CHECKLIST', 'Year-end tax & Solo 401(k) checklist') : 'Year-end tax & retirement checklist', handler: 'menuOpenDecemberTaxChecklist' },
     { label: lbl('BACKDOOR_ROTH_EST_TAX', 'Backdoor Roth & Q4 estimated-tax guard'), handler: 'menuOpenBackdoorRothAndEstTaxModal' },
     { label: lbl('MONTHLY_STATEMENT', 'Preview / email monthly statement'), handler: 'menuOpenMonthlyExecutiveStatement' },
     { label: lbl('EMAIL_WAVE_BRIEFING', 'Email wave briefing now'), handler: 'menuSendStagedWaveEmailNow' }
@@ -57,7 +57,6 @@ function getPortfolioOsMenuSpec(options) {
         { label: lbl('RECORD_DEPOSIT', 'Record a deposit'), handler: 'menuGenerateMonthlyOrders' },
         { label: lbl('GET_BUY_ORDERS', 'Get my buy orders'), handler: 'menuOpenUnifiedInflowQueue' },
         { label: lbl('CLEAR_BUY_ORDERS', 'Clear buy order list'), handler: 'clearMonthlyOrders' },
-        { label: lbl('REFRESH_INFLOW_QUEUE', 'Refresh cash & dividend queue'), handler: 'menuOpenUnifiedInflowQueue' },
         { label: lbl('CHECK_REBALANCE', 'Check portfolio balance & tax-free swaps'), handler: 'menuRunRebalanceCheck' },
         { label: lbl('MANAGE_DEPLOYMENT_PLANS', 'Manage multi-tranche deployment plans'), handler: 'menuManageDeploymentPlans' },
         { label: lbl('EMPLOYER_401K_ADVISOR', 'Employer 401(k) counter-tilt advisor'), handler: 'menuOpenEmployer401kCounterTilt' },
@@ -99,7 +98,7 @@ function getPortfolioOsMenuSpec(options) {
         { label: lbl('PREVIEW_UPGRADE_DIFF', 'Preview upgrade impact (shadow diff)'), handler: 'menuPreviewShadowUpgradeDiff' },
         { label: lbl('LOAD_DEMO_HOUSEHOLD', 'Load 5-min synthetic demo household'), handler: 'menuLoadSyntheticDemoHousehold' },
         { label: lbl('SANITIZE_PUBLIC_COPY', 'Sanitize copy as public template'), handler: 'menuSanitizeCopyAsPublicTemplate' },
-        { label: lbl('RUN_CORE_TESTS', 'Run core acceptance suite (T1-T193)'), handler: 'menuRunAcceptanceTests' },
+        { label: lbl('RUN_CORE_TESTS', 'Run core acceptance suite (T1-T203)'), handler: 'menuRunAcceptanceTests' },
         { label: lbl('RUN_INGESTION_TESTS', 'Run ingestion acceptance tests (I-1 to I-12)'), handler: 'menuRunIngestionTests' },
         { label: lbl('BUILD_RESET_WORKBOOK', 'Build / reset workbook structure'), handler: 'buildWorkbookStructure' }
       ]
@@ -109,7 +108,8 @@ function getPortfolioOsMenuSpec(options) {
   return {
     topLevelActions: [
       { label: lbl('DO_MY_ROUTINE', '▶ Do my routine'), handler: 'menuDoMyRoutine' },
-      { label: lbl('COCKPIT', '⚡ Cockpit'), handler: 'menuOpenActionCockpit' }
+      { label: lbl('COCKPIT', '⚡ Today'), handler: 'menuOpenActionCockpit' },
+      { label: lbl('GET_WAVE_ORDERS', "Get today's wave orders"), handler: 'menuGenerateStagedWaveTickets' }
     ],
     topLevelSubmenus: [
       { label: lbl('CALENDAR_DEADLINES', '📅 Calendar & deadlines'), items: calendarDeadlinesItems },
@@ -238,7 +238,7 @@ function menuUpgradeLayoutsSafe() {
   upgradeEngineAndGovernanceTabs();
   try { onOpen(); } catch (e) { }
   ui.alert(
-    `Portfolio OS Open-Source & Cockpit Suite Upgraded (v${CONFIG.VERSION} | Schema v${CONFIG.SCHEMA_VERSION})`,
+    `Portfolio OS Open-Source & Today Suite Upgraded (v${CONFIG.VERSION} | Schema v${CONFIG.SCHEMA_VERSION})`,
     'Safely upgraded Tabs 00, 01, 05, 06, 07, 08, 09 — preserving all Accounts (Tab 02), Lots (Tab 03), Transactions (Tab 04) & Decision Logs while activating Guided Routine Runner (▶ Do my routine), Estate & Beneficiary Audit, HSA Receipt Reserve Ledger, Tax-Budgeted Taxable Rebalance, Survivor & Social Security Optimizer, and Concentrated Unwind Planner!',
     ui.ButtonSet.OK
   );
@@ -1003,6 +1003,7 @@ function buildActionCockpitHtml(params) {
   const conductor = p.conductor || (typeof evaluateOperatorNextSteps === 'function'
     ? evaluateOperatorNextSteps({
       ss,
+      asOfDate: p.asOfDate,
       accounts: p.accounts,
       holdings: p.holdings,
       txns: txnsList,
@@ -1011,12 +1012,16 @@ function buildActionCockpitHtml(params) {
       wrongLot,
       queue,
       recon: p.recon,
+      props: p.props,
+      specIdAudit: p.specIdAudit,
+      accountsData: p.accountsData,
+      householdConfig: p.householdConfig,
       policyParams: p.policyParams,
       isPhase4Active: effectivePhase4Active,
-      skipAutoRecon: Boolean(!ss && !p.holdings),
-      skipSpecIdCheck: Boolean(!ss && !p.props)
+      skipAutoRecon: Boolean(!ss && !p.holdings && !p.recon),
+      skipSpecIdCheck: Boolean(!ss && !p.props && !p.specIdAudit && !p.accountsData)
     })
-    : { state: 'ACTION_DUE_TODAY', headline: 'Review Action Queue Below', whereToGoFirst: 'Action Cockpit', estimatedMinutes: 5, suppressExecutionCards: false, steps: [] });
+    : { state: 'ACTION_DUE_TODAY', headline: 'Review Action Queue Below', whereToGoFirst: '⚡ Today', estimatedMinutes: 5, suppressExecutionCards: false, steps: [] });
 
   const badgeBg = health.status === 'CRITICAL' ? '#f4cccc' : (health.status === 'WARN' ? '#fce5cd' : '#d9ead3');
   const badgeFg = health.status === 'CRITICAL' ? '#990000' : (health.status === 'WARN' ? '#7f6000' : '#274e13');
@@ -1026,7 +1031,7 @@ function buildActionCockpitHtml(params) {
   const condBorder = conductor.severity === 'CRITICAL' ? '#dc2626' : (conductor.severity === 'ACTION' ? '#16a34a' : (conductor.severity === 'INFO' ? '#2563eb' : '#15803d'));
   const condStepsHtml = (conductor.steps || []).map((st, idx) => `<li>${esc(scrubRawAccountNumbersInText(st))}</li>`).join('');
 
-  const queueCardsHtml = (queue.queueItems || []).slice(0, 6).map(item => {
+  const renderQueueCard = (item) => {
     const safeAcct = scrubRawAccountNumbersInText(String(item.accountId || ''));
     const friendlyRaw = acctNameMap[item.accountId] ? `${acctNameMap[item.accountId]} (${safeAcct})` : safeAcct;
     const friendlyLabel = scrubRawAccountNumbersInText(friendlyRaw);
@@ -1037,6 +1042,7 @@ function buildActionCockpitHtml(params) {
     const isUpcomingWave = item.actionMode === 'SCHEDULED_UPCOMING';
     const isDueWave = item.sourceType === 'STAGED_WAVE' && !isUpcomingWave;
     const canInlineTicket = !conductor.suppressExecutionCards && !isPlaced && !isUpcomingWave && !isDueWave && item.priority !== 'HOLD' && item.deployableCash > 0;
+    const waveMenuLbl = typeof getMenuLabel === 'function' ? getMenuLabel('GET_WAVE_ORDERS', "Get today's wave orders") : "Get today's wave orders";
     return `
       <div style="border:1px solid #d1d5db; border-left:4px solid ${item.priority === 'HOLD' ? '#c62828' : (isUpcomingWave ? '#64748b' : '#1b365d')}; border-radius:4px; padding:8px; margin-bottom:8px; background:#fff;">
         <div style="font-size:11.5px; font-weight:bold; color:#1b365d;">[${esc(item.priority)}] ${esc(friendlyLabel)} &bull; $${Number(item.deployableCash || 0).toFixed(0)}</div>
@@ -1049,10 +1055,27 @@ function buildActionCockpitHtml(params) {
              <button onclick="markPlaced('${esc(safeAcct)}','${esc(safeTicker.split('(')[0])}',${Number(item.deployableCash || 0)})" style="font-size:11px; padding:3px 7px; background:#1b365d; color:#fff; border:none; border-radius:3px; cursor:pointer;">I Placed This ✓ (48h)</button>
              ${effectivePhase4Active ? `<button onclick="parkForWave('${esc(safeAcct)}')" style="font-size:11px; padding:3px 7px; background:#b45309; color:#fff; border:none; border-radius:3px; cursor:pointer;">Park for Next Wave &#128467;</button>` : ''}
            </div>`
-        : (isDueWave ? `<button onclick="openStagedWavePlan()" style="font-size:11px; padding:3px 8px; background:#15803d; color:#fff; border:none; border-radius:3px; cursor:pointer;">Open Tab 09 Wave</button>` : '')}
+        : (isDueWave
+          ? `<div>
+               <button onclick="openStagedWavePlan()" style="font-size:11px; padding:3px 8px; background:#15803d; color:#fff; border:none; border-radius:3px; cursor:pointer;">${esc(waveMenuLbl)} &rarr;</button>
+               <div style="font-size:10.5px; color:#4b5563; margin-top:3px;">Completes automatically after the next-morning sync. No need to mark it.</div>
+             </div>`
+          : '')}
       </div>
     `;
-  }).join('') || '<div style="font-size:12px; color:#6b7280;">All cash deployed ($0 waiting). You are all caught up!</div>';
+  };
+  const visibleQueueItems = (queue.queueItems || []).slice(0, 8);
+  const waveGroupItems = visibleQueueItems.filter(it => it && (it.sourceType === 'STAGED_WAVE' || it.actionMode === 'SCHEDULED_UPCOMING'));
+  const otherCashItems = visibleQueueItems.filter(it => it && it.sourceType !== 'STAGED_WAVE' && it.actionMode !== 'SCHEDULED_UPCOMING');
+  const queueSectionsHtml = [
+    waveGroupItems.length > 0
+      ? `<div style="font-size:11px; font-weight:bold; color:#334e68; margin:4px 0;">Wave plan</div>${waveGroupItems.map(renderQueueCard).join('')}`
+      : '',
+    otherCashItems.length > 0
+      ? `<div style="font-size:11px; font-weight:bold; color:#334e68; margin:6px 0 4px 0;">Other cash &amp; dividends</div>${otherCashItems.map(renderQueueCard).join('')}`
+      : ''
+  ].filter(Boolean).join('');
+  const queueCardsHtml = queueSectionsHtml || '<div style="font-size:12px; color:#6b7280;">All cash deployed ($0 waiting). You are all caught up!</div>';
 
   const pendingTaxableSales30d = typeof getUnreconciledSales === 'function'
     ? getUnreconciledSales(txnsList, 30, accountsList)
@@ -1106,7 +1129,7 @@ function buildActionCockpitHtml(params) {
   const html = `
     <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif; padding:10px; color:#111827; font-size:12px;">
       <div style="background:#1b365d; color:#fff; padding:10px 12px; border-radius:5px; margin-bottom:8px;">
-        <div style="font-size:14px; font-weight:bold;">⚡ Portfolio OS Action Cockpit</div>
+        <div style="font-size:14px; font-weight:bold;">⚡ Today</div>
         <div style="font-size:11px; opacity:0.9;">v${esc(CONFIG.VERSION)} &bull; 0.25% Robo Fee Avoided: <strong>${esc(annualFeeAvoidedDisplay)}</strong></div>
       </div>
 
@@ -1121,10 +1144,11 @@ function buildActionCockpitHtml(params) {
             <button onclick="copyZeroPiiAiPrompt()" style="font-size:11px; font-weight:bold; padding:4px 9px; background:#4338ca; color:#fff; border:none; border-radius:3px; cursor:pointer;">Copy Zero-PII AI Prompt</button>
           </div>
           <div id="aiCopyStatus" style="font-size:10.5px; color:#15803d; margin-top:3px; min-height:14px;"></div>
+          <div style="font-size:10px; color:#475569; margin:2px 0 4px 0;">Shares your balances, holdings and recent trades. No names, emails or account numbers. If the AI disagrees with ⚡ Today, follow ⚡ Today.</div>
           <details id="aiAdvDetails" style="margin-top:2px; font-size:10px; color:#475569;">
             <summary style="cursor:pointer;">Advanced privacy &amp; prompt preview</summary>
             <label style="display:inline-flex; align-items:center; gap:4px; margin:4px 0;">
-              <input type="checkbox" id="aiScaleChk" /> Scale dollar amounts (0.418x) instead of exact tax brackets
+              <input type="checkbox" id="aiScaleChk" /> Hide my real dollar amounts (scaled)
             </label>
             <textarea id="aiOut" rows="4" readonly placeholder="Copied Zero-PII prompt preview appears here..." style="width:100%; box-sizing:border-box; font-size:10px; margin-top:3px; padding:4px;"></textarea>
           </details>
@@ -1139,7 +1163,7 @@ function buildActionCockpitHtml(params) {
       </div>
       ${wrongLotHtml}
 
-      <div style="font-weight:bold; color:#1b365d; margin-bottom:6px;">1. Detected Cash &amp; Staged Wave Queue ($${Math.round(queue.totalDeployableUsd || 0).toLocaleString()})</div>
+      <div style="font-weight:bold; color:#1b365d; margin-bottom:6px;">1. Money waiting to be invested ($${Math.round(queue.totalDeployableUsd || 0).toLocaleString()})</div>
       ${queueCardsHtml}
       <div id="beginnerCardOut" style="display:none; margin:6px 0;"></div>
       <pre id="ticketOut" style="display:none; white-space:pre-wrap; font-size:10.5px; background:#f8fafc; border:1px solid #cbd5e1; padding:7px; border-radius:4px; margin:6px 0;"></pre>
@@ -1180,13 +1204,13 @@ function buildActionCockpitHtml(params) {
       <div id="savOut" style="font-size:11px; background:#f8fafc; padding:6px; border:1px solid #e5e7eb; border-radius:4px; min-height:24px;">Enter monthly savings &amp; click Route ACH.</div>
 
       <hr style="border:none; border-top:1px solid #e5e7eb; margin:10px 0;" />
-      <div style="font-weight:bold; color:#1b365d; margin-bottom:4px;">3. 1-Click Lump-Sum Stager (&gt;= $10k)</div>
+      <div style="font-weight:bold; color:#1b365d; margin-bottom:4px;">3. Lump-sum: invest now or spread it out? (preview only, nothing is saved)</div>
       <div style="display:flex; gap:4px; margin-bottom:6px;">
         <input id="lsAmt" type="number" value="40000" style="width:95px; padding:4px;" />
         <select id="lsWaves" style="padding:4px;"><option value="3">3 mo</option><option value="4" selected>4 mo</option><option value="6">6 mo</option></select>
         <button onclick="previewLs()" style="padding:4px 6px; background:#334e68; color:#fff; border:none; border-radius:3px; cursor:pointer;">Compare</button>
       </div>
-      <div id="lsOut" style="font-size:11px; background:#f8fafc; padding:6px; border:1px solid #e5e7eb; border-radius:4px; min-height:24px;">Compare Deploy Today vs Auto-Stage mid-week waves.</div>
+      <div id="lsOut" style="font-size:11px; background:#f8fafc; padding:6px; border:1px solid #e5e7eb; border-radius:4px; min-height:24px;">Compare Deploy Today vs staggered monthly tranches (preview only).</div>
     </div>
     <script>
       function previewBeginnerCard(acct, amt) {
@@ -1239,7 +1263,7 @@ function buildActionCockpitHtml(params) {
         google.script.run.withSuccessHandler(function(msg){
           var outEl = document.getElementById('csvOut');
           if (String(msg || '').indexOf('[APPLIED') === 0) {
-            outEl.innerText = msg + ' — Refreshing Cockpit...';
+            outEl.innerText = msg + ' — Refreshing...';
             setTimeout(function(){ google.script.run.menuOpenActionCockpit(); }, 600);
           } else {
             outEl.innerText = msg;
@@ -1325,13 +1349,8 @@ function buildActionCockpitHtml(params) {
         var amt = parseFloat(document.getElementById('lsAmt').value) || 0;
         var w = parseInt(document.getElementById('lsWaves').value, 10) || 4;
         google.script.run.withSuccessHandler(function(res){
-          document.getElementById('lsOut').innerHTML = res.summary + '<br><button onclick="commitLs()" style="margin-top:4px;padding:3px 8px;background:#1b365d;color:#fff;border:none;border-radius:3px;">Save Auto-Staged Plan</button>';
+          document.getElementById('lsOut').innerText = res.summary;
         }).cockpitPreviewLumpSum(amt, w);
-      }
-      function commitLs() {
-        var amt = parseFloat(document.getElementById('lsAmt').value) || 0;
-        var w = parseInt(document.getElementById('lsWaves').value, 10) || 4;
-        google.script.run.withSuccessHandler(function(msg){ document.getElementById('lsOut').innerText = msg; }).cockpitCommitStagedPlan(amt, w);
       }
     </script>
   `;
@@ -1422,7 +1441,7 @@ function menuOpenActionCockpit() {
     if (tSh && typeof healNonTaxableUnreconciledSales === 'function') healNonTaxableUnreconciledSales(tSh, accts);
   } catch (e) { }
   const res = buildActionCockpitHtml({ ss });
-  ui.showSidebar(HtmlService.createHtmlOutput(res.html).setTitle('Portfolio OS Action Cockpit'));
+  ui.showSidebar(HtmlService.createHtmlOutput(res.html).setTitle('Today: what to do now'));
 }
 
 function cockpitMarkOrderPlaced(payload) {
@@ -1905,7 +1924,7 @@ function cockpitApplyArchetypeWizard(payload) {
   const res = applyArchetypeSetupToWorkbook(ss, Object.assign({}, payload || {}, { dryRun: false }));
   if (!res.applied) return res.error || 'Setup not applied.';
   const lbl = typeof getMenuLabel === 'function' ? getMenuLabel('UPGRADE_LAYOUTS_SAFE', 'Upgrade layouts safely (keeps lots)') : 'Upgrade layouts safely (keeps lots)';
-  return `APPLIED: ${res.summary}\nLoaded Quick Lots: ${res.loadedQuickLotsCount || 0}\nSHA-256: ${String(res.configSha256 || '').slice(0, 12)}\nTip: Click [⚡ Cockpit] anytime to deploy cash.`;
+  return `APPLIED: ${res.summary}\nLoaded Quick Lots: ${res.loadedQuickLotsCount || 0}\nSHA-256: ${String(res.configSha256 || '').slice(0, 12)}\nTip: Click [⚡ Today] anytime to deploy cash.`;
 }
 
 function _loadMenuPlannerLiveInputs(ss) {

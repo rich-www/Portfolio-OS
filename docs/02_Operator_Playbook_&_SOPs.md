@@ -1,4 +1,4 @@
-# 02 — Operator Playbook & Standard Operating Procedures (SOPs) (`v3.13.4`)
+# 02 — Operator Playbook & Standard Operating Procedures (SOPs) (`v3.13.5`)
 
 **Purpose:** Plain-English, step-by-step checklists for running Portfolio OS day-to-day. Most weeks require **0–5 minutes** total.
 
@@ -10,7 +10,7 @@
 | :--- | :---: | :--- | :--- |
 | **Monday Morning (`07:00 ET`)** | **30 sec** | Read your **Weekly Check-In Email** | Subject tells you immediately: `"✅ Nothing to do this week"` (close email!) or `"N things (~M min)"`. |
 | **Whenever Action Is Needed** | **3–5 min** | **`Portfolio OS` → `▶ Do my routine`** | Opens the **Guided Routine Sidebar**: 1 step at a time, progress bar, plain-English order cards with exact **Fidelity / Schwab / Vanguard** click steps, `"Take me there"` jump button (auto-unhides sheets even in Simple 3-Tab View), and `?` glossary tooltips. |
-| **Power-User Workspace** | **3–5 min** | **`Portfolio OS` → `⚡ Cockpit`** | Inspect the full queue, Cash-Drag monitor, Paste-CSV drawer, 35-day Dividend & Dust radar, Pre-Transfer savings router, Lump-Sum stager, and Zero-PII AI Copilot prompt builder. |
+| **Power-User Workspace** | **3–5 min** | **`Portfolio OS` → `⚡ Today`** | Single surface for today's to-dos: `Wave plan` vs `Other cash & dividends`, Cash-Drag monitor, Paste-CSV drawer, 35-day Dividend & Dust radar, Pre-Transfer savings router, preview-only Lump-Sum comparator, and Zero-PII AI Copilot prompt builder. |
 | **Stuck on a Term?** | **30 sec** | **`⚙️ Settings & help` → `Plain-English investing glossary`** | Search 22 plain-English investing definitions (`Limit order`, `Wash sale`, `SpecID`, `ACATS`, `Rebalance-Only`). |
 
 ---
@@ -21,7 +21,7 @@
 | :--- | :--- | :--- |
 | **Daily / Weekly Check-In** | **`▶ Do my routine`** *(or Monday `07:00 ET` email)* | Guided Routine Sidebar (`🎉 You're all caught up!`) |
 | **Deploy Cash or Monthly Deposit** | **`▶ Do my routine`** or **`All tools (advanced)` → `Money In & Rebalancing` → `Record a deposit` / `Get my buy orders`** | `05_Rebalance_&_Contribution_Engine` (Queue + Buy Tickets) |
-| **Staged Lump-Sum Wave (T-1 / Trade Day)** | **`📅 Calendar & deadlines` → `Get today's wave orders`** *(or `Export deadlines calendar (.ics)` / `Preview mobile check-in page`)* | `09_Staged_Deployment_Plan` (`Sec 1` & `Sec 2`) |
+| **Staged Lump-Sum Wave (T-1 / Trade Day)** | **`Portfolio OS` → `Get today's wave orders`** *(top-level action, or via button in `⚡ Today`)* | `09_Staged_Deployment_Plan` (`Sec 1` Plan & `Sec 2` Order Tickets / Fill Recap) |
 | **Check HSA / IRA / 401(k) Eligibility** | **`⚙️ Settings & help` → `Check HSA, IRA & 401(k) contribution eligibility`** | Eligibility & `REBALANCE_ONLY` Modal |
 | **Tax-Loss Harvesting & 30d Dividends** | **`All tools (advanced)` → `Tax-Loss Harvesting, Tax & Lifecycle` → `Check tax-loss harvesting`** | `06_TLH_&_Dividend_Router` (`Sec 1` & `Sec 2`) |
 | **Quarterly Rebalance & Tax-Budgeted Taxable Swaps** | **`All tools (advanced)` → `Money In & Rebalancing` → `Check portfolio balance & tax-free swaps`** / **`Tax-budgeted Taxable rebalance solver`** + **`⚙️ Settings & help` → `Confirm brokerage SpecID settings`** | `05_Rebalance_&_Contribution_Engine` (`Sec 5 & 6`) |
@@ -31,25 +31,25 @@
 
 ---
 
-## SOP-01: Deploying Staged Lump-Sum Waves (`📅 Calendar & deadlines`)
+## SOP-01: Deploying Staged Lump-Sum Waves (`⚡ Today` + Tab 09 Workbench)
 
-If you have `PHASE4_ACTIVE = TRUE` and a multi-wave deployment plan on `09_Staged_Deployment_Plan`:
+If you have `PHASE4_ACTIVE = TRUE` and a multi-wave deployment plan on `09_Staged_Deployment_Plan` (`⚡ Today` tells you whenever a wave action is due; Tab 09 holds the plan, tickets, and fill recap):
 
 1. **One Business Day Before (`T-1` Check — 2 Minutes):**
-   * Click **`Portfolio OS` → `📅 Calendar & deadlines` → `Get today's wave orders`** (leave the prompt **blank** → **OK**).
+   * Click **`Portfolio OS` → `Get today's wave orders`** (or click **`Get today's wave orders →`** inside `⚡ Today`; leave the prompt **blank** → **OK**).
    * Execute any yellow **`Prep-1` row** (e.g., selling money-market `SWVXX` or moving cash before `4:00 PM ET` on `T-1`).
 2. **On Wave Morning (`10:00–11:30 AM ET` — 5 Minutes):**
-   * Run **`Get today's wave orders`** once more at `10:00 AM ET` for fresh live limit collars.
+   * Run **`Portfolio OS` → `Get today's wave orders`** once more at `10:00 AM ET` for fresh live limit collars.
    * Follow **`Order-1`, `Order-2`, ...** using the click-by-click custodian steps between **`10:00–11:30 AM ET`** (avoiding the volatile `09:30–09:45 ET` open and `15:45–16:00 ET` close).
 3. **Next Morning (`T+1`):**
-   * Daily `06:00 ET` SimpleFIN sync (or **`All tools (advanced)` → `Sync, CSVs & Backups` → `Sync brokerage balances now`**) automatically marks the wave `COMPLETED`.
+   * Daily `06:00 ET` SimpleFIN sync (or **`All tools (advanced)` → `Sync, CSVs & Backups` → `Sync brokerage balances now`**) automatically updates Tab 09 Column E and marks completed waves `COMPLETED`.
    * After your final wave (`Day 31`), switch `PHASE4_ACTIVE = FALSE` on `01_Policy_Config`, drop fresh Fidelity/Schwab Lot CSVs into `02_Custodian_Lot_Drops/`, and run **`Import dropped brokerage lot CSVs`** → **`Verify taxable share totals`** → **`Save governance snapshot`**.
 
 ---
 
 ## SOP-02: Monthly Cash Deposit Routine (`<= 5 Business Days`, ~4 Minutes)
 
-1. **Click `Portfolio OS` → `▶ Do my routine`** *(or `⚡ Cockpit`)*:
+1. **Click `Portfolio OS` → `▶ Do my routine`** *(or `⚡ Today`)*:
    * First check **`Where Should New Savings Go First?`**: Portfolio OS automatically checks your Emergency Reserve target, current health plan's **HSA eligibility (`§ 223`)**, **IRA eligibility (`§ 219(g)` / `§ 408A` / `REBALANCE_ONLY`)**, and **Solo 401(k) `§ 199A` tax bracket** before sending extra cash to Taxable Brokerage.
 2. **When Settled Cash Appears:**
    * Inside **`▶ Do my routine`**, review your **Beginner Order Card** — it shows the plain-English ETF name, why Portfolio OS picked it (or why it diverted to a harvest partner like `IXUS` / `SCHB` to protect a tax-loss window), the Limit price, and collapsible **exact clicks at Fidelity, Schwab, or Vanguard**.
@@ -60,14 +60,14 @@ If you have `PHASE4_ACTIVE = TRUE` and a multi-wave deployment plan on `09_Stage
 ## SOP-03: Settled Dividends (`<= 30 Calendar Days`)
 
 Because **`DRIP = OFF`** on Taxable accounts, ETF dividends settle safely in cash instead of causing accidental 30-day wash sales:
-1. Settled dividends appear automatically in **`▶ Do my routine`** and **`⚡ Cockpit`**.
+1. Settled dividends appear automatically in **`▶ Do my routine`** and **`⚡ Today`** (*Other cash & dividends*).
 2. Place the single Limit buy order shown within 30 calendar days (`10:00–11:30 AM ET`), then click **`✓ I did this — Next step`**.
 
 ---
 
 ## SOP-04: Quarterly Checkup, TLH & 90-Day `SpecID` Audit (~15 Minutes)
 
-1. **Sync & Verify Share Totals:** Drop any newly traded Taxable Lot Details CSVs into `02_Custodian_Lot_Drops/` (or paste directly into **`⚡ Cockpit` → `Quick Fix: Paste Custodian Lot CSV`**) and run **`All tools (advanced)` → `Sync, CSVs & Backups` → `Verify taxable share totals`** (`0` mismatches).
+1. **Sync & Verify Share Totals:** Drop any newly traded Taxable Lot Details CSVs into `02_Custodian_Lot_Drops/` (or paste directly into **`⚡ Today` → `Quick Fix: Paste Custodian Lot CSV`**) and run **`All tools (advanced)` → `Sync, CSVs & Backups` → `Verify taxable share totals`** (`0` mismatches).
 2. **Confirm `SpecID` (`90-day` governance lock):** Log into your brokerage for 60 seconds to verify `Tax-Sensitive` (Fidelity) or `Tax Lot Optimizer` (Schwab) is still set, then click **`⚙️ Settings & help` → `Confirm brokerage SpecID settings`** → **Yes**.
 3. **Check Tax-Loss Harvesting (`All tools (advanced)` → `Check tax-loss harvesting`):**
    * Only harvest lots marked **`ELIGIBLE`** (checked across 61-day household accounts, `§ 246(c)` qualified dividend rule, and `TLH_MIN_NET_EV_USD`).

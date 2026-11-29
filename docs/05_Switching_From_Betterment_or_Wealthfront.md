@@ -41,7 +41,7 @@ Instead, use a standard **in-kind ACATS brokerage transfer**, which moves your e
 ## Step 4: Load Into Portfolio OS & Run the Migration Helper
 
 1. Click **`Portfolio OS` → `⚙️ Settings & help` → `Guided portfolio setup wizard`**.
-   - Select **`Simple 3-Fund Index (VTI / VXUS / BND — Recommended)`**, pick your stock/bond split, choose **`Existing Balance Only (Rebalance Only)`** if a Rollover IRA / non-HDHP HSA shouldn't receive new deposits, and enter your balances (or paste your CSV inside **`⚡ Cockpit`**).
+   - Select **`Simple 3-Fund Index (VTI / VXUS / BND — Recommended)`**, pick your stock/bond split, choose **`Existing Balance Only (Rebalance Only)`** if a Rollover IRA / non-HDHP HSA shouldn't receive new deposits, and enter your balances (or paste your CSV inside **`⚡ Today`**).
 2. Click **`Portfolio OS` → `⚙️ Settings & help` → `Switching from Betterment / Wealthfront helper`** (`FEAT-26` Robo-Exit Consolidation Plan):
    - Portfolio OS warns you **31 days before ACATS** to turn off robo TLH/auto-deposits, scans recent robo buys (like `VEA`) against planned loss sales (like `SCHF`) for 30-day wash-sale conflicts (`WASH_RISK`), checks `MUB` muni tax-equivalent yield in your bracket, and classifies every lot (`KEEP_IN_KIND`, `SELL_NOW`, multi-year `SELL_SCHEDULED`, `GIFT_DAF`, or `$0`-tax `SWAP_TAX_FREE_IN_IRA`).
    - Supports 14+ legacy robo ETFs (`VEA`, `VWO`, `VTV`, `VOE`, `VBR`, `SCHX`, `SCHA`, `SCHF`, `SCHE`, `SCHZ`, `BNDX`, `VTIP`, `MUB`, `LQD`):
@@ -54,6 +54,6 @@ Instead, use a standard **in-kind ACATS brokerage transfer**, which moves your e
 ## Step 5: Your New Steady-State Routine (~5 Minutes/Month)
 
 - Wait for Monday's **`Portfolio OS` check-in email**.
-- When new savings or dividends settle in cash, click **`Portfolio OS` → `▶ Do my routine`** (for calm 1-step-at-a-time order cards with exact **Fidelity / Schwab / Vanguard** click steps) or **`⚡ Cockpit`**, and place the Limit order shown between **`10:00–11:30 AM ET`**.
+- When new savings or dividends settle in cash, click **`Portfolio OS` → `▶ Do my routine`** (for calm 1-step-at-a-time order cards with exact **Fidelity / Schwab / Vanguard** click steps) or **`⚡ Today`**, and place the Limit order shown between **`10:00–11:30 AM ET`**.
 - Stuck on any term like `Limit order`, `Wash sale`, or `SpecID`? Open **`Portfolio OS` → `⚙️ Settings & help` → `Plain-English investing glossary`**.
 - Keep **100% of the `0.25%/yr` robo fee** compounding in your own accounts.

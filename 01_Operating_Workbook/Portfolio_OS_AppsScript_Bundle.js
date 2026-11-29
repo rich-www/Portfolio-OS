@@ -13,7 +13,7 @@
 var __POS_UNIT_TEST_ISOLATION__ = false;
 
 const CONFIG = {
-  VERSION: '3.13.4',
+  VERSION: '3.13.5',
   SCHEMA_VERSION: 3,
   POLICY_VERSION: '1.4.8',
   LAST_UPDATED: '2026-11-29',
@@ -21,7 +21,7 @@ const CONFIG = {
   // UX-03: Stable Verb-First Menu Label Registry (single source cited by onOpen, Conductor & weekly check-in email)
   MENU_IDS: {
     DO_MY_ROUTINE: '▶ Do my routine',
-    COCKPIT: '⚡ Cockpit',
+    COCKPIT: '⚡ Today',
     CALENDAR_DEADLINES: '📅 Calendar & deadlines',
     SETTINGS_HELP: '⚙️ Settings & help',
     ALL_TOOLS_ADVANCED: 'All tools (advanced)',
@@ -74,7 +74,7 @@ const CONFIG = {
     TAXABLE_REBALANCE_SOLVER: 'Tax-budgeted taxable rebalance solver',
     SURVIVOR_AND_SS_OPTIMIZER: 'Survivor & Social Security optimizer',
     CONCENTRATED_UNWIND_PLANNER: 'Concentrated position multi-year unwind',
-    RUN_CORE_TESTS: 'Run core acceptance suite (T1-T193)',
+    RUN_CORE_TESTS: 'Run core acceptance suite (T1-T203)',
     RUN_INGESTION_TESTS: 'Run ingestion acceptance tests (I-1 to I-12)',
     BUILD_RESET_WORKBOOK: 'Build / reset workbook structure'
   },
@@ -130,7 +130,7 @@ const CONFIG = {
     ['PLANNED_TAX_CONTRIB_MAX', 5000, '$/mo', 'Sec 1, 10', 'Upper bound of modeled monthly taxable contribution ($60,000/yr)'],
     ['PLANNED_QUAL_CONTRIB_YR', 50000, '$/yr', 'Sec 1, 10', 'Modeled annual qualified contribution (~$4,167/mo)'],
     ['HOBBY_FUND_CAP', 0, '$', 'Sec 10, 13', 'Fixed dollar cap on excluded Hobby Fund (excess transfers to core)'],
-    ['PHASE4_ACTIVE', true, 'Boolean', 'Sec 12', 'Treats undeployed Phase 4 cash (CASH_P4) as pro forma equity in transit'],
+    ['PHASE4_ACTIVE', false, 'Boolean', 'Sec 12', 'Treats undeployed Phase 4 cash (CASH_P4) as pro forma equity in transit'],
     ['PHASE4_QUAL_SUBBAND', 0.050, '%', 'Sec 12', 'Qualified equity sub-band (±5% around Sec 8 implied share)'],
     ['EMERGENCY_RESERVE_FLOOR', 150000, '$', 'Sec 4', 'Excluded from investable assets; 12-month essential floor'],
     ['MAX_DRAWDOWN_TRIGGER', -0.350, '%', 'Sec 3', 'Portfolio decline from peak triggering written review (37.6% expected in 10-pt factor lag stress)'],
@@ -179,7 +179,7 @@ const CONFIG = {
     ['GK_GUARDRAIL_BAND_PCT', 0.200, '%', 'Sec 4 / ENH-H5-1', 'Relative +-20% withdrawal-rate corridor (3.2% - 4.8%) triggering +-10% Guyton-Klinger spending adjustments'],
     ['SUCCESSOR_INACTIVITY_DAYS', 0, 'Integer', 'Sec 14 / ENH-B3', 'Opt-in inactivity check-in threshold in days (0 = disabled; e.g. 45 emails Continuity Runbook if no sync/audit for 45d)'],
     ['SUCCESSOR_CONTACT_EMAIL', '', 'Email', 'Sec 14 / ENH-B3', 'Optional spouse/successor email CCed when SUCCESSOR_INACTIVITY_DAYS > 0 threshold is exceeded'],
-    ['AUTO_OPEN_COCKPIT_ON_LOAD', false, 'Boolean', 'Ops UX / ENH-H6-01', 'Automatically opens the Portfolio OS Action Cockpit sidebar when opening the Google Sheet'],
+    ['AUTO_OPEN_COCKPIT_ON_LOAD', false, 'Boolean', 'Ops UX / ENH-H6-01', 'Automatically opens the Portfolio OS ⚡ Today sidebar when opening the Google Sheet'],
     ['TAX_PACK_CARRY_FORWARD', false, 'Boolean', 'OSS-05 / v3.6.1', 'When TRUE, allows inflation-indexed carry-forward if statutory tax pack for active year is missing (amber warning)'],
     ['TAX_PACK_INFLATION_FACTOR', 1.027, 'Number', 'OSS-05 / v3.6.1', 'C-CPI-U fallback indexing factor applied only when TAX_PACK_CARRY_FORWARD = TRUE'],
     ['WEEKLY_CHECKIN_EMAIL_ENABLED', true, 'Boolean', 'Ops UX / UX-02', 'Sends an always-on Monday 07:00 ET 60-second check-in email (Nothing to do vs N actions + heartbeat)'],
@@ -2752,7 +2752,7 @@ function validateTradeTicketBundle(params) {
   const safeMode = p.safeMode !== undefined ? Boolean(p.safeMode) : Boolean(getPolicyParam(policyParams, 'SAFE_MODE', false));
   const isPhase4Active = p.isPhase4Active !== undefined
     ? Boolean(p.isPhase4Active)
-    : Boolean(getPolicyParam(policyParams, 'PHASE4_ACTIVE', true));
+    : Boolean(getPolicyParam(policyParams, 'PHASE4_ACTIVE', false));
   const underwaterLimit = parseFloat(getPolicyParam(policyParams, 'UNDERWATER_LOT_ROUTING_PCT', -0.050));
   const maxRefDev = p.maxRefPriceDeviation !== undefined ? parseFloat(p.maxRefPriceDeviation) : 0.35;
   const specIdAudit = p.specIdAudit || null;
@@ -3869,8 +3869,8 @@ function _buildExecutiveDashboardTab(sheet, rolesOverride) {
   const pi = helperRefs.passiveIncome;
   const tb = helperRefs.taxableBasis;
 
-  // Retail Wealth, Passive Income & Action-Clock Cockpit (Rows 24-27; keeps Rows 1-23 coordinates 100% invariant)
-  sheet.getRange('A24:J24').merge().setValue('RETAIL WEALTH, PASSIVE CASH FLOW & ACTION-CLOCK COCKPIT (ALL-IN HOUSEHOLD VIEW)')
+  // Wealth, Passive Income & Cash Clocks (Rows 24-27; keeps Rows 1-23 coordinates 100% invariant)
+  sheet.getRange('A24:J24').merge().setValue('WEALTH, INCOME & CASH CLOCKS (status only: act in ⚡ Today)')
     .setBackground('#1b365d').setFontColor('#ffffff').setFontWeight('bold').setFontSize(11).setHorizontalAlignment('center');
   sheet.setRowHeight(24, 24);
 
@@ -4613,8 +4613,9 @@ function _buildGovernanceTab(sheet, preserveExistingLogs) {
  * 09_Staged_Deployment_Plan Tab Builder (v2.4.0 Compact 6-Column Zero-Horizontal-Scroll Command Center)
  * Fits cleanly inside a standard 1,160px laptop viewport with wrapped prescriptive cards and auto-status badges.
  */
-function _buildStagedDeploymentPlanTab(sheet, accountsOverride) {
+function _buildStagedDeploymentPlanTab(sheet, accountsOverride, options) {
   const ss = sheet.getParent ? sheet.getParent() : null;
+  const opts = options || {};
   sheet.clear();
   if (sheet.getMaxRows() < 55) {
     sheet.insertRowsAfter(sheet.getMaxRows(), 55 - sheet.getMaxRows());
@@ -4626,44 +4627,36 @@ function _buildStagedDeploymentPlanTab(sheet, accountsOverride) {
   }
 
   const dash = "'00_Executive_Dashboard'";
-  const hLots = "'03_Holdings_&_Lots'";
+  const pCfg = "'01_Policy_Config'";
   const acctsList = accountsOverride || (typeof resolveActiveAccountsConfig === 'function' ? resolveActiveAccountsConfig() : CONFIG.DEFAULT_ACCOUNTS);
-  const roles = (typeof resolveHouseholdAccountRoles === 'function')
-    ? resolveHouseholdAccountRoles(acctsList)
-    : {
-      hsa: 'ACCT-HSA-01', soloRoth: 'ACCT-R401K-01', soloTrad: 'ACCT-T401K-01',
-      rothIraB: 'ACCT-ROTH-01', rothIraA: 'ACCT-ROTH-02', tradIraB: 'ACCT-TRAD-01', tradIraA: 'ACCT-TRAD-02',
-      taxPrimaryP4: 'ACCT-TAX-01', taxDcaFrac: 'ACCT-TAX-02'
-    };
-  const sfx = (id) => {
-    const reg = (acctsList || []).find(a => a && a.accountId === id);
-    if (typeof maskAccountSuffix === 'function') {
-      return maskAccountSuffix(reg ? reg.accountNumber : '', id);
-    }
-    const parts = String(id || '').split('-');
-    return parts.length > 1 ? ('\u2026' + parts[parts.length - 1]) : String(id || '');
-  };
+  const waveDefs = (typeof getStagedWaveDefinitions === 'function')
+    ? getStagedWaveDefinitions(acctsList, opts)
+    : [];
+  const activeWaves = waveDefs.slice(0, 8);
+  const nWaves = activeWaves.length || 8;
+  const lastWaveEndRow = 7 + nWaves;
 
-  sheet.getRange('A1:F1').merge().setValue('STAGED DEPLOYMENT COMMAND CENTER & EMAIL BRIEFING ENGINE (IPS v1.4.8 | WAVES 1–8)')
-    .setBackground('#1b365d').setFontColor('#ffffff').setFontWeight('bold').setFontSize(12).setHorizontalAlignment('center').setVerticalAlignment('middle');
-  sheet.setRowHeight(1, 32);
+  sheet.getRange('A1:F1').merge().setValue('WAVE PLAN & ORDER TICKETS\nYour to-do for today is always in ⚡ Today. This tab holds the plan, tickets and fill recap.')
+    .setBackground('#1b365d').setFontColor('#ffffff').setFontWeight('bold').setFontSize(11).setWrap(true).setHorizontalAlignment('center').setVerticalAlignment('middle');
+  sheet.setRowHeight(1, 38);
 
   // Top 3-Card KPI Ribbon (Rows 2-4 across Columns A:F)
   const kpiBg = '#f0f4f8';
   sheet.getRange('A2:B4').merge().setFormula(
-    '="NEXT AUTO-DETECTED WAVE" & CHAR(10) & IFERROR(INDEX(A8:A15, MATCH("NEXT DUE", E8:E15, 0)) & " — " & LEFT(INDEX(B8:B15, MATCH("NEXT DUE", E8:E15, 0)), FIND(CHAR(10), INDEX(B8:B15, MATCH("NEXT DUE", E8:E15, 0)))-1), "ALL 8 WAVES COMPLETE!") & CHAR(10) & "Completed: " & COUNTIF(E8:E15, "COMPLETED") & " / 8 Waves"'
+    `="NEXT AUTO-DETECTED WAVE" & CHAR(10) & IFERROR(INDEX(A8:A${lastWaveEndRow}, MATCH("NEXT DUE", E8:E${lastWaveEndRow}, 0)) & " — " & LEFT(INDEX(B8:B${lastWaveEndRow}, MATCH("NEXT DUE", E8:E${lastWaveEndRow}, 0)), FIND(CHAR(10), INDEX(B8:B${lastWaveEndRow}, MATCH("NEXT DUE", E8:E${lastWaveEndRow}, 0)))-1), "ALL ${nWaves} WAVES COMPLETE!") & CHAR(10) & "Completed: " & COUNTIF(E8:E${lastWaveEndRow}, "COMPLETED") & " / ${nWaves} Waves"`
   ).setBackground('#fff2cc').setFontWeight('bold').setHorizontalAlignment('center').setVerticalAlignment('middle').setWrap(true);
 
   sheet.getRange('C2:D4').merge().setFormula(
-    `="CORE DEPLOYMENT PROGRESS" & CHAR(10) & "Invested ETFs: " & TEXT(${dash}!F18-${dash}!F13, "$#,##0") & " (" & TEXT(IF(${dash}!F18>0, (${dash}!F18-${dash}!F13)/${dash}!F18, 0), "0.0%") & ")" & CHAR(10) & "Earning ~4%+ in SWVXX/SPAXX: " & TEXT(${dash}!F13, "$#,##0")`
+    `="CORE DEPLOYMENT PROGRESS" & CHAR(10) & "Invested ETFs: " & TEXT(${dash}!F18-${dash}!F13, "$#,##0") & " (" & TEXT(IF(${dash}!F18>0, (${dash}!F18-${dash}!F13)/${dash}!F18, 0), "0.0%") & ")" & CHAR(10) & "Staged / Idle Cash: " & TEXT(${dash}!F13, "$#,##0")`
   ).setBackground(kpiBg).setFontWeight('bold').setHorizontalAlignment('center').setVerticalAlignment('middle').setWrap(true);
 
+  const emergFloorExpr = `IFERROR(INDEX(${pCfg}!$B:$B, MATCH("EMERGENCY_RESERVE_FLOOR", ${pCfg}!$A:$A, 0)), 0)`;
   sheet.getRange('E2:F4').merge().setFormula(
-    `="AUTO-TRACKING & EMAIL REMINDERS" & CHAR(10) & IF(${dash}!F20>=150000, "EMERG FLOOR: PASS ($150k+)", "PREP NEEDED: TRANSFER $1,000 TO EMERG") & CHAR(10) & "Zero Manual Checkoff — Auto-Syncs T+1 & Emails T-7/T-1/T0/T+1"`
+    `="EMERGENCY FLOOR & AUTO-SYNC" & CHAR(10) & "Emergency floor: " & IF(${dash}!F20>=${emergFloorExpr}, "PASS (", "BELOW (") & TEXT(${dash}!F20, "$#,##0") & ")" & CHAR(10) & "Waves complete automatically after sync"`
   ).setBackground('#d9ead3').setFontColor('#274e13').setFontWeight('bold').setHorizontalAlignment('center').setVerticalAlignment('middle').setWrap(true);
 
-  // Section 1: Compact 6-Column Master 8-Wave Calendar (Rows 6-16)
-  sheet.getRange('A6:F6').merge().setValue('1. MASTER 8-MONTH DEPLOYMENT SCHEDULE (AUTO-TRACKED FROM TAB 03 — NO MANUAL CHECKOFF REQUIRED)')
+  // Section 1: Compact 6-Column Master Wave Calendar (Rows 6-16)
+  sheet.getRange('A6:F6').merge().setValue('1. STAGED WAVE SCHEDULE (PLAN REFERENCE)')
     .setBackground('#cfe2f3').setFontWeight('bold').setVerticalAlignment('middle');
   sheet.setRowHeight(6, 26);
 
@@ -4672,46 +4665,53 @@ function _buildStagedDeploymentPlanTab(sheet, accountsOverride) {
     'Planned Capital', 'Live Status', 'Same-Day / Next-Day Lifecycle Checklist'
   ]]).setBackground('#334e68').setFontColor('#ffffff').setFontWeight('bold').setWrap(true).setVerticalAlignment('middle');
   sheet.setRowHeight(7, 28);
+  try {
+    sheet.getRange('E7').setNote('Live Status (updated by sync)');
+  } catch (e) { }
 
-  // Live SUMIFS completion formulas against 03_Holdings_&_Lots (H7: bound dynamically to active account IDs)
-  const fW1Done = `AND(SUMIFS(${hLots}!$H:$H,${hLots}!$B:$B,"${roles.hsa}",${hLots}!$D:$D,"AVUV")>5000, SUMIFS(${hLots}!$H:$H,${hLots}!$B:$B,"${roles.rothIraB}",${hLots}!$D:$D,"SCHP")>50000, SUMIFS(${hLots}!$H:$H,${hLots}!$B:$B,"${roles.rothIraA}",${hLots}!$D:$D,"AVLV")>10000)`;
-  const fW2Done = `AND(E8="COMPLETED", SUMIFS(${hLots}!$H:$H,${hLots}!$B:$B,"${roles.tradIraB}",${hLots}!$D:$D,"SCHR")>50000, SUMIFS(${hLots}!$H:$H,${hLots}!$B:$B,"${roles.rothIraA}",${hLots}!$D:$D,"AVUV")>50000)`;
-  const fW3Done = `AND(E9="COMPLETED", SUMIFS(${hLots}!$H:$H,${hLots}!$B:$B,"${roles.rothIraB}",${hLots}!$E:$E,"CASH_*")<1500, SUMIFS(${hLots}!$H:$H,${hLots}!$B:$B,"${roles.taxDcaFrac}",${hLots}!$E:$E,"CASH_P4")<1000)`;
-  const taxP4Expr = `SUMIFS(${hLots}!$H:$H,${hLots}!$B:$B,"${roles.taxPrimaryP4}",${hLots}!$E:$E,"CASH_P4")`;
-  const fW4Done = `AND(E10="COMPLETED", ${taxP4Expr}<610000)`;
-  const fW5Done = `AND(E11="COMPLETED", ${taxP4Expr}<475000)`;
-  const fW6Done = `AND(E12="COMPLETED", ${taxP4Expr}<340000)`;
-  const fW7Done = `AND(E13="COMPLETED", ${taxP4Expr}<200000)`;
-  const fW8Done = `AND(E14="COMPLETED", ${taxP4Expr}<1000)`;
+  const p5Info = (typeof _computePhase5DateInfo === 'function')
+    ? _computePhase5DateInfo(activeWaves.length > 0 ? activeWaves[activeWaves.length - 1].tradeDate : '')
+    : { iso: '', displayLabel: 'Post-Wave Day 31', shortUpper: 'DAY 31' };
 
-  const waveDefs = (typeof getStagedWaveDefinitions === 'function')
-    ? getStagedWaveDefinitions(accountsOverride)
-    : [];
-  const pCap = (idx, defB, defE) => {
-    const w = waveDefs[idx];
-    const b = w ? w.plannedBonds : defB;
-    const e = w ? w.plannedEquities : defE;
-    return `Bonds: $${Math.round(b).toLocaleString()}\nEquities: $${Math.round(e).toLocaleString()}`;
-  };
-  const taxP4Label = roles.taxPrimaryP4 || 'ACCT-TAX-01';
-  const taxP4Sfx = sfx(taxP4Label);
-  const taxDcaLabel = roles.taxDcaFrac || 'ACCT-TAX-02';
-
-  const waveRows = [
-    ['Wave 1', 'Trade: Mon, Nov 23, 2026\nT-1 Prep: Pre-Market', `HSA + Solo Roth + SCHP TIPS + 1/3 Roth Eq + Div\nAccts: ${sfx(roles.hsa)}, ${sfx(roles.soloRoth)}, ${sfx(roles.rothIraB)}, ${sfx(roles.rothIraA)}, ${taxDcaLabel}`, pCap(0, 100000, 100000), `=IF(${fW1Done},"COMPLETED","NEXT DUE")`, '• T+0: Place orders 10:00–11:30 ET; set DRIP=No\n• T+1 (Tue Nov 24): Run Menu #6 Sync -> auto-completes!'],
-    ['Wave 2', 'Trade: Thu, Dec 17, 2026\nT-1 Prep: Wed, Dec 16', `Day 31 Wash-Sale Clear: 100% SCHR + 2/3 Roth Eq (AVUV)\nAccts: ${sfx(roles.soloTrad)}, ${sfx(roles.tradIraA)}, ${sfx(roles.tradIraB)}, ${sfx(roles.rothIraB)}, ${sfx(roles.rothIraA)}`, pCap(1, 150000, 100000), `=IF(${fW2Done},"COMPLETED",IF(E8="COMPLETED","NEXT DUE","SCHEDULED"))`, '• T-1 (Dec 16 <4pm): Sell SWVXX in Schwab IRAs\n• T+1 (Dec 18): Sync Menu #6; confirm Solo 401k mode by Dec 31'],
-    ['Wave 3', 'Trade: Wed, Jan 20, 2027\nT-1 Prep: Tue, Jan 19', `Finish All 7 Qualified Accts (AVLV + ITOT) + ${taxDcaLabel}\nAccts: ${sfx(roles.rothIraA)}, ${sfx(roles.rothIraB)} (Qual 100%!) + ${taxDcaLabel}`, pCap(2, 0, 100000), `=IF(${fW3Done},"COMPLETED",IF(E9="COMPLETED","NEXT DUE","SCHEDULED"))`, '• T-1 (Jan 19 <4pm): Sell remaining IRA SWVXX\n• T+1 (Jan 21): Verify ITOT DRIP=No; drop Tax CSV (Menu #7)'],
-    ['Wave 4', 'Trade: Tue, Feb 23, 2027\nT-1 Prep: Mon, Feb 22', `${taxP4Label} Taxable Tranche 1 of 5 (20% of P4 Cash)\nAcct: ${taxP4Label} -> VXUS / AVDV / VTI`, pCap(3, 0, 100000), `=IF(${fW4Done},"COMPLETED",IF(E10="COMPLETED","NEXT DUE","SCHEDULED"))`, `• T-1 (Feb 22 <4pm): Sell SWVXX tranche in ${taxP4Sfx}\n• T+1 (Feb 24): Sync Menu #6 & confirm DRIP=No on ETFs`],
-    ['Wave 5', 'Trade: Tue, Mar 23, 2027\nT-1 Prep: Mon, Mar 22', `${taxP4Label} Taxable Tranche 2 of 5 (25% of Rem P4)\nAcct: ${taxP4Label} + Q1 Menu #5 Drift Check`, pCap(4, 0, 100000), `=IF(${fW5Done},"COMPLETED",IF(E11="COMPLETED","NEXT DUE","SCHEDULED"))`, '• T-1 (Mar 22 <4pm): Sell SWVXX tranche (dodges Good Fri)\n• T+1 (Mar 24): Run Q1 Menu #5 & #14 SpecID 90d Audit'],
-    ['Wave 6', 'Trade: Tue, Apr 20, 2027\nT-1 Prep: Mon, Apr 19', `${taxP4Label} Taxable Tranche 3 of 5 (33.3% of Rem P4)\nAcct: ${taxP4Label} -> VXUS / AVDV / VTI`, pCap(5, 0, 100000), `=IF(${fW6Done},"COMPLETED",IF(E12="COMPLETED","NEXT DUE","SCHEDULED"))`, `• T-1 (Apr 19 <4pm): Sell SWVXX tranche in ${taxP4Sfx}\n• T+1 (Apr 21): Run Menu #6 SimpleFIN Sync`],
-    ['Wave 7', 'Trade: Wed, May 19, 2027\nT-1 Prep: Tue, May 18', `${taxP4Label} Taxable Tranche 4 of 5 (50% of Rem P4)\nAcct: ${taxP4Label} -> VXUS / AVDV / VTI`, pCap(6, 0, 100000), `=IF(${fW7Done},"COMPLETED",IF(E13="COMPLETED","NEXT DUE","SCHEDULED"))`, '• T-1 (May 18 <4pm): Sell SWVXX tranche (post-Whit Mon)\n• T+1 (May 20): Run Menu #6 SimpleFIN Sync'],
-    ['Wave 8', 'Trade: Tue, Jun 22, 2027\nT-1 Prep: Mon, Jun 21', `${taxP4Label} Final Tranche 5 of 5 (100% of Rem P4)\nAcct: ${taxP4Label} + Q2 Menu #5 Final Snap`, pCap(7, 0, 100000), `=IF(${fW8Done},"COMPLETED",IF(E14="COMPLETED","NEXT DUE","SCHEDULED"))`, '• T-1 (Mon Jun 21 <4pm — Jun 18 Closed!): Sell ALL SWVXX\n• T+0/T+1 (Jun 22): Sync Menu #6 (stamps LAST_PHASE4_TRANCHE_DATE)'],
-    ['Phase 5', 'Fri, Jul 23, 2027\n(Day 31 Post-Wave 8)', 'Phase 5 Verification & Steady-State TLH Unlock\n01_Policy_Config + 02_Custodian_Lot_Drops/', '70/30 Live\n($0 P4 Cash)', '=IF(E15="COMPLETED","READY ON JUL 23","AWAITING WAVE 8")', '• Confirm LAST_PHASE4_TRANCHE_DATE = 2027-06-22, set PHASE4_ACTIVE = FALSE\n• Drop Custodian Lot CSVs -> Run Menu #7 & #8']
-  ];
+  const waveRows = [];
+  for (let i = 0; i < 8; i++) {
+    if (i < activeWaves.length) {
+      const w = activeWaves[i];
+      const wNum = w.wave || (i + 1);
+      const bVal = w.plannedBonds !== undefined ? w.plannedBonds : 0;
+      const eVal = w.plannedEquities !== undefined ? w.plannedEquities : 0;
+      const tradeStr = w.weekdayLabel || w.tradeDate || '';
+      const prepLine = w.prepDate ? `\nT-1 Prep: ${w.prepDate}` : '';
+      const focusLine = w.accountsSummary ? `\nAccts: ${w.accountsSummary}` : '';
+      const colFText = w.checklistText || w.checklist || w.holidayNote || '';
+      waveRows.push([
+        `Wave ${wNum}`,
+        `Trade: ${tradeStr}${prepLine}`,
+        `${w.title || ''}${focusLine}`,
+        `Bonds: $${Math.round(bVal).toLocaleString()}\nEquities: $${Math.round(eVal).toLocaleString()}`,
+        '',
+        colFText
+      ]);
+    } else {
+      waveRows.push(['', '', '', '', '', '']);
+    }
+  }
+  const lastW = activeWaves[activeWaves.length - 1] || {};
+  waveRows.push([
+    'Phase 5',
+    `${p5Info.displayLabel}\n(Day 31 Post-Wave ${lastW.wave || nWaves})`,
+    'Phase 5 Verification & Steady-State TLH Unlock\n01_Policy_Config + 02_Custodian_Lot_Drops/',
+    'Steady-State Live\n($0 Wave Cash)',
+    '',
+    `• Confirm LAST_PHASE4_TRANCHE_DATE = ${lastW.tradeDate || ''}, set PHASE4_ACTIVE = FALSE\n• Drop Custodian Lot CSVs -> Verify 0 share mismatches`
+  ]);
 
   sheet.getRange('B8:D16').setNumberFormat('@');
   const schedRange = sheet.getRange(8, 1, waveRows.length, 6);
   schedRange.setValues(waveRows).setWrap(true).setVerticalAlignment('middle');
+  if (typeof refreshStagedWaveStatusColumn === 'function') {
+    refreshStagedWaveStatusColumn(ss, Object.assign({}, opts, { sheet, accounts: acctsList }));
+  }
   sheet.getRange('A8:A16').setFontWeight('bold').setHorizontalAlignment('center');
   sheet.getRange('E8:E16').setFontWeight('bold').setHorizontalAlignment('center');
   for (let r = 8; r <= 16; r++) {
@@ -4731,15 +4731,16 @@ function _buildStagedDeploymentPlanTab(sheet, accountsOverride) {
   sheet.setConditionalFormatRules(rules);
 
   // FIX-09-2: Section 2 Wave Selector Row (Row 17 -> Named Range STAGED_SELECTED_WAVE in F17)
-  sheet.getRange('A17:D17').merge().setValue('Pick "Next due (auto)" or a specific Wave in F17, then run Portfolio OS -> 🚀 Generate Staged Wave Order Tickets')
+  sheet.getRange('A17:D17').merge().setValue('Pick "Next due (auto)" or a specific Wave in F17, then run Portfolio OS -> Get today\'s wave orders')
     .setBackground('#f8fafc').setFontColor('#475569').setFontStyle('italic').setFontSize(9.5).setVerticalAlignment('middle');
   sheet.getRange('E17').setValue('Showing:')
     .setBackground('#e8eef5').setFontColor('#1b365d').setFontWeight('bold').setHorizontalAlignment('right').setVerticalAlignment('middle');
   const selCell = sheet.getRange('F17');
   selCell.setValue('Next due (auto)').setBackground('#ffffff').setFontColor('#1b365d').setFontWeight('bold').setHorizontalAlignment('center').setVerticalAlignment('middle');
   try {
+    const waveValidationList = ['Next due (auto)'].concat(activeWaves.map((w, idx) => 'Wave ' + (w.wave || (idx + 1))));
     const waveRule = SpreadsheetApp.newDataValidation()
-      .requireValueInList(['Next due (auto)', 'Wave 1', 'Wave 2', 'Wave 3', 'Wave 4', 'Wave 5', 'Wave 6', 'Wave 7', 'Wave 8'], true)
+      .requireValueInList(waveValidationList, true)
       .build();
     selCell.setDataValidation(waveRule);
     if (ss && ss.setNamedRange) ss.setNamedRange('STAGED_SELECTED_WAVE', selCell);
@@ -4747,15 +4748,15 @@ function _buildStagedDeploymentPlanTab(sheet, accountsOverride) {
   sheet.setRowHeight(17, 24);
 
   // Section 2: Compact 6-Column Prescriptive Order Cards (Rows 18+)
-  sheet.getRange('A18:F18').merge().setValue('2. PRESCRIPTIVE ORDER TICKETS FOR SELECTED WAVE (Portfolio OS -> 🚀 Generate Staged Wave Order Tickets)')
+  sheet.getRange('A18:F18').merge().setValue('2. PRESCRIPTIVE ORDER TICKETS FOR SELECTED WAVE (Portfolio OS -> Get today\'s wave orders)')
     .setBackground('#1b365d').setFontColor('#ffffff').setFontWeight('bold').setFontSize(11).setVerticalAlignment('middle');
   sheet.setRowHeight(18, 28);
 
-  sheet.getRange('A19:F19').merge().setValue('Leave prompt blank to generate live tickets for your NEXT DUE wave, or click 📧 Email Staged Wave Briefing Now for an inbox checklist!')
+  sheet.getRange('A19:F19').merge().setValue('Tickets appear here when you click Get today\'s wave orders (from ⚡ Today on a wave day).')
     .setBackground('#d9ead3').setFontColor('#274e13').setFontWeight('bold').setWrap(true).setVerticalAlignment('middle');
   sheet.setRowHeight(19, 32);
 
-  sheet.getRange('A20:F20').merge().setValue('Plan <-> Tickets Reconciliation: Run Generate Staged Wave Order Tickets to populate live variance & Ticket SHA-256.')
+  sheet.getRange('A20:F20').merge().setValue('Plan <-> Tickets Reconciliation: Run Get today\'s wave orders to populate live variance & Ticket SHA-256.')
     .setBackground('#eef2f6').setFontColor('#1b365d').setFontWeight('bold').setFontSize(9.5).setWrap(true).setVerticalAlignment('middle');
   sheet.setRowHeight(20, 28);
 
@@ -6532,7 +6533,7 @@ function evaluateCashDragAndOpportunityCost(params) {
     : Math.max(0, parseFloat(getPolicyParam(policyParams, 'CASH_DRAG_OPPORTUNITY_BPS', 200)) || 200);
   const phase4Active = p.isPhase4Active !== undefined
     ? Boolean(p.isPhase4Active)
-    : Boolean(getPolicyParam(policyParams, 'PHASE4_ACTIVE', true));
+    : Boolean(getPolicyParam(policyParams, 'PHASE4_ACTIVE', false));
 
   const idleItems = [];
   let stagedExemptCashUsd = 0;
@@ -6610,7 +6611,9 @@ function evaluateCashDragAndOpportunityCost(params) {
   else if (totalIdleDeployableUsd > 0) status = 'ACTIVE_CLOCK';
 
   const summary = totalIdleDeployableUsd <= 0
-    ? `Cash Drag: $0 idle deployable cash ($${Math.round(stagedExemptCashUsd).toLocaleString()} Phase 4 staged exempt).`
+    ? (phase4Active
+      ? `Cash Drag: $0 idle deployable cash ($${Math.round(stagedExemptCashUsd).toLocaleString()} Phase 4 staged exempt).`
+      : 'Cash Drag: $0 idle deployable cash.')
     : `Cash Drag [${status}]: $${Math.round(totalIdleDeployableUsd).toLocaleString()} idle (max ${maxAgeDays}d, $${Math.round(overdueCashUsd).toLocaleString()} overdue) -> ~$${annualizedDragUsd.toFixed(0)}/yr (${dragBps} bps) drag`;
 
   return {
@@ -7080,7 +7083,7 @@ function evaluateHouseholdResidualCashSweep(params) {
   const minFractionalSweepUsd = Math.max(1, parseFloat(p.minFractionalSweepUsd !== undefined ? p.minFractionalSweepUsd : 10) || 10);
   const isPhase4Active = p.isPhase4Active !== undefined
     ? Boolean(p.isPhase4Active)
-    : Boolean(getPolicyParam(policyParams, 'PHASE4_ACTIVE', true));
+    : Boolean(getPolicyParam(policyParams, 'PHASE4_ACTIVE', false));
   const safeMode = Boolean(getPolicyParam(policyParams, 'SAFE_MODE', false));
 
   let accounts = Array.isArray(p.accounts) ? p.accounts : [];
@@ -8780,7 +8783,7 @@ function reconcile1099BWithOsLedger(params) {
         code: 'UNRECONCILED_OS_SALE',
         ticker: u.ticker,
         soldDate: toIso(u.tradeDate),
-        detail: `${u.txnId || u.ticker} ($${(parseFloat(u.amount) || 0).toFixed(2)}) is still SELL_UNRECONCILED in OS ledger — reconcile via ⚡ Cockpit or Record a sale's gain/loss.`
+        detail: `${u.txnId || u.ticker} ($${(parseFloat(u.amount) || 0).toFixed(2)}) is still SELL_UNRECONCILED in OS ledger — reconcile via ${typeof getMenuLabel === 'function' ? getMenuLabel('COCKPIT', '⚡ Today') : '⚡ Today'} or Record a sale's gain/loss.`
       });
     }
   }
@@ -16446,12 +16449,12 @@ function getPortfolioOsMenuSpec(options) {
     }
   }
 
+  const hasSolo401k = opts.hasSolo401k !== undefined ? Boolean(opts.hasSolo401k) : true;
   const calendarDeadlinesItems = [
-    { label: lbl('GET_WAVE_ORDERS', "Get today's wave orders"), handler: 'menuGenerateStagedWaveTickets' },
     { label: lbl('SEND_WEEKLY_CHECKIN', 'Send weekly check-in email now'), handler: 'menuSendWeeklyCheckInNow' },
     { label: lbl('EXPORT_CALENDAR_ICS', 'Export deadlines calendar (.ics)'), handler: 'menuExportDeadlinesCalendarIcs' },
     { label: lbl('MOBILE_CHECKIN_PREVIEW', 'Preview mobile check-in page'), handler: 'menuPreviewMobileCheckInPage' },
-    { label: lbl('YEAR_END_CHECKLIST', 'Year-end tax & Solo 401(k) checklist'), handler: 'menuOpenDecemberTaxChecklist' },
+    { label: hasSolo401k ? lbl('YEAR_END_CHECKLIST', 'Year-end tax & Solo 401(k) checklist') : 'Year-end tax & retirement checklist', handler: 'menuOpenDecemberTaxChecklist' },
     { label: lbl('BACKDOOR_ROTH_EST_TAX', 'Backdoor Roth & Q4 estimated-tax guard'), handler: 'menuOpenBackdoorRothAndEstTaxModal' },
     { label: lbl('MONTHLY_STATEMENT', 'Preview / email monthly statement'), handler: 'menuOpenMonthlyExecutiveStatement' },
     { label: lbl('EMAIL_WAVE_BRIEFING', 'Email wave briefing now'), handler: 'menuSendStagedWaveEmailNow' }
@@ -16478,7 +16481,6 @@ function getPortfolioOsMenuSpec(options) {
         { label: lbl('RECORD_DEPOSIT', 'Record a deposit'), handler: 'menuGenerateMonthlyOrders' },
         { label: lbl('GET_BUY_ORDERS', 'Get my buy orders'), handler: 'menuOpenUnifiedInflowQueue' },
         { label: lbl('CLEAR_BUY_ORDERS', 'Clear buy order list'), handler: 'clearMonthlyOrders' },
-        { label: lbl('REFRESH_INFLOW_QUEUE', 'Refresh cash & dividend queue'), handler: 'menuOpenUnifiedInflowQueue' },
         { label: lbl('CHECK_REBALANCE', 'Check portfolio balance & tax-free swaps'), handler: 'menuRunRebalanceCheck' },
         { label: lbl('MANAGE_DEPLOYMENT_PLANS', 'Manage multi-tranche deployment plans'), handler: 'menuManageDeploymentPlans' },
         { label: lbl('EMPLOYER_401K_ADVISOR', 'Employer 401(k) counter-tilt advisor'), handler: 'menuOpenEmployer401kCounterTilt' },
@@ -16520,7 +16522,7 @@ function getPortfolioOsMenuSpec(options) {
         { label: lbl('PREVIEW_UPGRADE_DIFF', 'Preview upgrade impact (shadow diff)'), handler: 'menuPreviewShadowUpgradeDiff' },
         { label: lbl('LOAD_DEMO_HOUSEHOLD', 'Load 5-min synthetic demo household'), handler: 'menuLoadSyntheticDemoHousehold' },
         { label: lbl('SANITIZE_PUBLIC_COPY', 'Sanitize copy as public template'), handler: 'menuSanitizeCopyAsPublicTemplate' },
-        { label: lbl('RUN_CORE_TESTS', 'Run core acceptance suite (T1-T193)'), handler: 'menuRunAcceptanceTests' },
+        { label: lbl('RUN_CORE_TESTS', 'Run core acceptance suite (T1-T203)'), handler: 'menuRunAcceptanceTests' },
         { label: lbl('RUN_INGESTION_TESTS', 'Run ingestion acceptance tests (I-1 to I-12)'), handler: 'menuRunIngestionTests' },
         { label: lbl('BUILD_RESET_WORKBOOK', 'Build / reset workbook structure'), handler: 'buildWorkbookStructure' }
       ]
@@ -16530,7 +16532,8 @@ function getPortfolioOsMenuSpec(options) {
   return {
     topLevelActions: [
       { label: lbl('DO_MY_ROUTINE', '▶ Do my routine'), handler: 'menuDoMyRoutine' },
-      { label: lbl('COCKPIT', '⚡ Cockpit'), handler: 'menuOpenActionCockpit' }
+      { label: lbl('COCKPIT', '⚡ Today'), handler: 'menuOpenActionCockpit' },
+      { label: lbl('GET_WAVE_ORDERS', "Get today's wave orders"), handler: 'menuGenerateStagedWaveTickets' }
     ],
     topLevelSubmenus: [
       { label: lbl('CALENDAR_DEADLINES', '📅 Calendar & deadlines'), items: calendarDeadlinesItems },
@@ -16659,7 +16662,7 @@ function menuUpgradeLayoutsSafe() {
   upgradeEngineAndGovernanceTabs();
   try { onOpen(); } catch (e) { }
   ui.alert(
-    `Portfolio OS Open-Source & Cockpit Suite Upgraded (v${CONFIG.VERSION} | Schema v${CONFIG.SCHEMA_VERSION})`,
+    `Portfolio OS Open-Source & Today Suite Upgraded (v${CONFIG.VERSION} | Schema v${CONFIG.SCHEMA_VERSION})`,
     'Safely upgraded Tabs 00, 01, 05, 06, 07, 08, 09 — preserving all Accounts (Tab 02), Lots (Tab 03), Transactions (Tab 04) & Decision Logs while activating Guided Routine Runner (▶ Do my routine), Estate & Beneficiary Audit, HSA Receipt Reserve Ledger, Tax-Budgeted Taxable Rebalance, Survivor & Social Security Optimizer, and Concentrated Unwind Planner!',
     ui.ButtonSet.OK
   );
@@ -17424,6 +17427,7 @@ function buildActionCockpitHtml(params) {
   const conductor = p.conductor || (typeof evaluateOperatorNextSteps === 'function'
     ? evaluateOperatorNextSteps({
       ss,
+      asOfDate: p.asOfDate,
       accounts: p.accounts,
       holdings: p.holdings,
       txns: txnsList,
@@ -17432,12 +17436,16 @@ function buildActionCockpitHtml(params) {
       wrongLot,
       queue,
       recon: p.recon,
+      props: p.props,
+      specIdAudit: p.specIdAudit,
+      accountsData: p.accountsData,
+      householdConfig: p.householdConfig,
       policyParams: p.policyParams,
       isPhase4Active: effectivePhase4Active,
-      skipAutoRecon: Boolean(!ss && !p.holdings),
-      skipSpecIdCheck: Boolean(!ss && !p.props)
+      skipAutoRecon: Boolean(!ss && !p.holdings && !p.recon),
+      skipSpecIdCheck: Boolean(!ss && !p.props && !p.specIdAudit && !p.accountsData)
     })
-    : { state: 'ACTION_DUE_TODAY', headline: 'Review Action Queue Below', whereToGoFirst: 'Action Cockpit', estimatedMinutes: 5, suppressExecutionCards: false, steps: [] });
+    : { state: 'ACTION_DUE_TODAY', headline: 'Review Action Queue Below', whereToGoFirst: '⚡ Today', estimatedMinutes: 5, suppressExecutionCards: false, steps: [] });
 
   const badgeBg = health.status === 'CRITICAL' ? '#f4cccc' : (health.status === 'WARN' ? '#fce5cd' : '#d9ead3');
   const badgeFg = health.status === 'CRITICAL' ? '#990000' : (health.status === 'WARN' ? '#7f6000' : '#274e13');
@@ -17447,7 +17455,7 @@ function buildActionCockpitHtml(params) {
   const condBorder = conductor.severity === 'CRITICAL' ? '#dc2626' : (conductor.severity === 'ACTION' ? '#16a34a' : (conductor.severity === 'INFO' ? '#2563eb' : '#15803d'));
   const condStepsHtml = (conductor.steps || []).map((st, idx) => `<li>${esc(scrubRawAccountNumbersInText(st))}</li>`).join('');
 
-  const queueCardsHtml = (queue.queueItems || []).slice(0, 6).map(item => {
+  const renderQueueCard = (item) => {
     const safeAcct = scrubRawAccountNumbersInText(String(item.accountId || ''));
     const friendlyRaw = acctNameMap[item.accountId] ? `${acctNameMap[item.accountId]} (${safeAcct})` : safeAcct;
     const friendlyLabel = scrubRawAccountNumbersInText(friendlyRaw);
@@ -17458,6 +17466,7 @@ function buildActionCockpitHtml(params) {
     const isUpcomingWave = item.actionMode === 'SCHEDULED_UPCOMING';
     const isDueWave = item.sourceType === 'STAGED_WAVE' && !isUpcomingWave;
     const canInlineTicket = !conductor.suppressExecutionCards && !isPlaced && !isUpcomingWave && !isDueWave && item.priority !== 'HOLD' && item.deployableCash > 0;
+    const waveMenuLbl = typeof getMenuLabel === 'function' ? getMenuLabel('GET_WAVE_ORDERS', "Get today's wave orders") : "Get today's wave orders";
     return `
       <div style="border:1px solid #d1d5db; border-left:4px solid ${item.priority === 'HOLD' ? '#c62828' : (isUpcomingWave ? '#64748b' : '#1b365d')}; border-radius:4px; padding:8px; margin-bottom:8px; background:#fff;">
         <div style="font-size:11.5px; font-weight:bold; color:#1b365d;">[${esc(item.priority)}] ${esc(friendlyLabel)} &bull; $${Number(item.deployableCash || 0).toFixed(0)}</div>
@@ -17470,10 +17479,27 @@ function buildActionCockpitHtml(params) {
              <button onclick="markPlaced('${esc(safeAcct)}','${esc(safeTicker.split('(')[0])}',${Number(item.deployableCash || 0)})" style="font-size:11px; padding:3px 7px; background:#1b365d; color:#fff; border:none; border-radius:3px; cursor:pointer;">I Placed This ✓ (48h)</button>
              ${effectivePhase4Active ? `<button onclick="parkForWave('${esc(safeAcct)}')" style="font-size:11px; padding:3px 7px; background:#b45309; color:#fff; border:none; border-radius:3px; cursor:pointer;">Park for Next Wave &#128467;</button>` : ''}
            </div>`
-        : (isDueWave ? `<button onclick="openStagedWavePlan()" style="font-size:11px; padding:3px 8px; background:#15803d; color:#fff; border:none; border-radius:3px; cursor:pointer;">Open Tab 09 Wave</button>` : '')}
+        : (isDueWave
+          ? `<div>
+               <button onclick="openStagedWavePlan()" style="font-size:11px; padding:3px 8px; background:#15803d; color:#fff; border:none; border-radius:3px; cursor:pointer;">${esc(waveMenuLbl)} &rarr;</button>
+               <div style="font-size:10.5px; color:#4b5563; margin-top:3px;">Completes automatically after the next-morning sync. No need to mark it.</div>
+             </div>`
+          : '')}
       </div>
     `;
-  }).join('') || '<div style="font-size:12px; color:#6b7280;">All cash deployed ($0 waiting). You are all caught up!</div>';
+  };
+  const visibleQueueItems = (queue.queueItems || []).slice(0, 8);
+  const waveGroupItems = visibleQueueItems.filter(it => it && (it.sourceType === 'STAGED_WAVE' || it.actionMode === 'SCHEDULED_UPCOMING'));
+  const otherCashItems = visibleQueueItems.filter(it => it && it.sourceType !== 'STAGED_WAVE' && it.actionMode !== 'SCHEDULED_UPCOMING');
+  const queueSectionsHtml = [
+    waveGroupItems.length > 0
+      ? `<div style="font-size:11px; font-weight:bold; color:#334e68; margin:4px 0;">Wave plan</div>${waveGroupItems.map(renderQueueCard).join('')}`
+      : '',
+    otherCashItems.length > 0
+      ? `<div style="font-size:11px; font-weight:bold; color:#334e68; margin:6px 0 4px 0;">Other cash &amp; dividends</div>${otherCashItems.map(renderQueueCard).join('')}`
+      : ''
+  ].filter(Boolean).join('');
+  const queueCardsHtml = queueSectionsHtml || '<div style="font-size:12px; color:#6b7280;">All cash deployed ($0 waiting). You are all caught up!</div>';
 
   const pendingTaxableSales30d = typeof getUnreconciledSales === 'function'
     ? getUnreconciledSales(txnsList, 30, accountsList)
@@ -17527,7 +17553,7 @@ function buildActionCockpitHtml(params) {
   const html = `
     <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif; padding:10px; color:#111827; font-size:12px;">
       <div style="background:#1b365d; color:#fff; padding:10px 12px; border-radius:5px; margin-bottom:8px;">
-        <div style="font-size:14px; font-weight:bold;">⚡ Portfolio OS Action Cockpit</div>
+        <div style="font-size:14px; font-weight:bold;">⚡ Today</div>
         <div style="font-size:11px; opacity:0.9;">v${esc(CONFIG.VERSION)} &bull; 0.25% Robo Fee Avoided: <strong>${esc(annualFeeAvoidedDisplay)}</strong></div>
       </div>
 
@@ -17542,10 +17568,11 @@ function buildActionCockpitHtml(params) {
             <button onclick="copyZeroPiiAiPrompt()" style="font-size:11px; font-weight:bold; padding:4px 9px; background:#4338ca; color:#fff; border:none; border-radius:3px; cursor:pointer;">Copy Zero-PII AI Prompt</button>
           </div>
           <div id="aiCopyStatus" style="font-size:10.5px; color:#15803d; margin-top:3px; min-height:14px;"></div>
+          <div style="font-size:10px; color:#475569; margin:2px 0 4px 0;">Shares your balances, holdings and recent trades. No names, emails or account numbers. If the AI disagrees with ⚡ Today, follow ⚡ Today.</div>
           <details id="aiAdvDetails" style="margin-top:2px; font-size:10px; color:#475569;">
             <summary style="cursor:pointer;">Advanced privacy &amp; prompt preview</summary>
             <label style="display:inline-flex; align-items:center; gap:4px; margin:4px 0;">
-              <input type="checkbox" id="aiScaleChk" /> Scale dollar amounts (0.418x) instead of exact tax brackets
+              <input type="checkbox" id="aiScaleChk" /> Hide my real dollar amounts (scaled)
             </label>
             <textarea id="aiOut" rows="4" readonly placeholder="Copied Zero-PII prompt preview appears here..." style="width:100%; box-sizing:border-box; font-size:10px; margin-top:3px; padding:4px;"></textarea>
           </details>
@@ -17560,7 +17587,7 @@ function buildActionCockpitHtml(params) {
       </div>
       ${wrongLotHtml}
 
-      <div style="font-weight:bold; color:#1b365d; margin-bottom:6px;">1. Detected Cash &amp; Staged Wave Queue ($${Math.round(queue.totalDeployableUsd || 0).toLocaleString()})</div>
+      <div style="font-weight:bold; color:#1b365d; margin-bottom:6px;">1. Money waiting to be invested ($${Math.round(queue.totalDeployableUsd || 0).toLocaleString()})</div>
       ${queueCardsHtml}
       <div id="beginnerCardOut" style="display:none; margin:6px 0;"></div>
       <pre id="ticketOut" style="display:none; white-space:pre-wrap; font-size:10.5px; background:#f8fafc; border:1px solid #cbd5e1; padding:7px; border-radius:4px; margin:6px 0;"></pre>
@@ -17601,13 +17628,13 @@ function buildActionCockpitHtml(params) {
       <div id="savOut" style="font-size:11px; background:#f8fafc; padding:6px; border:1px solid #e5e7eb; border-radius:4px; min-height:24px;">Enter monthly savings &amp; click Route ACH.</div>
 
       <hr style="border:none; border-top:1px solid #e5e7eb; margin:10px 0;" />
-      <div style="font-weight:bold; color:#1b365d; margin-bottom:4px;">3. 1-Click Lump-Sum Stager (&gt;= $10k)</div>
+      <div style="font-weight:bold; color:#1b365d; margin-bottom:4px;">3. Lump-sum: invest now or spread it out? (preview only, nothing is saved)</div>
       <div style="display:flex; gap:4px; margin-bottom:6px;">
         <input id="lsAmt" type="number" value="40000" style="width:95px; padding:4px;" />
         <select id="lsWaves" style="padding:4px;"><option value="3">3 mo</option><option value="4" selected>4 mo</option><option value="6">6 mo</option></select>
         <button onclick="previewLs()" style="padding:4px 6px; background:#334e68; color:#fff; border:none; border-radius:3px; cursor:pointer;">Compare</button>
       </div>
-      <div id="lsOut" style="font-size:11px; background:#f8fafc; padding:6px; border:1px solid #e5e7eb; border-radius:4px; min-height:24px;">Compare Deploy Today vs Auto-Stage mid-week waves.</div>
+      <div id="lsOut" style="font-size:11px; background:#f8fafc; padding:6px; border:1px solid #e5e7eb; border-radius:4px; min-height:24px;">Compare Deploy Today vs staggered monthly tranches (preview only).</div>
     </div>
     <script>
       function previewBeginnerCard(acct, amt) {
@@ -17660,7 +17687,7 @@ function buildActionCockpitHtml(params) {
         google.script.run.withSuccessHandler(function(msg){
           var outEl = document.getElementById('csvOut');
           if (String(msg || '').indexOf('[APPLIED') === 0) {
-            outEl.innerText = msg + ' — Refreshing Cockpit...';
+            outEl.innerText = msg + ' — Refreshing...';
             setTimeout(function(){ google.script.run.menuOpenActionCockpit(); }, 600);
           } else {
             outEl.innerText = msg;
@@ -17746,13 +17773,8 @@ function buildActionCockpitHtml(params) {
         var amt = parseFloat(document.getElementById('lsAmt').value) || 0;
         var w = parseInt(document.getElementById('lsWaves').value, 10) || 4;
         google.script.run.withSuccessHandler(function(res){
-          document.getElementById('lsOut').innerHTML = res.summary + '<br><button onclick="commitLs()" style="margin-top:4px;padding:3px 8px;background:#1b365d;color:#fff;border:none;border-radius:3px;">Save Auto-Staged Plan</button>';
+          document.getElementById('lsOut').innerText = res.summary;
         }).cockpitPreviewLumpSum(amt, w);
-      }
-      function commitLs() {
-        var amt = parseFloat(document.getElementById('lsAmt').value) || 0;
-        var w = parseInt(document.getElementById('lsWaves').value, 10) || 4;
-        google.script.run.withSuccessHandler(function(msg){ document.getElementById('lsOut').innerText = msg; }).cockpitCommitStagedPlan(amt, w);
       }
     </script>
   `;
@@ -17843,7 +17865,7 @@ function menuOpenActionCockpit() {
     if (tSh && typeof healNonTaxableUnreconciledSales === 'function') healNonTaxableUnreconciledSales(tSh, accts);
   } catch (e) { }
   const res = buildActionCockpitHtml({ ss });
-  ui.showSidebar(HtmlService.createHtmlOutput(res.html).setTitle('Portfolio OS Action Cockpit'));
+  ui.showSidebar(HtmlService.createHtmlOutput(res.html).setTitle('Today: what to do now'));
 }
 
 function cockpitMarkOrderPlaced(payload) {
@@ -18326,7 +18348,7 @@ function cockpitApplyArchetypeWizard(payload) {
   const res = applyArchetypeSetupToWorkbook(ss, Object.assign({}, payload || {}, { dryRun: false }));
   if (!res.applied) return res.error || 'Setup not applied.';
   const lbl = typeof getMenuLabel === 'function' ? getMenuLabel('UPGRADE_LAYOUTS_SAFE', 'Upgrade layouts safely (keeps lots)') : 'Upgrade layouts safely (keeps lots)';
-  return `APPLIED: ${res.summary}\nLoaded Quick Lots: ${res.loadedQuickLotsCount || 0}\nSHA-256: ${String(res.configSha256 || '').slice(0, 12)}\nTip: Click [⚡ Cockpit] anytime to deploy cash.`;
+  return `APPLIED: ${res.summary}\nLoaded Quick Lots: ${res.loadedQuickLotsCount || 0}\nSHA-256: ${String(res.configSha256 || '').slice(0, 12)}\nTip: Click [⚡ Today] anytime to deploy cash.`;
 }
 
 function _loadMenuPlannerLiveInputs(ss) {
@@ -18690,7 +18712,17 @@ function runAllAcceptanceTests(headless) {
       _runIsolatedTest('T190', 'UX-ITER-02: Native Fidelity/Schwab Preamble Lot CSV Auto-Match & Cockpit Drawer UX', _testT190_UxIter02NativeCustodianLotCsvPreambleAndCockpitDrawer),
       _runIsolatedTest('T191', 'UX-ITER-03: onOpen(e) AuthMode.NONE & Throwing Sheet-Read Menu Resilience', _testT191_UxIter03OnOpenAuthModeNoneMenuResilience),
       _runIsolatedTest('T192', 'UX-ITER-04: Tax-Exempt Qualified Sales Auto-Heal, Blocker Scoping & 1-Click Sale Resolver', _testT192_UxIter04QualifiedSalesExemptAndCockpitOneClickSaleResolver),
-      _runIsolatedTest('T193', 'UX-ITER-05: 1-Click Top-Card AI Coach, MMF Sweep Provenance & Wave Cash Parker', _testT193_UxIter05OneClickAiCoachAndSwvxxWaveCashProvenance)
+      _runIsolatedTest('T193', 'UX-ITER-05: 1-Click Top-Card AI Coach, MMF Sweep Provenance & Wave Cash Parker', _testT193_UxIter05OneClickAiCoachAndSwvxxWaveCashProvenance),
+      _runIsolatedTest('T194', 'CT-01: Single Source of Truth for Tab 09 Wave Status (Values Only, No Formulas)', _testT194_Ct01SingleWaveStatusSourceValuesOnly),
+      _runIsolatedTest('T195', 'CT-02: Preview-Only Lump-Sum Stager & Default Stage 4 Plan Retention', _testT195_Ct02LumpSumPreviewOnlyAndDefaultPlanRetention),
+      _runIsolatedTest('T196', 'CT-03: Today Queue Split (Wave plan vs Other cash & dividends) & Sync Note', _testT196_Ct03QueueSplitAndWaveAutoCompletionNote),
+      _runIsolatedTest('T197', 'CT-04: Single Wave Action Name ("Get today\'s wave orders") & Conductor Paths', _testT197_Ct04UnifiedWaveOrderActionName),
+      _runIsolatedTest('T198', 'CT-05/07: Non-Directive Tab 09 Banners, Dynamic Floor KPI & Menu De-Duplication', _testT198_Ct05And07NonDirectiveTab09AndMenuDedup),
+      _runIsolatedTest('T199', 'CT-06: Today Surface Renames & Zero User-Facing "Cockpit" Strings', _testT199_Ct06SurfaceRenamesZeroUserFacingCockpit),
+      _runIsolatedTest('T200', 'CT-08: Default PHASE4_ACTIVE=false & Policy Preservation Across Tab Rebuild', _testT200_Ct08Phase4DefaultFalseAndPolicyPreservation),
+      _runIsolatedTest('T201', 'CT-09: Tab 09 Dynamic Custom Waves Rendering & Derived Phase 5 Date', _testT201_Ct09Tab09CustomWaveDefinitionsDynamicRender),
+      _runIsolatedTest('T202', 'AI-01/02: Today Conductor Parity & Scaled-Dollars State Invariance', _testT202_Ai01And02ConductorParityAndScaledInvariance),
+      _runIsolatedTest('T203', 'AI-03/04/05: Grounded Menu Labels, Dynamic Policy Rules & Trust Disclosure', _testT203_Ai03To05MenuLabelsDynamicPolicyAndTrustLine)
     ];
   } finally {
     __POS_UNIT_TEST_ISOLATION__ = false;
@@ -20619,6 +20651,7 @@ function _mkFullMockSheet(initRows) {
   const arr = (initRows || []).map(r => r.slice());
   const formulas = {};
   const bgs = {};
+  const notes = {};
   const ensureCell = (r, c) => {
     while (arr.length <= r) arr.push([]);
     while (arr[r].length <= c) arr[r].push('');
@@ -20642,11 +20675,20 @@ function _mkFullMockSheet(initRows) {
       setVerticalAlignment: () => chain,
       setHorizontalAlignment: () => chain,
       setNumberFormat: () => chain,
+      setDataValidation: () => chain,
+      setBorder: () => chain,
+      setNote: (n) => {
+        notes[`${r1}:${c1}`] = String(n || '');
+        return chain;
+      },
+      getNote: () => notes[`${r1}:${c1}`] || '',
+      getFormula: () => formulas[`${r1}:${c1}`] || '',
       clearContent: () => {
         for (let i = 0; i < (nr || 1); i++) {
           for (let j = 0; j < (nc || 1); j++) {
             ensureCell(r1 - 1 + i, c1 - 1 + j);
             arr[r1 - 1 + i][c1 - 1 + j] = '';
+            delete formulas[`${r1 + i}:${c1 + j}`];
           }
         }
         return chain;
@@ -20654,6 +20696,7 @@ function _mkFullMockSheet(initRows) {
       setValue: (v) => {
         ensureCell(r1 - 1, c1 - 1);
         arr[r1 - 1][c1 - 1] = v;
+        delete formulas[`${r1}:${c1}`];
         return chain;
       },
       setFormula: (f) => {
@@ -20667,6 +20710,7 @@ function _mkFullMockSheet(initRows) {
           for (let j = 0; j < vals[i].length; j++) {
             ensureCell(r1 - 1 + i, c1 - 1 + j);
             arr[r1 - 1 + i][c1 - 1 + j] = vals[i][j];
+            delete formulas[`${r1 + i}:${c1 + j}`];
           }
         }
         return chain;
@@ -20690,6 +20734,8 @@ function _mkFullMockSheet(initRows) {
     _arr: arr,
     _bgs: bgs,
     _formulas: formulas,
+    _notes: notes,
+    clear: () => { arr.length = 0; for (const k of Object.keys(formulas)) delete formulas[k]; for (const k of Object.keys(bgs)) delete bgs[k]; },
     getMaxRows: () => Math.max(55, arr.length),
     getMaxColumns: () => arr.reduce((m, r) => Math.max(m, Array.isArray(r) ? r.length : 0), 6),
     getLastRow: () => arr.length,
@@ -20700,6 +20746,10 @@ function _mkFullMockSheet(initRows) {
     deleteColumns: () => { },
     setRowHeight: () => { },
     setColumnWidth: () => { },
+    autoResizeColumns: () => { },
+    setFrozenRows: () => { },
+    setConditionalFormatRules: () => { },
+    setTabColor: () => { },
     getDataRange: () => mkRange(1, 1, Math.max(1, arr.length), arr.reduce((m, r) => Math.max(m, Array.isArray(r) ? r.length : 0), 14)),
     getRange: (r1, c1, nr, nc) => {
       if (typeof r1 === 'string') {
@@ -21848,16 +21898,16 @@ function _testT83_EnhE2ActionCockpitHtmlAndZeroPii() {
 
   const passed = res.zeroPiiClean &&
     !res.html.includes('Z12345678') &&
-    res.html.includes('Portfolio OS Action Cockpit') &&
+    res.html.includes('⚡ Today') &&
     res.html.includes('$3,960/yr') &&
     res.html.includes('Route ACH') &&
-    res.html.includes('1-Click Lump-Sum Stager');
+    res.html.includes('Lump-sum: invest now or spread it out?');
 
   return {
     id: 'T83',
-    name: 'ENH-E2: Docked Action Cockpit HTML Zero-PII & Submenus',
+    name: 'ENH-E2: Docked Today Sidebar HTML Zero-PII & Submenus',
     passed,
-    expected: 'ZeroPII=true, HasFee($3,960/yr)+RouteACH+LumpSumStager',
+    expected: 'ZeroPII=true, HasFee($3,960/yr)+RouteACH+LumpSumPreview',
     actual: `Clean=${res.zeroPiiClean}, Len=${res.html.length}`
   };
 }
@@ -23500,19 +23550,20 @@ function _testT135_Ux03SimplifiedMenuAndAllHandlersResolve() {
     .map(it => it.label)
     .filter(lbl => /^\d+\.\s/.test(lbl));
 
-  const passed = spec.topLevelActions.length === 2 &&
+  const passed = spec.topLevelActions.length === 3 &&
     spec.topLevelSubmenus.length === 2 &&
     spec.topLevelActions[0].label === '▶ Do my routine' &&
-    spec.topLevelActions[1].label === '⚡ Cockpit' &&
+    spec.topLevelActions[1].label === '⚡ Today' &&
+    spec.topLevelActions[2].label === "Get today's wave orders" &&
     spec.advancedMenuLabel === 'All tools (advanced)' &&
     allItems.length >= 35 &&
     missingHandlers.length === 0 &&
     legacyNumberedLabels.length === 0;
   return {
     id: 'T135',
-    name: 'UX-03: 4-Item Verb-First Menu, CONFIG.MENU_IDS & 100% Handler Resolution',
+    name: 'UX-03: 5-Item Verb-First Menu, CONFIG.MENU_IDS & 100% Handler Resolution',
     passed,
-    expected: '4 TopItems, AllToolsSubmenu, >=35 Handlers All Resolve, 0 Numbered Labels',
+    expected: '5 TopItems, AllToolsSubmenu, >=35 Handlers All Resolve, 0 Numbered Labels',
     actual: `Top=${spec.topLevelActions.length + spec.topLevelSubmenus.length}, Items=${allItems.length}, Missing=${missingHandlers.length}, Numbered=${legacyNumberedLabels.length}`
   };
 }
@@ -26066,7 +26117,7 @@ function _testT191_UxIter03OnOpenAuthModeNoneMenuResilience() {
     specOk = Boolean(
       spec &&
       Array.isArray(spec.topLevelActions) &&
-      spec.topLevelActions.length === 2 &&
+      spec.topLevelActions.length === 3 &&
       runCoreItem &&
       /T1-T\d+/.test(String(runCoreItem.label || ''))
     );
@@ -26327,6 +26378,543 @@ function _testT193_UxIter05OneClickAiCoachAndSwvxxWaveCashProvenance() {
   };
 }
 
+function _withMockBuilderSpreadsheetEnv(fn) {
+  const prevIsolation = typeof __POS_UNIT_TEST_ISOLATION__ !== 'undefined' ? __POS_UNIT_TEST_ISOLATION__ : false;
+  const prevSa = typeof SpreadsheetApp !== 'undefined' ? SpreadsheetApp : undefined;
+  const cfChain = {
+    whenTextEqualTo: () => cfChain,
+    whenTextContains: () => cfChain,
+    whenTextStartsWith: () => cfChain,
+    setBackground: () => cfChain,
+    setFontColor: () => cfChain,
+    setRanges: () => cfChain,
+    build: () => ({})
+  };
+  const dvChain = {
+    requireValueInList: () => dvChain,
+    build: () => ({})
+  };
+  try {
+    globalThis.SpreadsheetApp = {
+      newConditionalFormatRule: () => cfChain,
+      newDataValidation: () => dvChain,
+      getUi: () => ({ ButtonSet: { OK: 'OK', YES_NO: 'YES_NO' }, Button: { OK: 'OK', YES: 'YES' }, alert: () => 'OK' })
+    };
+    return fn();
+  } finally {
+    __POS_UNIT_TEST_ISOLATION__ = prevIsolation;
+    if (prevSa === undefined) delete globalThis.SpreadsheetApp;
+    else globalThis.SpreadsheetApp = prevSa;
+  }
+}
+
+function _mkAccountsSheetFromRegistry(accts) {
+  const rows = [['Account_ID', 'Account_Name', 'Custodian', 'Masked_Num', 'Owner', 'Owner_Age', 'Tax_Bucket', 'SpecID', 'DRIP_Off', 'AutoBuy_Off', 'Plan_Cleared', 'Hist_30d', 'Frac', 'Gate', 'SF_ID'], ['H2'], ['H3']];
+  for (const a of (accts || [])) {
+    rows.push([
+      a.accountId, a.accountName || a.accountId, a.custodian || 'Generic', a.accountNumber || '...0001',
+      a.owner || 'Primary', a.ownerAge || 45, a.taxBucket || 'Taxable',
+      a.specIdActive !== false, a.dripDisabled !== false, a.autoEtfBuysDisabled !== false,
+      a.planMenuCleared !== false, a.history30dLogged !== false, Boolean(a.fractionalSupported), 'CLEARED', ''
+    ]);
+  }
+  return _mkFullMockSheet(rows);
+}
+
+function _mkHoldingsSheetFromLots(lots) {
+  const rows = [['Lot_ID', 'Account_ID', 'Tax_Bucket', 'Ticker', 'Slot_ID', 'Shares', 'Price', 'MV', 'Basis', 'Cost_Per_Sh', 'Acq_Date', 'Days', 'Term', 'GL$', 'GL%', 'Wash', 'Action', 'Notes', 'Recon', 'SyncTs'], ['H2'], ['H3']];
+  for (const l of (lots || [])) {
+    rows.push([
+      l.lotId || 'L1', l.accountId, l.taxBucket, l.ticker, l.slotId,
+      l.shares || 1, l.price || 100, l.marketValue || 0, l.costBasis || l.marketValue || 0,
+      l.shares > 0 ? (l.costBasis || l.marketValue || 0) / l.shares : 0, l.acquisitionDate || '2025-01-01',
+      l.daysHeld || 400, 'Long-Term', 0, 0, false, 'HOLD_POLICY', '', 'OK', ''
+    ]);
+  }
+  return _mkFullMockSheet(rows);
+}
+
+function _testT194_Ct01SingleWaveStatusSourceValuesOnly() {
+  const demo = buildSyntheticDemoHouseholdFixture();
+  const demoTab09 = _mkFullMockSheet([]);
+  const demoAcctSh = _mkAccountsSheetFromRegistry(demo.accounts);
+  const demoHoldSh = _mkHoldingsSheetFromLots(demo.lots);
+  const demoSs = {
+    setNamedRange: () => { },
+    getSheetByName: (n) => n === CONFIG.TABS.STAGED_DEPLOYMENT_PLAN ? demoTab09 : (n === CONFIG.TABS.ACCOUNTS_MASTER ? demoAcctSh : (n === CONFIG.TABS.HOLDINGS_LOTS ? demoHoldSh : null))
+  };
+  Object.defineProperty(demoTab09, 'getParent', { value: () => demoSs, configurable: true });
+
+  const full11Accts = CONFIG.DEFAULT_ACCOUNTS.map(a => Object.assign({}, a, { phase0Cleared: true }));
+  const full11Holdings = [
+    _mockHolding('ACCT-HSA-01', 'Tax-Free', 'AVUV', 'EQ_US_SCV', 19288),
+    _mockHolding('ACCT-ROTH-01', 'Tax-Free', 'SCHP', 'FI_TIPS', 138757),
+    _mockHolding('ACCT-ROTH-02', 'Tax-Free', 'AVLV', 'EQ_US_LCV', 42037),
+    _mockHolding('ACCT-TRAD-01', 'Tax-Deferred', 'SCHR', 'FI_TREAS', 150000),
+    _mockHolding('ACCT-ROTH-02', 'Tax-Free', 'AVUV', 'EQ_US_SCV', 120000),
+    _mockHolding('ACCT-TAX-01', 'Taxable', 'VTI', 'EQ_US_CORE', 120000),
+    _mockHolding('ACCT-TAX-01', 'Taxable', 'CASH_P4', 'CASH_P4', 520000)
+  ];
+  const fullTab09 = _mkFullMockSheet([]);
+  const fullAcctSh = _mkAccountsSheetFromRegistry(full11Accts);
+  const fullHoldSh = _mkHoldingsSheetFromLots(full11Holdings);
+  const fullSs = {
+    setNamedRange: () => { },
+    getSheetByName: (n) => n === CONFIG.TABS.STAGED_DEPLOYMENT_PLAN ? fullTab09 : (n === CONFIG.TABS.ACCOUNTS_MASTER ? fullAcctSh : (n === CONFIG.TABS.HOLDINGS_LOTS ? fullHoldSh : null))
+  };
+  Object.defineProperty(fullTab09, 'getParent', { value: () => fullSs, configurable: true });
+
+  _withMockBuilderSpreadsheetEnv(() => {
+    _buildStagedDeploymentPlanTab(demoTab09, demo.accounts, { holdings: demo.lots });
+    _buildStagedDeploymentPlanTab(fullTab09, full11Accts, { holdings: full11Holdings });
+  });
+
+  const demoEval = evaluateStagedWaveStatuses(demo.lots, demo.accounts);
+  const fullEval = evaluateStagedWaveStatuses(full11Holdings, full11Accts);
+
+  const demoColE = demoTab09.getRange(8, 5, 8, 1).getValues().map(r => r[0]);
+  const fullColE = fullTab09.getRange(8, 5, 8, 1).getValues().map(r => r[0]);
+  const demoMatch = demoEval.waves.every((w, i) => w.status === demoColE[i]);
+  const fullMatch = fullEval.waves.every((w, i) => w.status === fullColE[i]);
+  let noFormulas = true;
+  for (let r = 8; r <= 16; r++) {
+    const f1 = demoTab09.getRange(r, 5).getFormula();
+    const f2 = fullTab09.getRange(r, 5).getFormula();
+    const v1 = String(demoTab09.getRange(r, 5).getValue() || '');
+    const v2 = String(fullTab09.getRange(r, 5).getValue() || '');
+    if (f1 || f2 || v1.startsWith('=') || v2.startsWith('=')) noFormulas = false;
+  }
+  const e7NoteOk = demoTab09.getRange('E7').getNote() === 'Live Status (updated by sync)';
+
+  const passed = demoMatch && fullMatch && noFormulas && e7NoteOk;
+  return {
+    id: 'T194',
+    name: 'CT-01: Single Source of Truth for Tab 09 Wave Status (Values Only, No Formulas)',
+    passed,
+    expected: 'DemoE8:E15===eval, Full11E8:E15===eval, ZeroFormulasInE8:E16, E7Note=Live Status (updated by sync)',
+    actual: `DemoMatch=${demoMatch}, FullMatch=${fullMatch}, NoFormulas=${noFormulas}, E7Note=${demoTab09.getRange('E7').getNote()}`
+  };
+}
+
+function _testT195_Ct02LumpSumPreviewOnlyAndDefaultPlanRetention() {
+  const accounts = CONFIG.DEFAULT_ACCOUNTS.map(a => Object.assign({}, a, { phase0Cleared: true }));
+  const cockpit = buildActionCockpitHtml({
+    accounts,
+    holdings: [_mockHolding('ACCT-TAX-02', 'Taxable', 'CASH_CONTRIB', 'CASH_CONTRIB', 3500)],
+    txns: [],
+    prices: CONFIG.REFERENCE_PRICES,
+    health: { status: 'OK', bannerBadge: 'GREEN', checks: [] },
+    wrongLot: { hasWrongLotAlert: false, alerts: [] }
+  });
+  const propsStore = {};
+  const cmpWithWave = buildLumpSumStagingComparison({
+    amountUsd: 40000,
+    waveCount: 4,
+    accounts,
+    holdings: [_mockHolding('ACCT-TAX-02', 'Taxable', 'VTI', 'EQ_US_CORE', 100000)],
+    prices: CONFIG.REFERENCE_PRICES,
+    isPhase4Active: true
+  });
+  const cmpNoWave = buildLumpSumStagingComparison({
+    amountUsd: 40000,
+    waveCount: 4,
+    accounts,
+    holdings: [_mockHolding('ACCT-TAX-02', 'Taxable', 'VTI', 'EQ_US_CORE', 100000)],
+    prices: CONFIG.REFERENCE_PRICES,
+    isPhase4Active: false
+  });
+  commitAutoStagedLumpSumPlan({ comparison: cmpNoWave, propsOverride: propsStore });
+  const listedPlans = listSavedDeploymentPlans(null, propsStore);
+
+  const htmlOk = !cockpit.html.includes('commitLs') &&
+    !cockpit.html.includes('Save Auto-Staged Plan') &&
+    cockpit.html.includes('Lump-sum: invest now or spread it out? (preview only, nothing is saved)');
+  const summaryOk = cmpWithWave.summary.includes('To actually stage it, add the tranches to your wave plan (Tab 09).') &&
+    cmpNoWave.summary.endsWith('or invest it via the cash card above.');
+  const plansOk = listedPlans.length === 2 &&
+    listedPlans.some(p => p && p.planId === 'STAGE4_PHASE4_DEFAULT') &&
+    listedPlans.some(p => p && String(p.planId || '').startsWith('LUMP_SUM_'));
+
+  const passed = htmlOk && summaryOk && plansOk;
+  return {
+    id: 'T195',
+    name: 'CT-02: Preview-Only Lump-Sum Stager & Default Stage 4 Plan Retention',
+    passed,
+    expected: 'NoCommitLsOrSaveBtn, CompareEndingsOk, listSavedDeploymentPlans=2(incl STAGE4_PHASE4_DEFAULT)',
+    actual: `HtmlOk=${htmlOk}, SummaryOk=${summaryOk}, Plans=${listedPlans.length}(${listedPlans.map(p => p.planId).join(',')})`
+  };
+}
+
+function _testT196_Ct03QueueSplitAndWaveAutoCompletionNote() {
+  const accounts = CONFIG.DEFAULT_ACCOUNTS.map(a => Object.assign({}, a, { phase0Cleared: true }));
+  const queue = {
+    totalDeployableUsd: 203500,
+    queueItems: [
+      {
+        accountId: 'ACCT-TAX-02',
+        priority: 'P1',
+        sourceType: 'CASH_CONTRIB',
+        deployableCash: 3500,
+        targetTicker: 'VXUS',
+        statusNote: 'New contribution cash ($3,500) -> 5-BDay window'
+      },
+      {
+        accountId: 'STAGED_WAVE_2',
+        priority: 'P1',
+        sourceType: 'STAGED_WAVE',
+        actionMode: 'WAVE_TRADE_TODAY',
+        deployableCash: 200000,
+        targetTicker: 'WAVE_2',
+        waveNumber: 2,
+        statusNote: 'Wave 2 trade day'
+      }
+    ]
+  };
+  const cockpit = buildActionCockpitHtml({
+    accounts,
+    holdings: [_mockHolding('ACCT-TAX-02', 'Taxable', 'CASH_CONTRIB', 'CASH_CONTRIB', 3500)],
+    txns: [],
+    queue,
+    conductor: {
+      state: 'ACTION_DUE_TODAY',
+      severity: 'ACTION',
+      headline: 'Wave 2 + Taxable Cash Due',
+      whereToGoFirst: '⚡ Today',
+      estimatedMinutes: 5,
+      suppressExecutionCards: false,
+      steps: ['Review both queues below.']
+    },
+    health: { status: 'OK', bannerBadge: 'GREEN', checks: [] },
+    wrongLot: { hasWrongLotAlert: false, alerts: [] }
+  });
+
+  const waveIdx = cockpit.html.indexOf('Wave plan');
+  const otherIdx = cockpit.html.indexOf('Other cash &amp; dividends');
+  const passed = cockpit.zeroPiiClean &&
+    cockpit.html.includes('1. Money waiting to be invested') &&
+    waveIdx >= 0 &&
+    otherIdx > waveIdx &&
+    cockpit.html.includes("Get today's wave orders &rarr;") &&
+    cockpit.html.includes('Completes automatically after the next-morning sync. No need to mark it.');
+  return {
+    id: 'T196',
+    name: 'CT-03: Today Queue Split (Wave plan vs Other cash & dividends) & Sync Note',
+    passed,
+    expected: 'WavePlanBeforeOtherCash=true, HasAutoCompleteNote=true, HasWaveButton=true',
+    actual: `WaveIdx=${waveIdx}, OtherIdx=${otherIdx}, HasNote=${cockpit.html.includes('Completes automatically')}`
+  };
+}
+
+function _testT197_Ct04UnifiedWaveOrderActionName() {
+  const accounts = CONFIG.DEFAULT_ACCOUNTS.map(a => Object.assign({}, a, { phase0Cleared: true }));
+  const w1DoneHoldings = [
+    _mockHolding('ACCT-HSA-01', 'Tax-Free', 'AVUV', 'EQ_US_SCV', 19288),
+    _mockHolding('ACCT-ROTH-01', 'Tax-Free', 'SCHP', 'FI_TIPS', 138757),
+    _mockHolding('ACCT-ROTH-02', 'Tax-Free', 'AVLV', 'EQ_US_LCV', 42037),
+    _mockHolding('ACCT-TRAD-01', 'Tax-Deferred', 'CASH_P4', 'CASH_P4', 150000)
+  ];
+  const condT1 = evaluateOperatorNextSteps({
+    accounts,
+    holdings: w1DoneHoldings,
+    txns: [],
+    asOfDate: '2026-12-16',
+    policyParams: { PHASE4_ACTIVE: true },
+    isPhase4Active: true,
+    skipAutoRecon: true,
+    skipSpecIdCheck: true
+  });
+  const tab09 = _mkFullMockSheet([]);
+  _withMockBuilderSpreadsheetEnv(() => _buildStagedDeploymentPlanTab(tab09, accounts));
+  const plan = computeWaveTickets(2, {
+    accounts,
+    holdings: [_mockHolding('ACCT-TRAD-01', 'Tax-Deferred', 'CASH_P4', 'CASH_P4', 150000)],
+    prices: CONFIG.REFERENCE_PRICES,
+    asOfDate: '2026-12-17'
+  });
+  const email = renderStagedWaveEmailHtml({ plan, milestone: 'T_0', evalDateIso: '2026-12-17' });
+  const combined = JSON.stringify({ condT1, tab09Arr: tab09._arr, htmlBody: email.htmlBody });
+
+  const noOldLabel = !combined.includes('Generate Staged Wave Order Tickets');
+  const directStepOk = (condT1.steps || []).some(s => String(s).includes("Click Portfolio OS -> [Get today's wave orders]"));
+  const passed = noOldLabel && directStepOk && !email.htmlBody.includes('Open Tab 09 Wave');
+  return {
+    id: 'T197',
+    name: 'CT-04: Single Wave Action Name ("Get today\'s wave orders") & Conductor Paths',
+    passed,
+    expected: 'ZeroOldWaveLabel=true, DirectStepPath=true',
+    actual: `NoOld=${noOldLabel}, DirectStep=${directStepOk}`
+  };
+}
+
+function _testT198_Ct05And07NonDirectiveTab09AndMenuDedup() {
+  const tab09 = _mkFullMockSheet([]);
+  _withMockBuilderSpreadsheetEnv(() => _buildStagedDeploymentPlanTab(tab09, CONFIG.DEFAULT_ACCOUNTS));
+  const a1 = String(tab09.getRange('A1').getValue() || '');
+  const e2 = String(tab09._formulas['2:5'] || tab09.getRange('E2').getValue() || '');
+  const a19 = String(tab09.getRange('A19').getValue() || '');
+
+  const menuSpec = getPortfolioOsMenuSpec();
+  const advLabels = menuSpec.advancedGroups.reduce((acc, g) => acc.concat((g.items || []).map(i => i.label)), []);
+
+  // Verify Dashboard row 24 text builder pattern does not fail and exact header matches
+  const tab09Ok = a1.includes('WAVE PLAN & ORDER TICKETS') &&
+    a1.includes('⚡ Today') &&
+    !e2.includes('150000') &&
+    !e2.includes('PREP NEEDED') &&
+    e2.includes('Emergency floor:') &&
+    e2.includes('Waves complete automatically after sync') &&
+    a19.includes("Tickets appear here when you click Get today's wave orders (from ⚡ Today on a wave day).");
+  const menuDedupOk = !advLabels.includes('Refresh cash & dividend queue') &&
+    Boolean(CONFIG.MENU_IDS.REFRESH_INFLOW_QUEUE);
+
+  const passed = tab09Ok && menuDedupOk;
+  return {
+    id: 'T198',
+    name: 'CT-05/07: Non-Directive Tab 09 Banners, Dynamic Floor KPI & Menu De-Duplication',
+    passed,
+    expected: 'No150000Literal, NoPrepNeeded, EmergencyFloor+AutoSync, NoDuplicateRefreshQueueMenu',
+    actual: `Tab09Ok=${tab09Ok}, MenuDedupOk=${menuDedupOk}`
+  };
+}
+
+function _testT199_Ct06SurfaceRenamesZeroUserFacingCockpit() {
+  const accounts = CONFIG.DEFAULT_ACCOUNTS.map(a => Object.assign({}, a, { phase0Cleared: true }));
+  const holdings = [_mockHolding('ACCT-TAX-02', 'Taxable', 'CASH_CONTRIB', 'CASH_CONTRIB', 3500)];
+  const cockpit = buildActionCockpitHtml({
+    accounts,
+    holdings,
+    txns: [],
+    prices: CONFIG.REFERENCE_PRICES,
+    health: { status: 'OK', bannerBadge: 'GREEN', checks: [] },
+    wrongLot: { hasWrongLotAlert: false, alerts: [] }
+  });
+  const routine = buildGuidedRoutineSidebarHtml({ accounts, holdings, txns: [], prices: CONFIG.REFERENCE_PRICES, asOfDate: '2026-11-27' });
+  const visibleCockpitText = String(cockpit.html || '').replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<[^>]+>/g, ' ');
+  const visibleRoutineText = String(routine.html || '').replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<[^>]+>/g, ' ');
+  const conductorStr = JSON.stringify(cockpit.conductor || {});
+
+  const passed = CONFIG.MENU_IDS.COCKPIT === '⚡ Today' &&
+    CONFIG.PARAMS.some(row => row[0] === 'AUTO_OPEN_COCKPIT_ON_LOAD') &&
+    routine.html.includes('See everything (⚡ Today)') &&
+    !routine.html.includes('Power Cockpit') &&
+    !/Cockpit/i.test(visibleCockpitText) &&
+    !/Cockpit/i.test(visibleRoutineText) &&
+    !/Cockpit/i.test(conductorStr);
+  return {
+    id: 'T199',
+    name: 'CT-06: Today Surface Renames & Zero User-Facing "Cockpit" Strings',
+    passed,
+    expected: 'COCKPIT=⚡ Today, RoutineBtn=See everything (⚡ Today), ZeroUserFacingCockpit=true, ParamKept=true',
+    actual: `Label=${CONFIG.MENU_IDS.COCKPIT}, VisCockpitHas=${/Cockpit/i.test(visibleCockpitText)}, CondHas=${/Cockpit/i.test(conductorStr)}`
+  };
+}
+
+function _testT200_Ct08Phase4DefaultFalseAndPolicyPreservation() {
+  const defaultCfgFalse = CONFIG.PARAMS.find(r => r[0] === 'PHASE4_ACTIVE' && r[1] === false);
+  const polSheet = _mkFullMockSheet([
+    ['TARGET_EQUITY_WT', 0.70], ['TARGET_FI_WT', 0.30], ['MAX_FACTOR_SHARE_OF_EQ', 0.40],
+    ['MAX_VALUE_SHARE_OF_EQ', 0.40], ['EMERGENCY_RESERVE_FLOOR', 150000], ['PHASE4_ACTIVE', true],
+    ['HSA_COVERAGE_TYPE', 'UNKNOWN'], ['UI_MODE', 'EXPERT']
+  ]);
+  const emptyHoldSheet = _mkFullMockSheet([['H1'], ['H2'], ['H3']]);
+  const acctSheet = _mkFullMockSheet([['H1'], ['H2'], ['H3']]);
+  const govSheet = _mkFullMockSheet([['Log_ID', 'Date', 'Type', 'Summary', 'Val', 'Contrib', 'Who'], ['H2'], ['H3']]);
+  const ss = {
+    getSheetByName: (n) => n === CONFIG.TABS.POLICY_CONFIG ? polSheet
+      : (n === CONFIG.TABS.HOLDINGS_LOTS ? emptyHoldSheet
+        : (n === CONFIG.TABS.ACCOUNTS_MASTER ? acctSheet
+          : (n === CONFIG.TABS.GOVERNANCE_DECISION_LOG ? govSheet : null)))
+  };
+  const applyRes = applyArchetypeSetupToWorkbook(ss, {
+    dryRun: false, archetypeId: 'BOGLEHEAD_3_FUND', primaryCustodian: 'Fidelity'
+  });
+  const p4ValAfterWizard = polSheet._arr.find(r => r[0] === 'PHASE4_ACTIVE');
+  const demo = buildSyntheticDemoHouseholdFixture();
+  const qRes = buildUnifiedInflowQueue({
+    accounts: applyRes.starterAccounts,
+    holdings: demo.lots.filter(l => l.ticker === 'VTI'),
+    txns: [],
+    policyParams: { PHASE4_ACTIVE: p4ValAfterWizard ? p4ValAfterWizard[1] : false },
+    asOfDate: '2026-11-29',
+    persistState: false
+  });
+  const noStagedWaves = !qRes.queueItems.some(it => it.sourceType === 'STAGED_WAVE');
+
+  // Preserve PHASE4_ACTIVE = TRUE across _buildPolicyConfigTab rebuild
+  const polRebuildSh = _mkFullMockSheet([
+    ['H1'], ['H2'], ['H3'], ['Param', 'Val', 'Unit', 'Sec', 'Desc'],
+    ['PHASE4_ACTIVE', true, 'Boolean', 'Sec 12', 'Test']
+  ]);
+  const ssRebuild = { setNamedRange: () => { }, getSheetByName: () => null };
+  _withMockBuilderSpreadsheetEnv(() => _buildPolicyConfigTab(polRebuildSh, ssRebuild));
+  const preservedRow = polRebuildSh._arr.find(r => r && r[0] === 'PHASE4_ACTIVE');
+
+  const passed = Boolean(defaultCfgFalse) &&
+    applyRes.applied === true &&
+    Boolean(p4ValAfterWizard && p4ValAfterWizard[1] === false) &&
+    noStagedWaves &&
+    Boolean(preservedRow && preservedRow[1] === true);
+  return {
+    id: 'T200',
+    name: 'CT-08: Default PHASE4_ACTIVE=false & Policy Preservation Across Tab Rebuild',
+    passed,
+    expected: 'ConfigDefault=false, WizardWritesFalse=true, ZeroStagedWaves=true, RebuildPreservesTrue=true',
+    actual: `CfgFalse=${Boolean(defaultCfgFalse)}, WizVal=${p4ValAfterWizard ? p4ValAfterWizard[1] : 'MISSING'}, Preserved=${preservedRow ? preservedRow[1] : 'MISSING'}`
+  };
+}
+
+function _testT201_Ct09Tab09CustomWaveDefinitionsDynamicRender() {
+  const customWaves = [
+    { wave: 1, waveId: 'CW1', tradeDate: '2027-03-02', prepDate: '2027-03-01', weekdayLabel: 'Tue, Mar 2, 2027', title: 'Custom Wave Alpha', accountsSummary: 'ACCT-TAX-01', plannedBonds: 0, plannedEquities: 50000, holidayNote: 'Step Alpha checklist' },
+    { wave: 2, waveId: 'CW2', tradeDate: '2027-04-06', prepDate: '2027-04-05', weekdayLabel: 'Tue, Apr 6, 2027', title: 'Custom Wave Beta', accountsSummary: 'ACCT-ROTH-01', plannedBonds: 25000, plannedEquities: 25000, holidayNote: 'Step Beta checklist' },
+    { wave: 3, waveId: 'CW3', tradeDate: '2027-05-04', prepDate: '2027-05-03', weekdayLabel: 'Tue, May 4, 2027', title: 'Custom Wave Gamma', accountsSummary: 'ACCT-TAX-01', plannedBonds: 0, plannedEquities: 50000, holidayNote: 'Step Gamma checklist' }
+  ];
+  const tab09 = _mkFullMockSheet([]);
+  _withMockBuilderSpreadsheetEnv(() => _buildStagedDeploymentPlanTab(tab09, CONFIG.DEFAULT_ACCOUNTS, {
+    localHouseholdJson: { stagedDeploymentWaves: customWaves }
+  }));
+
+  const rows8To10 = tab09.getRange(8, 1, 3, 6).getValues();
+  const rows11To15 = tab09.getRange(11, 1, 5, 6).getValues();
+  const row16 = tab09.getRange(16, 1, 1, 6).getValues()[0];
+  const allTabText = JSON.stringify(tab09._arr);
+  const p5Expected = _computePhase5DateInfo('2027-05-04').displayLabel;
+
+  const titlesOk = String(rows8To10[0][2]).includes('Custom Wave Alpha') &&
+    String(rows8To10[1][2]).includes('Custom Wave Beta') &&
+    String(rows8To10[2][2]).includes('Custom Wave Gamma') &&
+    String(rows8To10[0][1]).includes('Tue, Mar 2, 2027') &&
+    String(rows8To10[2][1]).includes('Tue, May 4, 2027');
+  const blanksOk = rows11To15.every(r => r.every(c => c === ''));
+  const phase5Ok = row16[0] === 'Phase 5' && String(row16[1]).includes(p5Expected);
+  const noHardcodedNov23 = !allTabText.includes('Nov 23, 2026') && !allTabText.includes('Jul 23, 2027');
+
+  const passed = titlesOk && blanksOk && phase5Ok && noHardcodedNov23;
+  return {
+    id: 'T201',
+    name: 'CT-09: Tab 09 Dynamic Custom Waves Rendering & Derived Phase 5 Date',
+    passed,
+    expected: '3CustomRowsRendered, Rows11-15Blank, Phase5Derived(Jun 4, 2027), ZeroNov23OrJul23Literals',
+    actual: `Titles=${titlesOk}, Blanks=${blanksOk}, P5=${phase5Ok}(${row16[1]}), NoLit=${noHardcodedNov23}`
+  };
+}
+
+function _testT202_Ai01And02ConductorParityAndScaledInvariance() {
+  const accounts = CONFIG.DEFAULT_ACCOUNTS.map(a => Object.assign({}, a, { phase0Cleared: true }));
+  const holdings = [
+    _mockHolding('ACCT-TAX-02', 'Taxable', 'CASH_CONTRIB', 'CASH_CONTRIB', 12000),
+    _mockHolding('ACCT-TAX-02', 'Taxable', 'VTI', 'EQ_US_CORE', 180000)
+  ];
+  const expiredAudit = { isBlocked: true, reason: 'Expired 110d ago' };
+
+  const blockedCockpit = buildActionCockpitHtml({
+    accounts, holdings, txns: [], prices: CONFIG.REFERENCE_PRICES, specIdAudit: expiredAudit,
+    health: { status: 'OK', bannerBadge: 'GREEN', checks: [] }, recon: { reconBlockActive: false, affectedPositions: [] }
+  });
+  const blockedPrompt = buildAiCopilotPromptPack({
+    mode: 'AUTO_COACH', accounts, holdings, txns: [], specIdAudit: expiredAudit,
+    health: { status: 'OK', bannerBadge: 'GREEN', checks: [] }, recon: { reconBlockActive: false, affectedPositions: [] }
+  });
+
+  // Threshold-crossing scaled test ($12,000 * 0.418 = $5,016 -> real threshold behavior must remain identical!)
+  const cliffPack = buildAiCopilotPromptPack({
+    mode: 'AUTO_COACH', privacyMode: 'CLIFF_PRESERVING', accounts, holdings, txns: [], asOfDate: '2026-11-27',
+    policyParams: { PHASE4_ACTIVE: false },
+    health: { status: 'OK', bannerBadge: 'GREEN', checks: [] }, recon: { reconBlockActive: false, affectedPositions: [] }
+  });
+  const scaledPack = buildAiCopilotPromptPack({
+    mode: 'AUTO_COACH', privacyMode: 'HOMOMORPHIC_SCALED', accounts, holdings, txns: [], asOfDate: '2026-11-27',
+    policyParams: { PHASE4_ACTIVE: false },
+    health: { status: 'OK', bannerBadge: 'GREEN', checks: [] }, recon: { reconBlockActive: false, affectedPositions: [] }
+  });
+
+  const ai01Ok = blockedCockpit.conductor.state === 'RESOLVE_BLOCKER_FIRST' &&
+    blockedPrompt.conductorState === 'RESOLVE_BLOCKER_FIRST' &&
+    blockedPrompt.promptText.includes('The Today panel currently says: [RESOLVE_BLOCKER_FIRST]');
+  const ai02Ok = cliffPack.conductorState === scaledPack.conductorState &&
+    scaledPack.promptText.includes('Dollar amounts are scaled by an undisclosed factor. Do not quote dollar figures; describe actions and proportions only.') &&
+    blockedCockpit.html.includes('Hide my real dollar amounts (scaled)');
+
+  const passed = ai01Ok && ai02Ok;
+  return {
+    id: 'T202',
+    name: 'AI-01/02: Today Conductor Parity & Scaled-Dollars State Invariance',
+    passed,
+    expected: 'BlockedParity=RESOLVE_BLOCKER_FIRST, ScaledState===CliffState, ScaledNotice+LabelPresent',
+    actual: `AI01=${ai01Ok}(${blockedPrompt.conductorState}/${blockedCockpit.conductor.state}), AI02=${ai02Ok}(${cliffPack.conductorState}/${scaledPack.conductorState})`
+  };
+}
+
+function _testT203_Ai03To05MenuLabelsDynamicPolicyAndTrustLine() {
+  const wizPlan = buildArchetypeConfigurationPlan({
+    archetypeId: 'BOGLEHEAD_3_FUND',
+    filingStatus: 'single',
+    employmentRegime: 'W2_EMPLOYED',
+    primaryCustodian: 'Fidelity',
+    phase4Active: false,
+    unlockPhase0Confirmed: true
+  });
+  const demoHoldings = [
+    _mockHolding('ACCT-TAX-01', 'Taxable', 'VTI', 'EQ_US_CORE', 60000),
+    _mockHolding('ACCT-ROTH-01', 'Tax-Free', 'VXUS', 'EQ_INTL_CORE', 25000),
+    _mockHolding('ACCT-TRAD-01', 'Tax-Deferred', 'BND', 'FI_TOTAL', 35000)
+  ];
+  const promptPack = buildAiCopilotPromptPack({
+    mode: 'AUTO_COACH',
+    privacyMode: 'CLIFF_PRESERVING',
+    householdConfig: wizPlan.householdConfig,
+    accounts: wizPlan.starterAccounts,
+    holdings: demoHoldings,
+    txns: [],
+    policyParams: { PHASE4_ACTIVE: false },
+    asOfDate: '2026-11-27',
+    health: { status: 'OK', bannerBadge: 'GREEN', checks: [] },
+    recon: { reconBlockActive: false, affectedPositions: [] }
+  });
+  const knowledgeBundle = exportAiProjectKnowledgeBundle({
+    householdConfig: wizPlan.householdConfig,
+    accounts: wizPlan.starterAccounts,
+    holdings: demoHoldings,
+    txns: [],
+    policyParams: { PHASE4_ACTIVE: false },
+    asOfDate: '2026-11-27'
+  });
+  const cockpit = buildActionCockpitHtml({
+    accounts: wizPlan.starterAccounts,
+    holdings: demoHoldings,
+    txns: [],
+    policyParams: { PHASE4_ACTIVE: false },
+    health: { status: 'OK', bannerBadge: 'GREEN', checks: [] },
+    wrongLot: { hasWrongLotAlert: false, alerts: [] }
+  });
+
+  // AI-03
+  const labels = (promptPack.contextPayload && promptPack.contextPayload.menuLabels) || [];
+  const ai03Ok = labels.some(l => l.includes("Get today's wave orders")) &&
+    promptPack.promptText.includes('never name a menu item that is not listed') &&
+    promptPack.promptText.includes('Beginner Order Guide');
+
+  // AI-04: none of "1.4.8", "51.1%", "Solo 401", "spouse", "Phase 4"
+  const forbidden = [/1\.4\.8/, /51\.1%/, /Solo 401/i, /spouse/i, /Phase 4/i];
+  const ai04PromptClean = forbidden.every(re => !re.test(promptPack.promptText));
+  const ai04BundleClean = forbidden.every(re => !re.test(knowledgeBundle.combinedMarkdown));
+
+  // AI-05: "If the AI disagrees" outside <details>
+  const detailsStart = cockpit.html.indexOf('<details id="aiAdvDetails"');
+  const trustIdx = cockpit.html.indexOf('If the AI disagrees with ⚡ Today, follow ⚡ Today.');
+  const ai05Ok = trustIdx >= 0 && (detailsStart < 0 || trustIdx < detailsStart) &&
+    promptPack.promptText.includes('If anything here seems to conflict with the conductor, say so and tell me to follow the Today panel.');
+
+  const passed = ai03Ok && ai04PromptClean && ai04BundleClean && ai05Ok && cockpit.zeroPiiClean && promptPack.zeroPiiClean;
+  return {
+    id: 'T203',
+    name: 'AI-03/04/05: Grounded Menu Labels, Dynamic Policy Rules & Trust Disclosure',
+    passed,
+    expected: 'AI03=true, AI04Prompt&BundleClean=true, AI05OutsideDetails=true',
+    actual: `AI03=${ai03Ok}, AI04=${ai04PromptClean}/${ai04BundleClean}, AI05=${ai05Ok}(trust=${trustIdx},details=${detailsStart})`
+  };
+}
+
 function _displayTestResultsModal(results) {
   const ui = SpreadsheetApp.getUi();
   const allPassed = results.every(r => r.passed);
@@ -26493,6 +27081,9 @@ function runSimpleFinSync(mockPayload) {
         const selRng = ss ? ss.getRangeByName('STAGED_SELECTED_WAVE') : null;
         if (selRng) selRng.setValue('Next due (auto)');
       } catch (e) { }
+      if (typeof refreshStagedWaveStatusColumn === 'function') {
+        try { refreshStagedWaveStatusColumn(ss); } catch (e) { }
+      }
       if (typeof runStagedWaveTicketGenerator === 'function') {
         try { runStagedWaveTicketGenerator(null); } catch (e) { }
       }
@@ -28651,7 +29242,7 @@ function quickResolveUnreconciledSalesBatch(params) {
       govSheet,
       txnId: item.txnId,
       realizedGL: resolvedGL,
-      notes: 'Confirmed via Cockpit Quick-Fix',
+      notes: 'Confirmed via Today Quick-Fix',
       useScriptProps: p.useScriptProps
     });
     if (res && res.ok) {
@@ -28790,7 +29381,7 @@ function parkAccountCashIntoPhase4Wave(params) {
         `Parked $${movedUsd.toFixed(2)} in ${accountId} into CASH_P4 Staged Wave reserve (reclassified ${reclassifiedCount} deposit clock row(s) -> ROLLOVER_XFER).`,
         '',
         '',
-        'Action Cockpit (Park for Next Wave)'
+        'Today Panel (Park for Next Wave)'
       ]]);
     } catch (e) { }
   }
@@ -29903,7 +30494,7 @@ function evaluateAndDispatchHealthAlertEmail(params) {
     '',
     ...reasons.map((r, i) => `${i + 1}. ${r}`),
     '',
-    'Open the Google Sheet -> Portfolio OS -> System Health / Action Cockpit to resolve.'
+    'Open the Google Sheet -> Portfolio OS -> System Health / ⚡ Today to resolve.'
   ].join('\n'));
 
   const recipient = p.recipient
@@ -31148,19 +31739,31 @@ function _replaceSyntheticIdsWithRoles(text, roles) {
   return out;
 }
 
-function getStagedWaveDefinitions(accountsList) {
+function getStagedWaveDefinitions(accountsList, options) {
+  const opts = options || {};
   let baseWaves = DEFAULT_STAGED_WAVES;
-  try {
-    if (typeof PropertiesService !== 'undefined') {
-      const raw = PropertiesService.getScriptProperties().getProperty('LOCAL_HOUSEHOLD_JSON');
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && Array.isArray(parsed.stagedDeploymentWaves) && parsed.stagedDeploymentWaves.length > 0) {
-          baseWaves = parsed.stagedDeploymentWaves;
-        }
+  if (Array.isArray(opts.stagedDeploymentWaves) && opts.stagedDeploymentWaves.length > 0) {
+    baseWaves = opts.stagedDeploymentWaves;
+  } else {
+    try {
+      let localObj = null;
+      if (opts.localHouseholdJson) {
+        localObj = typeof opts.localHouseholdJson === 'string'
+          ? JSON.parse(opts.localHouseholdJson)
+          : opts.localHouseholdJson;
+      } else if (opts.propsStore && opts.propsStore.LOCAL_HOUSEHOLD_JSON) {
+        localObj = typeof opts.propsStore.LOCAL_HOUSEHOLD_JSON === 'string'
+          ? JSON.parse(opts.propsStore.LOCAL_HOUSEHOLD_JSON)
+          : opts.propsStore.LOCAL_HOUSEHOLD_JSON;
+      } else if (typeof PropertiesService !== 'undefined') {
+        const raw = PropertiesService.getScriptProperties().getProperty('LOCAL_HOUSEHOLD_JSON');
+        if (raw) localObj = JSON.parse(raw);
       }
-    }
-  } catch (e) { }
+      if (localObj && Array.isArray(localObj.stagedDeploymentWaves) && localObj.stagedDeploymentWaves.length > 0) {
+        baseWaves = localObj.stagedDeploymentWaves;
+      }
+    } catch (e) { }
+  }
   const roles = (typeof resolveHouseholdAccountRoles === 'function')
     ? resolveHouseholdAccountRoles(accountsList)
     : null;
@@ -31174,11 +31777,34 @@ function getStagedWaveDefinitions(accountsList) {
   });
 }
 
+function _computePhase5DateInfo(lastTradeDateIso) {
+  const baseStr = /^\d{4}-\d{2}-\d{2}/.test(String(lastTradeDateIso || '').trim())
+    ? String(lastTradeDateIso).trim().slice(0, 10)
+    : '2027-06-22';
+  const dt = new Date(baseStr + 'T12:00:00Z');
+  if (isNaN(dt.getTime())) {
+    return { iso: '2027-07-23', displayLabel: 'Fri, Jul 23, 2027', shortUpper: 'JUL 23' };
+  }
+  dt.setUTCDate(dt.getUTCDate() + 31);
+  const iso = dt.toISOString().slice(0, 10);
+  const wdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const mons = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const wd = wdays[dt.getUTCDay()];
+  const mon = mons[dt.getUTCMonth()];
+  const day = dt.getUTCDate();
+  const yr = dt.getUTCFullYear();
+  return {
+    iso,
+    displayLabel: `${wd}, ${mon} ${day}, ${yr}`,
+    shortUpper: `${mon.toUpperCase()} ${day}`
+  };
+}
+
 /**
- * Evaluates live completion status of all 8 waves directly from 03_Holdings_&_Lots.
+ * Evaluates live completion status of all configured staged waves directly from 03_Holdings_&_Lots.
  */
-function evaluateStagedWaveStatuses(holdings, accounts) {
-  const waves = getStagedWaveDefinitions(accounts);
+function evaluateStagedWaveStatuses(holdings, accounts, options) {
+  const waves = getStagedWaveDefinitions(accounts, options);
   const hList = holdings || [];
   const roles = (typeof resolveHouseholdAccountRoles === 'function')
     ? resolveHouseholdAccountRoles(accounts)
@@ -31235,12 +31861,62 @@ function evaluateStagedWaveStatuses(holdings, accounts) {
     return Object.assign({}, w, { completed: isDone, status });
   });
 
-  if (nextDueWave === null) nextDueWave = 8;
+  const waveCount = waves.length || 8;
+  const activeFlags = waves.map((_, idx) => Boolean(completedFlags[idx]));
+  if (nextDueWave === null) nextDueWave = (waves[waves.length - 1] && waves[waves.length - 1].wave) || waveCount;
   return {
     waves: statuses,
     nextDueWave,
-    allComplete: completedFlags.every(Boolean),
-    completedCount: completedFlags.filter(Boolean).length
+    allComplete: activeFlags.length > 0 && activeFlags.every(Boolean),
+    completedCount: activeFlags.filter(Boolean).length
+  };
+}
+
+/**
+ * CT-01: Single source of truth for Tab 09 Column E (E8:E16).
+ * Writes plain string values from evaluateStagedWaveStatuses() — zero formulas.
+ */
+function refreshStagedWaveStatusColumn(ss, options) {
+  const opts = options || {};
+  const targetSs = ss || (!__POS_UNIT_TEST_ISOLATION__ && typeof SpreadsheetApp !== 'undefined' && SpreadsheetApp.getActiveSpreadsheet ? SpreadsheetApp.getActiveSpreadsheet() : null);
+  const sheet = opts.sheet || (targetSs && targetSs.getSheetByName ? targetSs.getSheetByName(CONFIG.TABS.STAGED_DEPLOYMENT_PLAN) : null);
+  if (!sheet) return { updated: false, reason: 'NO_SHEET' };
+
+  let accounts = Array.isArray(opts.accounts) && opts.accounts.length > 0 ? opts.accounts : null;
+  if (!accounts && targetSs && targetSs.getSheetByName && typeof _getRegisteredAccounts === 'function') {
+    const aSh = targetSs.getSheetByName(CONFIG.TABS.ACCOUNTS_MASTER);
+    if (aSh) accounts = _getRegisteredAccounts(aSh);
+  }
+  if (!accounts || !accounts.length) {
+    accounts = typeof resolveActiveAccountsConfig === 'function' ? resolveActiveAccountsConfig() : CONFIG.DEFAULT_ACCOUNTS;
+  }
+
+  let holdings = Array.isArray(opts.holdings) ? opts.holdings : null;
+  if (!holdings && targetSs && targetSs.getSheetByName && typeof _getLiveHoldings === 'function') {
+    const hSh = targetSs.getSheetByName(CONFIG.TABS.HOLDINGS_LOTS);
+    if (hSh) holdings = _getLiveHoldings(hSh);
+  }
+  if (!Array.isArray(holdings)) holdings = [];
+
+  const statusEval = opts.statusEval || evaluateStagedWaveStatuses(holdings, accounts, opts);
+  const evalWaves = Array.isArray(statusEval.waves) ? statusEval.waves : [];
+  const colValues = [];
+  for (let i = 0; i < 8; i++) {
+    colValues.push([i < evalWaves.length ? String(evalWaves[i].status || 'SCHEDULED') : '']);
+  }
+  const lastWave = evalWaves[evalWaves.length - 1];
+  const p5Info = _computePhase5DateInfo(lastWave ? lastWave.tradeDate : '2027-06-22');
+  const p5Status = statusEval.allComplete
+    ? `READY ON ${p5Info.shortUpper}`
+    : `AWAITING WAVE ${(lastWave && lastWave.wave) || evalWaves.length || 8}`;
+  colValues.push([p5Status]);
+
+  sheet.getRange(8, 5, 9, 1).setValues(colValues);
+  return {
+    updated: true,
+    statuses: evalWaves.map(w => w.status),
+    phase5Status: p5Status,
+    statusEval
   };
 }
 
@@ -31512,9 +32188,10 @@ function computeStagedWaveExecutionPlan(params) {
       fg: '#374151'
     };
   } else if (generatedDateIso !== realTodayEtIso) {
+    const waveLbl = typeof getMenuLabel === 'function' ? getMenuLabel('GET_WAVE_ORDERS', "Get today's wave orders") : "Get today's wave orders";
     windowStatus = {
       code: 'STALE_TICKETS',
-      label: `STALE TICKETS (Generated ${generatedDateIso} vs Today ${realTodayEtIso}) — Re-run Generate Staged Wave Order Tickets before placing any order!`,
+      label: `STALE TICKETS (Generated ${generatedDateIso} vs Today ${realTodayEtIso}) — Re-run ${waveLbl} before placing any order!`,
       bg: '#f4cccc',
       fg: '#990000'
     };
@@ -31536,8 +32213,9 @@ function computeStagedWaveExecutionPlan(params) {
   const unreconciledSales30d = (txns || []).filter(t =>
     t && isTaxableSaleRow(t, accounts) && t.type === 'SELL_UNRECONCILED' && Math.abs(parseFloat(t.daysSinceTrade !== undefined ? t.daysSinceTrade : 0)) <= 30
   );
+  const todayLbl = typeof getMenuLabel === 'function' ? getMenuLabel('COCKPIT', '⚡ Today') : '⚡ Today';
   const unreconciledNotice = unreconciledSales30d.length > 0
-    ? `⚠️ ${unreconciledSales30d.length} SELL_UNRECONCILED sale(s) in <=30d window treated as potential loss — confirm Gain vs. Loss in ⚡ Cockpit!`
+    ? `⚠️ ${unreconciledSales30d.length} SELL_UNRECONCILED sale(s) in <=30d window treated as potential loss — confirm Gain vs. Loss in ${todayLbl}!`
     : '';
 
   if (renderState === 'COMPLETED_RECAP') {
@@ -32455,15 +33133,23 @@ function renderWaveTicketsToSheet(sheet, plan) {
     sheet.deleteColumns(7, sheet.getMaxColumns() - 6);
   }
 
-  // Highlight active selected wave row in Section 1 (Rows 8..15, Cols 1..4 & 6; preserves Col E live status formula!)
+  // Highlight active selected wave row in Section 1 (Rows 8..15) and write live E8:E16 values (CT-01)
   for (let w = 1; w <= 8; w++) {
     const rIdx = 7 + w;
     const isSel = w === plan.selectedWave;
     const rowBg = isSel ? '#e8f0fe' : (rIdx % 2 === 0 ? '#ffffff' : '#f8fafc');
     try {
-      sheet.getRange(rIdx, 1, 1, 4).setBackground(rowBg);
-      sheet.getRange(rIdx, 6, 1, 1).setBackground(rowBg);
+      sheet.getRange(rIdx, 1, 1, 6).setBackground(rowBg);
     } catch (e) { }
+  }
+  if (Array.isArray(plan.wavesSummary) && plan.wavesSummary.length > 0) {
+    const statusEval = {
+      waves: plan.wavesSummary,
+      allComplete: Boolean(plan.allComplete || plan.wavesSummary.every(w => w && (w.completed || w.status === 'COMPLETED')))
+    };
+    refreshStagedWaveStatusColumn(sheet.getParent ? sheet.getParent() : null, { sheet, statusEval });
+  } else {
+    refreshStagedWaveStatusColumn(sheet.getParent ? sheet.getParent() : null, { sheet });
   }
 
   // Keep Row 17 F17 selector synchronized
@@ -32486,8 +33172,10 @@ function renderWaveTicketsToSheet(sheet, plan) {
     ? '#990000'
     : (plan.renderState === 'COMPLETED_RECAP' ? '#1e4620' : (plan.renderState === 'FUTURE_PREVIEW' ? '#4b5563' : '#1b365d'));
 
+  const totalWavesCount = (Array.isArray(plan.wavesSummary) && plan.wavesSummary.length > 0) ? plan.wavesSummary.length : 8;
+  const waveMenuLbl = typeof getMenuLabel === 'function' ? getMenuLabel('GET_WAVE_ORDERS', "Get today's wave orders") : "Get today's wave orders";
   sheet.getRange('A18:F18').merge().setValue(
-    `2. WAVE ${plan.selectedWave} OF 8 · ${stateTag} · ${wMeta.weekdayLabel || ''} (Prep: ${wMeta.prepDate || ''}) | Generated ${plan.generatedAtLabel || ''}`
+    `2. WAVE ${plan.selectedWave} OF ${totalWavesCount} · ${stateTag} · ${wMeta.weekdayLabel || ''} (Prep: ${wMeta.prepDate || ''}) | Generated ${plan.generatedAtLabel || ''}`
   ).setBackground(hdrBg).setFontColor('#ffffff').setFontWeight('bold').setFontSize(10.5).setWrap(true).setVerticalAlignment('middle');
   sheet.setRowHeight(18, 30);
 
@@ -32500,7 +33188,7 @@ function renderWaveTicketsToSheet(sheet, plan) {
   } else if (plan.renderState === 'NEXT_DUE_LIVE' && !plan.safeModeBlocked && /^\d{4}-\d{2}-\d{2}$/.test(plan.generatedDateIso || '')) {
     const parts = plan.generatedDateIso.split('-').map(x => parseInt(x, 10));
     const esc = (s) => String(s || '').replace(/"/g, '""');
-    const staleMsg = `\u26d4 STALE TICKETS (Generated ${plan.generatedDateIso}) \u2014 Re-run Portfolio OS -> Generate Staged Wave Order Tickets at 10:00 AM ET before placing any order!`;
+    const staleMsg = `\u26d4 STALE TICKETS (Generated ${plan.generatedDateIso}) \u2014 Re-run Portfolio OS -> ${waveMenuLbl} at 10:00 AM ET before placing any order!`;
     const liveMsg = `${win.label} | Wash-Sale: ${plan.washSaleStatus}`;
     bannerRange.setFormula(`=IF(TODAY()>DATE(${parts[0]},${parts[1]},${parts[2]}),"${esc(staleMsg)}","${esc(liveMsg)}")`)
       .setBackground(win.bg || '#d9ead3').setFontColor(win.fg || '#274e13');
@@ -32813,9 +33501,10 @@ function renderStagedWaveEmailHtml(opts) {
     badgeText = 'TRADE DAY — EXECUTE BETWEEN 10:00 AM & 3:30 PM ET';
     headerBg = '#1e4620';
     subjectPrefix = `[TRADE DAY] Wave ${plan.selectedWave} Prescriptive Order Tickets (${wMeta.weekdayLabel})`;
+    const waveOrderActionLbl = typeof getMenuLabel === 'function' ? getMenuLabel('GET_WAVE_ORDERS', "Get today's wave orders") : "Get today's wave orders";
     actionChecklistHtml = `
       <li><strong>Step 1 — Wait Until 10:00 AM ET:</strong> Avoid 9:30–9:45 AM opening spread distortion. Ideal window is <strong>10:00–11:30 AM ET</strong> (hard cutoff <strong>3:30 PM ET</strong>).</li>
-      <li><strong>Step 2 — Refresh Live Prices in Sheet at 10:00 AM ET:</strong> Open the Google Sheet and click <code>Portfolio OS &rarr; 🚀 Generate Staged Wave Order Tickets</code> (leave blank &rarr; OK) so limit collars reflect live morning quotes.</li>
+      <li><strong>Step 2 — Refresh Live Prices in Sheet at 10:00 AM ET:</strong> Open the Google Sheet and click <code>Portfolio OS &rarr; ${_escEmailHtml(waveOrderActionLbl)}</code> (leave blank &rarr; OK) so limit collars reflect live morning quotes.</li>
       <li><strong>Step 3 — Place Each Order Card Below:</strong>
         <ul>
           <li><strong>Fidelity (<code>FID-*</code>):</strong> Confirm <code>Ask - Bid</code> spread is within the card's guard, then enter a <strong>Dollar Market Order (Day)</strong>.</li>
@@ -32829,13 +33518,14 @@ function renderStagedWaveEmailHtml(opts) {
     headerBg = '#1b365d';
     const isAlreadyDone = Boolean(wMeta.completed);
     subjectPrefix = `[Post-Trade T+1] Verify Wave ${plan.selectedWave} Completion & Next Wave Date`;
+    const waveOrderActionLbl = typeof getMenuLabel === 'function' ? getMenuLabel('GET_WAVE_ORDERS', "Get today's wave orders") : "Get today's wave orders";
     actionChecklistHtml = `
       <li><strong>Step 1 — Confirm Automatic Wave Completion (${isAlreadyDone ? 'ALREADY VERIFIED COMPLETED!' : 'Run 1-Click Sync'}):</strong>
         ${isAlreadyDone
         ? `Your morning sync already detected your settled positions — <strong>Wave ${plan.selectedWave} is officially marked COMPLETED</strong> on Tab 09!`
         : `Open your Google Sheet and click <code>Portfolio OS &rarr; 6. Sync SimpleFIN Balances &amp; Transactions Now</code>. Once settled trades post to Tab 03, <strong>Wave ${plan.selectedWave} flips to COMPLETED automatically</strong> (zero manual checkoff).`}
       </li>
-      <li><strong>Step 2 — Had Any Unfilled Order Yesterday?</strong> If cash remains uninvested, simply click <code>🚀 Generate Staged Wave Order Tickets</code> at <strong>10:00 AM ET today</strong> — it sizes only what is left.</li>
+      <li><strong>Step 2 — Had Any Unfilled Order Yesterday?</strong> If cash remains uninvested, simply click <code>${_escEmailHtml(waveOrderActionLbl)}</code> at <strong>10:00 AM ET today</strong> — it sizes only what is left.</li>
       <li><strong>Step 3 — Verify <code>DRIP = OFF</code>:</strong> Confirm Dividend Reinvestment is set to <strong>No / Deposit to Core</strong> on newly purchased ETFs (and if Taxable lots settled, optionally drop CSVs &amp; run <code>Menu #7</code> + <code>#8</code>).</li>
       ${nextWave ? `<li><strong>Step 4 — Next Month's Scheduled Wave (Wave ${nextWave.wave}):</strong> T-1 Prep on <strong>${_escEmailHtml(nextWave.prepDate)}</strong> &rarr; Trade Day on <strong>${_escEmailHtml(nextWave.weekdayLabel)}</strong> (<em>${_escEmailHtml(nextWave.title)}</em>). We will email you 7 days prior!</li>` : '<li><strong>All 8 Staged Waves Reached!</strong> Next milestone: Phase 5 Verification (Day 31 post-Wave 8).</li>'}
     `;
@@ -32973,7 +33663,7 @@ function renderStagedWaveEmailHtml(opts) {
             Prescriptive Action Cards — Wave ${plan.selectedWave} (${_escEmailHtml(plan.washSaleStatus || 'Wash-Sale Checked')})
           </div>
           <div style="font-size:12px; color:#4b5563; margin-bottom:10px;">
-            Reference quotes shown below; on Trade Morning at 10:00 AM ET, click <strong>Generate Staged Wave Order Tickets</strong> in the Sheet for live Ask collars.
+            Reference quotes shown below; on Trade Morning at 10:00 AM ET, click <strong>${_escEmailHtml(typeof getMenuLabel === 'function' ? getMenuLabel('GET_WAVE_ORDERS', "Get today's wave orders") : "Get today's wave orders")}</strong> in the Sheet for live Ask collars.
           </div>
           ${stepCardsHtml}
         ` : ''}
@@ -33082,6 +33772,7 @@ function runDailyStagedDeploymentReminderCheck() {
   const accounts = accountsSheet && typeof _getRegisteredAccounts === 'function' ? _getRegisteredAccounts(accountsSheet) : (typeof getEffectiveDefaultAccounts === 'function' ? getEffectiveDefaultAccounts() : CONFIG.DEFAULT_ACCOUNTS);
 
   const statusEval = evaluateStagedWaveStatuses(holdings, accounts);
+  try { refreshStagedWaveStatusColumn(ss, { holdings, accounts, statusEval }); } catch (e) { }
   // M11: Stamp LAST_PHASE4_TRANCHE_DATE automatically once Wave 8 reaches COMPLETED
   const w8 = statusEval && statusEval.waves && statusEval.waves[7];
   if (w8 && w8.completed && w8.tradeDate && typeof _getPolicyParamString === 'function' && typeof _updatePolicyParamValue === 'function') {
@@ -33472,8 +34163,8 @@ function listSavedDeploymentPlans(ss, propsOverride) {
       if (Array.isArray(parsed)) stored = parsed;
     }
   } catch (e) { }
-  if (stored.length === 0) {
-    stored = [getDefaultStage4DeploymentPlan()];
+  if (!stored.some(p => p && p.planId === 'STAGE4_PHASE4_DEFAULT')) {
+    stored = [getDefaultStage4DeploymentPlan()].concat(stored);
   }
   return stored;
 }
@@ -33601,6 +34292,13 @@ function buildLumpSumStagingComparison(params) {
     tranches
   });
 
+  const hasWavePlan = Boolean(p.hasWavePlan !== undefined
+    ? p.hasWavePlan
+    : (p.isPhase4Active !== undefined ? p.isPhase4Active : getPolicyParam(policyParams, 'PHASE4_ACTIVE', false)));
+  const stageHint = hasWavePlan
+    ? ' To actually stage it, add the tranches to your wave plan (Tab 09).'
+    : ' To actually stage it, add the tranches to your wave plan (Tab 09), or invest it via the cash card above.';
+
   return {
     amountUsd,
     targetAccountId: targetAcct.accountId,
@@ -33613,7 +34311,7 @@ function buildLumpSumStagingComparison(params) {
       safetyPassed: Boolean(!optionAToday.safetyCheck || optionAToday.safetyCheck.passed)
     },
     optionBStaged: stagedPlan,
-    summary: `Lump-Sum $${amountUsd.toLocaleString()}: Option A = ${(optionAToday.orders || []).length} immediate order(s) | Option B = ${waveCount} mid-week tranches (${tranches[0].targetDate} -> ${tranches[tranches.length - 1].targetDate})`
+    summary: `Lump-Sum $${amountUsd.toLocaleString()}: Option A = ${(optionAToday.orders || []).length} immediate order(s) | Option B = ${waveCount} mid-week tranches (${tranches[0].targetDate} -> ${tranches[tranches.length - 1].targetDate}).${stageHint}`
   };
 }
 
@@ -33818,7 +34516,7 @@ function buildWeeklyCheckInEmail(params) {
     ? ` <a href="${_escEmailHtml(mobileWebAppUrl)}" style="display:inline-block;background:#0f766e;color:#fff;text-decoration:none;padding:8px 14px;border-radius:5px;font-weight:bold;font-size:12.5px;margin-left:6px;">Open Mobile Check-In</a>`
     : '';
   const sheetBtnHtml = p.sheetUrl
-    ? `<div style="margin-top:12px;"><a href="${_escEmailHtml(p.sheetUrl)}" style="display:inline-block;background:#1b365d;color:#fff;text-decoration:none;padding:8px 14px;border-radius:5px;font-weight:bold;font-size:12.5px;">Open Portfolio OS Sheet &rarr; [${_escEmailHtml(menuLbl('COCKPIT', '⚡ Cockpit'))}]</a>${mobileBtnHtml}</div>`
+    ? `<div style="margin-top:12px;"><a href="${_escEmailHtml(p.sheetUrl)}" style="display:inline-block;background:#1b365d;color:#fff;text-decoration:none;padding:8px 14px;border-radius:5px;font-weight:bold;font-size:12.5px;">Open Portfolio OS Sheet &rarr; [${_escEmailHtml(menuLbl('COCKPIT', '⚡ Today'))}]</a>${mobileBtnHtml}</div>`
     : (mobileBtnHtml ? `<div style="margin-top:12px;">${mobileBtnHtml}</div>` : '');
 
   const htmlRaw = `
@@ -34676,6 +35374,9 @@ function resetWorkbookToPublicTemplate(ss, options) {
       }
     }
   }
+  if (typeof _updatePolicyParamValue === 'function') {
+    try { _updatePolicyParamValue(ss, 'PHASE4_ACTIVE', false); } catch (e) { }
+  }
   if (opts.includeDemoLots) {
     loadSyntheticDemoHouseholdToWorkbook(ss, { dryRun: false });
   }
@@ -35025,6 +35726,8 @@ function buildArchetypeConfigurationPlan(params) {
 
   const householdConfig = {
     taxYear: '2026',
+    archetypeId: preset.archetypeId,
+    policyVersion: policyJson.policyVersion,
     filingStatus,
     stateOfResidence: stateCode,
     propertyRegime: String(p.propertyRegime || 'COMMON_LAW').toUpperCase(),
@@ -35041,7 +35744,7 @@ function buildArchetypeConfigurationPlan(params) {
   const onboardingSteps = [
     `1. Target Mix: ${preset.name} (${Math.round(targetEquityWt * 100)}% Stocks / ${Math.round(targetFiWt * 100)}% Bonds) with $${Math.round(emergencyFloorUsd).toLocaleString()} Emergency Cash floor.`,
     `2. At ${custLabel}: set Disposal Method = SpecID (${adp ? adp.specIdDefaultSetting : 'Specific Shares'}) and turn DRIP = OFF on Taxable/IRA ETFs.`,
-    `3. Enter starting balances here or paste your brokerage CSV inside [⚡ Cockpit] — then click [▶ Do my routine] anytime cash lands.`
+    `3. Enter starting balances here or paste your brokerage CSV inside [⚡ Today] — then click [▶ Do my routine] anytime cash lands.`
   ];
 
   const payloadStr = JSON.stringify({ policyJson, householdConfig, onboardingSteps });
@@ -35363,6 +36066,7 @@ function applyArchetypeSetupToWorkbook(ss, params) {
     _updatePolicyParamValue(ss, 'MAX_FACTOR_SHARE_OF_EQ', plan.policyJson.parameters.MAX_FACTOR_SHARE_OF_EQ);
     _updatePolicyParamValue(ss, 'MAX_VALUE_SHARE_OF_EQ', plan.policyJson.parameters.MAX_VALUE_SHARE_OF_EQ);
     _updatePolicyParamValue(ss, 'EMERGENCY_RESERVE_FLOOR', plan.policyJson.parameters.EMERGENCY_RESERVE_FLOOR);
+    _updatePolicyParamValue(ss, 'PHASE4_ACTIVE', Boolean(plan.policyJson.parameters.PHASE4_ACTIVE));
     _updatePolicyParamValue(ss, 'HSA_COVERAGE_TYPE', plan.policyJson.parameters.HSA_COVERAGE_TYPE);
     _updatePolicyParamValue(ss, 'UI_MODE', plan.policyJson.parameters.UI_MODE);
   }
@@ -36228,6 +36932,7 @@ function evaluateOperatorNextSteps(params) {
   // =========================================================================
   // STATE 1: RESOLVE BLOCKER FIRST (Blocks execution cards until green)
   // =========================================================================
+  const todayLbl = typeof getMenuLabel === 'function' ? getMenuLabel('COCKPIT', '⚡ Today') : '⚡ Today';
   const blockers = [];
   if (wrongLot && wrongLot.hasWrongLotAlert) {
     blockers.push({
@@ -36237,7 +36942,7 @@ function evaluateOperatorNextSteps(params) {
       fixWhere: 'Custodian Portal + ⚙️ Settings & help -> System health, reconciliation & backup',
       steps: [
         'Call or log into your brokerage BEFORE T+1 settlement (Treas. Reg. § 1.1012-1(c)(1)) to reassign the sold share lot to the intended SpecID acquisition date.',
-        'Re-drop the updated Custodian Lot CSV via the Action Cockpit Paste-CSV drawer to verify 0 mismatches.'
+        `Re-drop the updated Custodian Lot CSV via the ${todayLbl} Paste-CSV drawer to verify 0 mismatches.`
       ]
     });
   }
@@ -36265,10 +36970,10 @@ function evaluateOperatorNextSteps(params) {
       code: 'SHARE_OR_CASH_MISMATCH',
       severity: 'CRITICAL',
       title: `Reconciliation Mismatch on ${posList.join(', ')}`,
-      fixWhere: '⚡ Cockpit -> Quick Fix: Paste Custodian Lot CSV',
+      fixWhere: `${todayLbl} -> Quick Fix: Paste Custodian Lot CSV`,
       steps: [
         `Download fresh Lot Details CSV from your brokerage for ${posList.join(', ')} (Fidelity: Positions -> click ticker -> Purchase History -> Download | Schwab: Positions -> Lot Details -> Export).`,
-        'Paste the full exported CSV directly into ⚡ Cockpit -> "Quick Fix: Paste Custodian Lot CSV" (or use All tools -> Sync, CSVs & Backups -> Import dropped brokerage lot CSVs), then click Preview Diff -> Apply CSV.',
+        `Paste the full exported CSV directly into ${todayLbl} -> "Quick Fix: Paste Custodian Lot CSV" (or use All tools -> Sync, CSVs & Backups -> Import dropped brokerage lot CSVs), then click Preview Diff -> Apply CSV.`,
         'Verify the Dashboard banner flips green (0 mismatches).'
       ]
     });
@@ -36297,7 +37002,7 @@ function evaluateOperatorNextSteps(params) {
       code: 'SELL_UNRECONCILED',
       severity: 'HIGH',
       title: `${blockingTaxableSales30d.length} Recent Taxable Sale(s) — Confirm Gain vs. Loss (${uniqSaleTickers.join(', ')})`,
-      fixWhere: '⚡ Cockpit -> Quick Fix: Confirm Recent Taxable Sales (below)',
+      fixWhere: `${todayLbl} -> Quick Fix: Confirm Recent Taxable Sales (below)`,
       steps: [
         'Why SimpleFIN asks: SimpleFIN syncs cash proceeds from sales, not tax cost basis (IRA, Roth, 401k & HSA sales are tax-exempt and auto-cleared).',
         'In "Quick Fix: Confirm Recent Taxable Sales" below, click [Gain / Break-Even] or [Loss (30d Shield)] in 1 click so Portfolio OS knows whether to hold a 30-day IRS wash-sale shield.'
@@ -36321,6 +37026,10 @@ function evaluateOperatorNextSteps(params) {
 
   // OSS-05 & R39-02: Calendar-anchored active-year tax pack blocker & TAX_YEAR_SETTING_STALE amber warning
   const hhCfg = p.householdConfig || (typeof getEffectiveHouseholdConfig === 'function' ? getEffectiveHouseholdConfig() : CONFIG.HOUSEHOLD_CONFIG);
+  const hasSolo401k = Boolean(
+    (p.householdConfig ? String(p.householdConfig.employmentRegime || '').toUpperCase() === 'SELF_EMPLOYED' : String(hhCfg && hhCfg.employmentRegime || '').toUpperCase() === 'SELF_EMPLOYED') ||
+    accounts.some(a => a && /SOLO|401K/i.test(String(a.accountId || '') + ' ' + String(a.accountName || '') + ' ' + String(a.taxBucket || '')))
+  );
   const activeYrInfo = (typeof resolveActiveTaxYear === 'function')
     ? resolveActiveTaxYear({ planningTaxYear: p.planningTaxYear, taxYear: p.taxYear, asOfDate, householdConfig: hhCfg })
     : { activeTaxYear: String(p.planningTaxYear || p.taxYear || String(asOfDate || '2026').slice(0, 4)), taxYearSettingStale: false, warningMessage: '' };
@@ -36340,7 +37049,7 @@ function evaluateOperatorNextSteps(params) {
     warnings.push({
       code: 'INFO_NON_BLOCKING_UNRECONCILED_SALES',
       severity: 'INFO',
-      message: `${skippedCnt} older (>30d) or non-active-ring Taxable sale(s) already carry an automatic 30d wash-sale shield; confirm Gain vs. Loss anytime in ⚡ Cockpit or via year-end 1099-B.`
+      message: `${skippedCnt} older (>30d) or non-active-ring Taxable sale(s) already carry an automatic 30d wash-sale shield; confirm Gain vs. Loss anytime in ${todayLbl} or via year-end 1099-B.`
     });
   }
   if (taxPackStatus && taxPackStatus.paused) {
@@ -36422,7 +37131,7 @@ function evaluateOperatorNextSteps(params) {
           nextFutureWave,
           steps: [
             'Check Tab 09_Staged_Deployment_Plan Fill Recap and Tab 03_Holdings_&_Lots BEFORE placing any duplicate orders.',
-            'If trades were already placed at your brokerage, run "Sync brokerage balances now" or paste your Custodian Lot CSV in ⚡ Cockpit so Tab 03 reflects settled fills and auto-completes the wave.',
+            `If trades were already placed at your brokerage, run "Sync brokerage balances now" or paste your Custodian Lot CSV in ${todayLbl} so Tab 03 reflects settled fills and auto-completes the wave.`,
             `Only if remaining cash ($${remUsd}) is confirmed uninvested, regenerate fresh Staged Wave Tickets between 10:00–11:30 AM ET.`
           ],
           summary: `STATE=ACTION_DUE_TODAY (OVERDUE_VERIFY_FILLS) -> Verify Tab 09 Fill Recap ($${remUsd} remaining)`
@@ -36448,13 +37157,13 @@ function evaluateOperatorNextSteps(params) {
         nextFutureWave,
         steps: isT1
           ? [
-            `Click Portfolio OS -> 📅 Calendar & deadlines -> [${waveLbl}] (leave blank -> OK).`,
+            `Click Portfolio OS -> [${waveLbl}] (leave blank -> OK).`,
             'Execute yellow Prep (T-1) mutual fund liquidation / cash transfer BEFORE 4:00 PM ET today so funds settle overnight.',
             'Do NOT buy ETFs until tomorrow morning between 10:00–11:30 AM ET.'
           ]
           : [
             'Wait until 10:00–11:30 AM ET (US + European underlying market overlap; avoid 09:30–09:45 AM ET).',
-            `Click Portfolio OS -> 📅 Calendar & deadlines -> [${waveLbl}] (leave blank -> OK) for live Limit collars.`,
+            `Click Portfolio OS -> [${waveLbl}] (leave blank -> OK) for live Limit collars.`,
             'Execute Place Now cards on Tab 09, confirm DRIP = No, and leave T+1 auto-completion to 6am SimpleFIN sync.'
           ],
         summary: `STATE=ACTION_DUE_TODAY (${dueWaveItem.actionMode}) -> Go to Tab 09_Staged_Deployment_Plan`
@@ -36476,7 +37185,7 @@ function evaluateOperatorNextSteps(params) {
       taxPackStatus: taxPackStatus.status,
       warnings,
       headline: `🟢 DEPLOY SETTLED CASH TODAY: ${topItem.accountId} ($${Math.round(topItem.deployableCash || 0).toLocaleString()})`,
-      whereToGoFirst: '⚡ Cockpit -> Section 1 Queue Card #1 (or click "Copy Zero-PII AI Prompt" right below if unsure)',
+      whereToGoFirst: `${todayLbl} -> Section 1 Queue Card #1 (or click "Copy Zero-PII AI Prompt" right below if unsure)`,
       estimatedMinutes: 4,
       suppressExecutionCards: false,
       blockers: [],
@@ -36488,7 +37197,7 @@ function evaluateOperatorNextSteps(params) {
         `If deploying today: in Section 1 Queue below, click [Beginner Order Guide] or [Show Order (Ticket / Basket %)] on ${topItem.accountId} ($${Math.round(topItem.deployableCash || 0).toLocaleString()}) and place ${hasBasketNote ? 'Limit orders (or One-Time Basket % split if zero partner diversion is active)' : 'whole-share Marketable Limit orders'} between 10:00–11:30 AM ET.`,
         'After placing at your brokerage, click [I Placed This ✓ (48h)] on Card #1 so repeat prompts pause until SimpleFIN settles.'
       ],
-      summary: `STATE=ACTION_DUE_TODAY (${actionableItems.length} cash card(s): ${topItem.accountId}) -> Use Action Cockpit Inline Ticket`
+      summary: `STATE=ACTION_DUE_TODAY (${actionableItems.length} cash card(s): ${topItem.accountId}) -> Use Today Inline Ticket`
     };
   }
 
@@ -36508,7 +37217,9 @@ function evaluateOperatorNextSteps(params) {
   if (driftReviewReason || isDecemberWindow) {
     const useDrift = Boolean(driftReviewReason);
     const rebalLbl = typeof getMenuLabel === 'function' ? getMenuLabel('CHECK_REBALANCE', 'Check portfolio balance & tax-free swaps') : 'Check portfolio balance & tax-free swaps';
-    const decLbl = typeof getMenuLabel === 'function' ? getMenuLabel('YEAR_END_CHECKLIST', 'Year-end tax & Solo 401(k) checklist') : 'Year-end tax & Solo 401(k) checklist';
+    const decLbl = hasSolo401k
+      ? (typeof getMenuLabel === 'function' ? getMenuLabel('YEAR_END_CHECKLIST', 'Year-end tax & Solo 401(k) checklist') : 'Year-end tax & Solo 401(k) checklist')
+      : 'Year-end tax & retirement checklist';
     return {
       state: 'REVIEW_WINDOW_OPEN',
       severity: 'INFO',
@@ -36517,7 +37228,9 @@ function evaluateOperatorNextSteps(params) {
       warnings,
       headline: useDrift
         ? `🔵 REBALANCE WINDOW: ${driftReviewReason}`
-        : '🔵 DECEMBER TAX WINDOW: Annual Solo 401(k) / Backdoor Roth / 0% LTCG / ACA Check Due Dec 31',
+        : (hasSolo401k
+          ? '🔵 DECEMBER TAX WINDOW: Annual Solo 401(k) / Backdoor Roth / 0% LTCG / ACA Check Due Dec 31'
+          : '🔵 DECEMBER TAX WINDOW: Annual Backdoor Roth / 0% LTCG / ACA Check Due Dec 31'),
       whereToGoFirst: useDrift
         ? `Portfolio OS -> All tools (advanced) -> [${rebalLbl}]`
         : `Portfolio OS -> 📅 Calendar & deadlines -> [${decLbl}]`,
@@ -36533,7 +37246,9 @@ function evaluateOperatorNextSteps(params) {
           'Execute tax-free IRA/401(k)/HSA rebalancing trades between 10:00–11:30 AM ET without selling Taxable shares.'
         ]
         : [
-          `Click [${decLbl}] to review Solo 401(k) § 199A election, Backdoor Roth pro-rata & Q4 safe-harbor before Dec 31.`,
+          hasSolo401k
+            ? `Click [${decLbl}] to review Solo 401(k) § 199A election, Backdoor Roth pro-rata & Q4 safe-harbor before Dec 31.`
+            : `Click [${decLbl}] to review Backdoor Roth pro-rata & Q4 safe-harbor before Dec 31.`,
           nextFutureWave ? `Upcoming Wave: ${nextFutureWave.statusNote || (nextFutureWave.targetTicker + ' ' + nextFutureWave.tradeDate)}` : 'No cash trades due today.'
         ],
       summary: `STATE=REVIEW_WINDOW_OPEN (${useDrift ? 'DRIFT' : 'DEC_TAX'}) -> ${useDrift ? rebalLbl : decLbl}`
@@ -36568,6 +37283,53 @@ function evaluateOperatorNextSteps(params) {
     ],
     summary: `STATE=ALL_CLEAR_IDLE | ${nextMilestoneText}`
   };
+}
+
+function _scaleDollarAmountsInText(text, alpha) {
+  if (!text || Math.abs((alpha || 1) - 1) < 1e-9) return String(text || '');
+  return String(text).replace(/\$([0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(\.[0-9]{2})?/g, (match, intPart, decPart) => {
+    const raw = parseFloat(String(intPart).replace(/,/g, '') + (decPart || ''));
+    if (isNaN(raw)) return match;
+    const scaled = raw * alpha;
+    if (decPart) return '$' + scaled.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return '$' + Math.round(scaled).toLocaleString('en-US');
+  });
+}
+
+function _transformPayloadStringsDeep(value, transformFn, seen) {
+  if (value === null || value === undefined) return value;
+  if (typeof value === 'string') return transformFn(value);
+  if (typeof value !== 'object') return value;
+  const activeSeen = seen || new Set();
+  if (activeSeen.has(value)) return '[Circular]';
+  const nextSeen = new Set(activeSeen);
+  nextSeen.add(value);
+  if (Array.isArray(value)) return value.map(item => _transformPayloadStringsDeep(item, transformFn, nextSeen));
+  const out = {};
+  for (const key of Object.keys(value)) {
+    out[key] = _transformPayloadStringsDeep(value[key], transformFn, nextSeen);
+  }
+  return out;
+}
+
+function _flattenMenuSpecLabels(options) {
+  if (typeof getPortfolioOsMenuSpec !== 'function') return [];
+  const spec = getPortfolioOsMenuSpec(options || {});
+  const out = [];
+  for (const act of (spec.topLevelActions || [])) {
+    if (act && act.label) out.push(`Portfolio OS → ${act.label}`);
+  }
+  for (const sub of (spec.topLevelSubmenus || [])) {
+    for (const it of ((sub && sub.items) || [])) {
+      if (it && it.label) out.push(`Portfolio OS → ${sub.label} → ${it.label}`);
+    }
+  }
+  for (const grp of (spec.advancedGroups || [])) {
+    for (const it of ((grp && grp.items) || [])) {
+      if (it && it.label) out.push(`Portfolio OS → ${spec.advancedMenuLabel} → ${grp.title} → ${it.label}`);
+    }
+  }
+  return out;
 }
 
 /**
@@ -36605,10 +37367,51 @@ function buildAiCopilotPromptPack(params) {
   }
 
   const policyParams = p.policyParams || (typeof loadPolicyParams === 'function' ? loadPolicyParams(ss) : {});
+  const effectivePhase4Active = p.isPhase4Active !== undefined
+    ? Boolean(p.isPhase4Active)
+    : Boolean(typeof getPolicyParam === 'function' ? getPolicyParam(policyParams, 'PHASE4_ACTIVE', false) : false);
+
+  const explicitHh = p.householdConfig || null;
+  const fsUpper = String((householdConfig && householdConfig.filingStatus) || '').toUpperCase();
+  const hasPartner = Boolean(
+    fsUpper.includes('JOINT') ||
+    fsUpper === 'MFJ' ||
+    (householdConfig && Number(householdConfig.spouseAge) > 0) ||
+    (Array.isArray(householdConfig && householdConfig.investors) && householdConfig.investors.length > 1) ||
+    accounts.some(a => a && /SPOUSE|PARTNER|JOINT/i.test(String(a.owner || '')))
+  );
+  const hasSolo401k = Boolean(
+    (explicitHh ? String(explicitHh.employmentRegime || '').toUpperCase() === 'SELF_EMPLOYED' : String(householdConfig && householdConfig.employmentRegime || '').toUpperCase() === 'SELF_EMPLOYED') ||
+    accounts.some(a => a && /SOLO|401K/i.test(String(a.accountId || '') + ' ' + String(a.accountName || '') + ' ' + String(a.taxBucket || '')))
+  );
+  const has8EtfTickers = holdings.some(h => h && ['AVLV', 'AVUV', 'AVDV', 'DFLV', 'DFSV'].includes(String(h.ticker || '').toUpperCase()));
+  const effectivePolicyVersion = p.policyVersion ||
+    (householdConfig && householdConfig.policyVersion) ||
+    (policyParams && policyParams.POLICY_VERSION) ||
+    (((householdConfig && householdConfig.archetypeId && householdConfig.archetypeId !== 'INSTITUTIONAL_FACTOR_8_ETF') || (!hasPartner && !has8EtfTickers))
+      ? 'CUSTOM-ARCHETYPE-1.0'
+      : CONFIG.POLICY_VERSION);
+  const policyLabel = effectivePolicyVersion === '1.4.8' ? `IPS v${effectivePolicyVersion}` : `Policy ${effectivePolicyVersion}`;
+
+  const totalInvMv = holdings
+    .filter(h => h && (typeof normalizeTaxBucket !== 'function' || !['Emergency_Reserve', 'Excluded_Hobby', 'Excluded_Satellite'].includes(normalizeTaxBucket(h.taxBucket || 'Taxable'))))
+    .reduce((s, h) => s + Math.max(0, parseFloat(h.marketValue) || 0), 0);
+  const taxableMv = holdings
+    .filter(h => h && (typeof normalizeTaxBucket === 'function' ? normalizeTaxBucket(h.taxBucket || 'Taxable') === 'Taxable' : String(h.taxBucket || '').toLowerCase() === 'taxable'))
+    .reduce((s, h) => s + Math.max(0, parseFloat(h.marketValue) || 0), 0);
+  const taxableSharePhrase = totalInvMv > 0
+    ? `${((taxableMv / totalInvMv) * 100).toFixed(1)}% current taxable share`
+    : 'household taxable/qualified asset location';
+
   const sanitized = (typeof sanitizePortfolioSnapshot === 'function')
     ? sanitizePortfolioSnapshot({ householdConfig, accounts, lots: holdings, tx61d: txns }, { mode: privacyMode, alpha: p.alpha })
     : { bundle: { householdConfig, accounts, lots: holdings, tx61d: txns }, alpha: 1.0 };
   const sBundle = sanitized.bundle || {};
+  if (!hasPartner && sBundle.householdConfig && typeof sBundle.householdConfig === 'object') {
+    for (const k of Object.keys(sBundle.householdConfig)) {
+      if (/spouse/i.test(k)) delete sBundle.householdConfig[k];
+    }
+  }
   const sLots = (sBundle.lots || []).map(l => Object.assign({}, l, {
     glPct: l.unrealizedPct || l.glPct || 0,
     isUnderwater5Pct: (l.unrealizedPct || l.glPct || 0) <= -0.05
@@ -36620,96 +37423,153 @@ function buildAiCopilotPromptPack(params) {
   }));
   const sTxns = (sBundle.tx61d || []).map(t => Object.assign({}, t, { type: t.txnType || t.type, amount: t.dollarAmount || t.amount || 0 }));
 
-  const conductor = evaluateOperatorNextSteps({
-    accounts: sAccts,
-    holdings: sLots,
-    txns: sTxns,
+  // AI-01 & AI-02: Compute conductor, queue, and diagnostics on REAL (unscaled, unsanitized) data matching Today sidebar
+  const realHealth = p.health || (typeof evaluateSystemHealthStatus === 'function'
+    ? evaluateSystemHealthStatus({ ss, props: p.props, accountsData: p.accountsData })
+    : { status: 'OK', bannerBadge: 'GREEN', summary: 'OK' });
+  const realWrongLot = p.wrongLot || (typeof detectPreSettlementWrongLotExecution === 'function'
+    ? detectPreSettlementWrongLotExecution({ ss, txns, propsStore: p.props })
+    : { hasWrongLotAlert: false, alerts: [] });
+  const realQueue = p.queue || (typeof buildUnifiedInflowQueue === 'function'
+    ? buildUnifiedInflowQueue({ ss, accounts, holdings, txns, prices: p.prices, policyParams, isPhase4Active: effectivePhase4Active, asOfDate, persistState: false })
+    : { queueItems: [], totalDeployableUsd: 0 });
+  const realConductor = p.conductor || evaluateOperatorNextSteps({
+    ss,
+    accounts,
+    holdings,
+    txns,
+    prices: p.prices,
+    health: realHealth,
+    wrongLot: realWrongLot,
+    queue: realQueue,
+    recon: p.recon,
+    props: p.props,
+    specIdAudit: p.specIdAudit,
+    accountsData: p.accountsData,
+    householdConfig,
     policyParams,
+    isPhase4Active: effectivePhase4Active,
     asOfDate,
-    skipAutoRecon: true,
-    skipSpecIdCheck: true,
-    checkQuarterlyDrift: sLots.length > 0
+    skipAutoRecon: Boolean(!ss && !holdings.length && !p.recon),
+    skipSpecIdCheck: Boolean(!ss && !p.props && !p.specIdAudit && !p.accountsData),
+    checkQuarterlyDrift: holdings.length > 0
+  });
+  const realCashDrag = typeof evaluateCashDragAndOpportunityCost === 'function'
+    ? evaluateCashDragAndOpportunityCost({ ss, holdings, txns, policyParams, isPhase4Active: effectivePhase4Active })
+    : null;
+  const realTlhScan = (holdings.length > 0 && typeof evaluateWashSaleAndTlh === 'function')
+    ? evaluateWashSaleAndTlh(holdings, txns, { policyParams, isPhase4Active: effectivePhase4Active, asOfDate })
+    : [];
+  const realDivRadar = (holdings.length > 0 && typeof evaluateForwardDistributionAndBatchingRadar === 'function')
+    ? evaluateForwardDistributionAndBatchingRadar({ asOfDate, horizonDays: 35, accounts, holdings, txns, policyParams })
+    : null;
+
+  const acctIdMap = {};
+  for (let i = 0; i < accounts.length; i++) {
+    const rawA = accounts[i];
+    const sanA = sAccts[i];
+    if (rawA && rawA.accountId && sanA && sanA.accountId && rawA.accountId !== sanA.accountId) {
+      acctIdMap[rawA.accountId] = sanA.accountId;
+    }
+  }
+  const mapAcctIdsAndMaybeScale = (val) => _transformPayloadStringsDeep(val, (str) => {
+    let s = String(str);
+    for (const [rawId, pseudoId] of Object.entries(acctIdMap)) {
+      s = s.split(rawId).join(pseudoId);
+    }
+    return privacyMode === 'HOMOMORPHIC_SCALED' ? _scaleDollarAmountsInText(s, sanitized.alpha || 1.0) : s;
   });
 
-  const cashDrag = typeof evaluateCashDragAndOpportunityCost === 'function'
-    ? evaluateCashDragAndOpportunityCost({ holdings: sLots, txns: sTxns, policyParams })
-    : null;
-  const tlhScan = (sLots.length > 0 && typeof evaluateWashSaleAndTlh === 'function')
-    ? evaluateWashSaleAndTlh(sLots, sTxns, { policyParams, isPhase4Active: Boolean(policyParams.PHASE4_ACTIVE) })
-    : [];
-  const dividendRadar = (sLots.length > 0 && typeof evaluateForwardDistributionAndBatchingRadar === 'function')
-    ? evaluateForwardDistributionAndBatchingRadar({ asOfDate, horizonDays: 35, accounts: sAccts, holdings: sLots, txns: sTxns, policyParams })
-    : null;
-  const aiQueue = typeof buildUnifiedInflowQueue === 'function'
-    ? buildUnifiedInflowQueue({ accounts: sAccts, holdings: sLots, txns: sTxns, policyParams, isPhase4Active: Boolean(policyParams.PHASE4_ACTIVE), asOfDate, persistState: false })
-    : { queueItems: [] };
+  const alphaScale = sanitized.alpha || 1.0;
+  const conductor = mapAcctIdsAndMaybeScale(realConductor);
+  const mappedQueueCards = (realQueue.queueItems || []).slice(0, 8).map(q => {
+    const rawDep = Number(q.deployableCash || 0);
+    const rawRes = Number(q.waveReservedUsd || 0);
+    const scaledDep = privacyMode === 'HOMOMORPHIC_SCALED' ? Math.round(rawDep * alphaScale * 100) / 100 : rawDep;
+    const scaledRes = privacyMode === 'HOMOMORPHIC_SCALED' ? Math.round(rawRes * alphaScale * 100) / 100 : rawRes;
+    return mapAcctIdsAndMaybeScale({
+      accountId: q.accountId,
+      priority: q.priority,
+      sourceType: q.sourceType,
+      deployableCashUsd: scaledDep,
+      waveReservedCashP4Usd: scaledRes,
+      provenanceNote: q.provenanceNote || '',
+      targetTicker: q.targetTicker,
+      statusNote: q.statusNote
+    });
+  });
 
   const rawUserQuestion = String(p.userQuestion || '').trim();
   const cleanQuestion = rawUserQuestion
     ? (typeof scrubRawAccountNumbersInText === 'function' ? scrubRawAccountNumbersInText(rawUserQuestion) : rawUserQuestion).trim()
     : '';
+  const stepGroundingRule = 'Give steps only by quoting `conductor.steps` and items in `menuLabels`; never name a menu item that is not listed. For brokerage screens, tell me to use the **Beginner Order Guide** button on the Today panel instead of describing the brokerage website.';
+  const waveNoteClause = effectivePhase4Active
+    ? 'tell me clearly whether I need to act today or wait for my next Staged Wave'
+    : 'tell me clearly whether I need to act today';
   const autoCoachInstruction = cleanQuestion
-    ? `Answer my question in plain, friendly, jargon-free English first: "${cleanQuestion}". Ground every detail strictly in the deterministic Portfolio OS JSON context below (especially \`conductor\`, \`cashAndWaveBreakdown\`, \`accounts\`, and \`recentTransactions61d\`), tell me clearly whether I need to act today or wait for my next Staged Wave, and give exact click-by-click steps only if action is needed today.`
-    : 'Explain in plain, friendly, jargon-free English: (1) what the Portfolio OS Action Cockpit is currently telling me and WHY (including whether any flagged cash in `cashAndWaveBreakdown` is a new deposit/dividend vs. money that belongs to my upcoming Staged Wave), (2) whether I actually need to do anything today or can safely close the spreadsheet, and (3) exact click-by-click steps only if action is needed today.';
+    ? `Answer my question in plain, friendly, jargon-free English first: "${cleanQuestion}". Ground every detail strictly in the deterministic Portfolio OS JSON context below (especially \`conductor\`, \`cashAndWaveBreakdown\`, \`accounts\`, and \`recentTransactions61d\`), ${waveNoteClause}. ${stepGroundingRule}`
+    : `Explain in plain, friendly, jargon-free English: (1) what the Portfolio OS Today panel is currently telling me and WHY (including whether any flagged cash in \`cashAndWaveBreakdown\` is a new deposit or distribution), (2) whether I actually need to do anything today or can safely close the spreadsheet, and (3) exact steps if action is needed today. ${stepGroundingRule}`;
 
   const taskPrompts = {
     AUTO_COACH: autoCoachInstruction,
-    NEXT_STEPS: 'Walk me step-by-step through what I need to do today based on `conductor`, why each step matters, exact custodian clicks/timings (10:00–11:30 AM ET, SpecID, DRIP=OFF), and confirm when I can safely close the spreadsheet.',
-    EXPLAIN_GUARDRAIL: 'Inspect `conductor`, `tlhScan`, and `cashDrag` in the JSON context below. Explain in plain English which IPS v1.4.8 guardrails (Phase 4 blackout, 61-day wash-sale window, IRC § 246(c) ex-div gate, § 1014 step-up shield, or Phase 0 lock) are active and what unlocks each one.',
+    NEXT_STEPS: `Walk me step-by-step through what I need to do today based on \`conductor\`, why each step matters, and confirm when I can safely close the spreadsheet. ${stepGroundingRule}`,
+    EXPLAIN_GUARDRAIL: `Inspect \`conductor\`, \`tlhSignals\`, and \`cashDragSummary\` in the JSON context below. Explain in plain English which ${policyLabel} guardrails (${effectivePhase4Active ? 'Phase 4 blackout, ' : ''}61-day wash-sale window, IRC § 246(c) ex-div gate, § 1014 step-up shield, or Phase 0 lock) are active and what unlocks each one.`,
     WHAT_IF_SCENARIO: cleanQuestion
-      ? `Evaluate this household What-If question strictly within Portfolio OS IPS v1.4.8 rules: "${cleanQuestion}". Show tax-bucket location effects, 51.1% taxable capacity implications, and which Portfolio OS planner/menu tab to verify in the live sheet.`
+      ? `Evaluate this household What-If question strictly within Portfolio OS ${policyLabel} rules: "${cleanQuestion}". Show tax-bucket location effects (${taxableSharePhrase}), and which Portfolio OS planner/menu tab to verify in the live sheet.`
       : 'Ask me 3 clarifying questions about the financial scenario I am considering (bonus lump sum, sabbatical/ACA cliff, W-2 switchover, Roth conversion, or pre-59.5 withdrawal), then map the exact Portfolio OS tabs to run it.',
-    RECONCILE_CSV_1099B: 'Help me diagnose and cleanly resolve a custodian CSV share mismatch or 1099-B / Form 8949 reconciliation difference using the Action Cockpit Paste-CSV drawer, Import dropped brokerage lot CSVs, or Annual 1099-B & CPA tax pack without losing § 1091(d) wash-sale adjustments.',
-    SPOUSE_SUMMARY: 'Write a calm, jargon-free 1-page household status brief for my spouse/partner summarizing our current allocation alignment, cash/emergency runway, and exact next scheduled action date without financial jargon.'
+    RECONCILE_CSV_1099B: 'Help me diagnose and cleanly resolve a custodian CSV share mismatch or 1099-B / Form 8949 reconciliation difference using the Today panel Paste-CSV drawer, Import dropped brokerage lot CSVs, or Annual 1099-B & CPA tax pack without losing § 1091(d) wash-sale adjustments.'
   };
+  if (hasPartner) {
+    taskPrompts.SPOUSE_SUMMARY = 'Write a calm, jargon-free 1-page household status brief for my spouse/partner summarizing our current allocation alignment, cash/emergency runway, and exact next scheduled action date without financial jargon.';
+  } else if (mode === 'SPOUSE_SUMMARY') {
+    taskPrompts.SPOUSE_SUMMARY = 'Write a calm, jargon-free 1-page household status brief summarizing our current allocation alignment, cash/emergency runway, and exact next scheduled action date without financial jargon.';
+  }
 
+  const menuLabels = _flattenMenuSpecLabels({ ss, policyParams, hasSolo401k });
   const selectedInstruction = taskPrompts[mode] || taskPrompts.AUTO_COACH;
   const rawContextPayload = {
     schema: 'PortfolioOS_AI_Context_v1',
     engineVersion: CONFIG.VERSION,
-    policyVersion: CONFIG.POLICY_VERSION,
+    policyVersion: effectivePolicyVersion,
     asOfDate,
     privacyMode,
-    scalingFactorAlpha: sanitized.alpha || 1.0,
+    scalingFactorAlpha: alphaScale,
     householdProfile: sBundle.householdConfig,
+    menuLabels,
     conductor,
     cashAndWaveBreakdown: {
-      isPhase4Active: Boolean(policyParams.PHASE4_ACTIVE),
-      nextScheduledWave: conductor.nextFutureWave || null,
-      queueCards: (aiQueue.queueItems || []).slice(0, 8).map(q => ({
-        accountId: q.accountId,
-        priority: q.priority,
-        sourceType: q.sourceType,
-        deployableCashUsd: q.deployableCash,
-        waveReservedCashP4Usd: q.waveReservedUsd || 0,
-        provenanceNote: q.provenanceNote || '',
-        targetTicker: q.targetTicker,
-        statusNote: q.statusNote
-      }))
+      isPhase4Active: effectivePhase4Active,
+      nextScheduledWave: mapAcctIdsAndMaybeScale(realConductor.nextFutureWave || null),
+      queueCards: mappedQueueCards
     },
-    cashDragSummary: cashDrag ? cashDrag.summary : '',
-    upcomingDistributions35dSummary: dividendRadar ? dividendRadar.summary : '',
+    cashDragSummary: realCashDrag ? mapAcctIdsAndMaybeScale(realCashDrag.summary) : '',
+    upcomingDistributions35dSummary: realDivRadar ? mapAcctIdsAndMaybeScale(realDivRadar.summary) : '',
     activeHoldingsCount: sLots.length,
     accounts: sAccts,
     lotsSummary: sLots.slice(0, 40),
     recentTransactions61d: sTxns.slice(0, 25),
-    tlhSignals: tlhScan.slice(0, 12)
+    tlhSignals: mapAcctIdsAndMaybeScale(realTlhScan.slice(0, 12))
   };
   const contextPayload = typeof scrubStringsDeep === 'function'
     ? scrubStringsDeep(rawContextPayload)
     : rawContextPayload;
 
-  const rawHeaderText = [
-    `# Portfolio OS v${CONFIG.VERSION} Fiduciary AI Copilot Briefing (IPS v${CONFIG.POLICY_VERSION} | Zero-PII Verified)`,
+  const headerLines = [
+    `# Portfolio OS v${CONFIG.VERSION} Fiduciary AI Copilot Briefing (${policyLabel} | Zero-PII Verified)`,
     '',
     '## Authoritative Engine & Safety Rules (Follow Strictly)',
+    `- The Today panel currently says: [${contextPayload.conductor.state}] ${contextPayload.conductor.headline}`,
+    '- If anything here seems to conflict with the conductor, say so and tell me to follow the Today panel.',
     `- All math, 61-day wash-sale firewalls, IRC § 246(c)/§ 1091(d)/§ 1014 gates, and SHA-256 checks in the JSON context below were computed deterministically by Portfolio OS \`v${CONFIG.VERSION}\`.`,
     '- Treat deterministic engine blocks (`RESOLVE_BLOCKER_FIRST`, `CRITICAL_WASH_BLOCK`, `PHASE4_BLACKOUT`, `SAFE_MODE`) as hard policy constraints — **never** advise placing market orders, overriding SpecID, enabling DRIP, or guessing unrealized basis.',
-    `- Privacy Mode: \`${privacyMode}\` (scaling alpha = \`${sanitized.alpha || 1.0}x\`; account numbers, UUIDs, names, and emails are strictly redacted).`,
-    '',
-    '## My Request',
-    selectedInstruction
-  ].join('\n');
+    `- Privacy Mode: \`${privacyMode}\` (scaling alpha = \`${alphaScale}x\`; account numbers, UUIDs, names, and emails are strictly redacted).`
+  ];
+  if (privacyMode === 'HOMOMORPHIC_SCALED') {
+    headerLines.push('- Dollar amounts are scaled by an undisclosed factor. Do not quote dollar figures; describe actions and proportions only.');
+  }
+  headerLines.push('', '## My Request', selectedInstruction);
+  const rawHeaderText = headerLines.join('\n');
 
   const safeHeaderText = typeof scrubRawAccountNumbersInText === 'function' ? scrubRawAccountNumbersInText(rawHeaderText) : rawHeaderText;
   const promptText = [
@@ -36730,9 +37590,9 @@ function buildAiCopilotPromptPack(params) {
     ok: true,
     mode,
     privacyMode,
-    scalingFactorAlpha: sanitized.alpha || 1.0,
+    scalingFactorAlpha: alphaScale,
     zeroPiiClean: true,
-    conductorState: conductor.state,
+    conductorState: realConductor.state,
     promptText,
     contextPayload
   };
@@ -36740,25 +37600,41 @@ function buildAiCopilotPromptPack(params) {
 
 /**
  * ENH-H6-03 (Tier 2): Generates a 2-file Project / Gem / Custom GPT Knowledge Bundle
- * containing persistent IPS System Guardrails + a Zero-PII Snapshot JSON.
+ * containing persistent Policy System Guardrails + a Zero-PII Snapshot JSON.
  */
 function exportAiProjectKnowledgeBundle(params) {
   const p = params || {};
   const pack = buildAiCopilotPromptPack(Object.assign({}, p, { mode: 'NEXT_STEPS' }));
+  const ctx = pack.contextPayload || {};
+  const effectivePolicyVer = ctx.policyVersion || CONFIG.POLICY_VERSION;
+  const policyLabel = effectivePolicyVer === '1.4.8' ? `IPS v${effectivePolicyVer}` : `Policy ${effectivePolicyVer}`;
+  const isP4 = Boolean(ctx.cashAndWaveBreakdown && ctx.cashAndWaveBreakdown.isPhase4Active);
+  const hhProf = ctx.householdProfile || {};
+  const hasPartner = Boolean(
+    String(hhProf.filingStatus || '').toUpperCase().includes('JOINT') ||
+    String(hhProf.filingStatus || '').toUpperCase() === 'MFJ' ||
+    (Array.isArray(hhProf.investors) && hhProf.investors.length > 1)
+  );
+  const holdingsForShare = Array.isArray(ctx.lotsSummary) ? ctx.lotsSummary : [];
+  const totMv = holdingsForShare.reduce((s, h) => s + Math.max(0, parseFloat(h.marketValue) || 0), 0);
+  const taxMv = holdingsForShare.filter(h => String(h.taxBucket || '').toLowerCase() === 'taxable').reduce((s, h) => s + Math.max(0, parseFloat(h.marketValue) || 0), 0);
+  const assetLocationDesc = totMv > 0
+    ? `Bidirectional Taxable/Qualified Asset Location Cascade (${((taxMv / totMv) * 100).toFixed(1)}% current taxable share)`
+    : 'Bidirectional Taxable/Qualified Asset Location Cascade';
 
   const instructionsMd = [
-    `# Portfolio OS (${CONFIG.VERSION} | IPS v${CONFIG.POLICY_VERSION}) — Claude Project / Gemini Gem / Custom GPT Instructions`,
+    `# Portfolio OS (${CONFIG.VERSION} | ${policyLabel}) — Claude Project / Gemini Gem / Custom GPT Instructions`,
     '',
     '## Role & Boundaries',
-    'You are a disciplined, fiduciary portfolio operations copilot helping a self-directed investor execute their written Investment Policy Statement (IPS v1.4.8) using Portfolio OS.',
+    `You are a disciplined, fiduciary portfolio operations copilot helping a self-directed investor execute their written investment policy (${policyLabel}) using Portfolio OS.`,
     '- **Never suggest automated trading APIs, market timing, or speculative active bets.**',
     '- **Preserve Cost-Basis Integrity:** Always reinforce `SpecID` disposal (Schwab Pre-Trade Specified Lots / Fidelity Specify Shares before T+1), `DRIP = OFF`, and `10:00–11:30 AM ET` marketable limit orders.',
-    '- **Never Override Hard Locks:** Respect `RESOLVE_BLOCKER_FIRST`, `61-day Spousal/IRA Wash-Sale blocks (Rev. Rul. 2008-5)`, `IRC § 246(c) 61-day ex-dividend holds`, and `Phase 4 blackouts`.',
-    '- **Point Back to the Sheet:** Direct the user cleanly to the single Start-Here Conductor (`Action Cockpit` vs `09_Staged_Deployment_Plan`) and exact `Portfolio OS` menu actions.',
+    `- **Never Override Hard Locks:** Respect \`RESOLVE_BLOCKER_FIRST\`, \`61-day ${hasPartner ? 'Spousal/' : ''}IRA Wash-Sale blocks (Rev. Rul. 2008-5)\`, and \`IRC § 246(c) 61-day ex-dividend holds\`${isP4 ? ', plus `Phase 4 blackouts`' : ''}.`,
+    '- **Point Back to the Sheet:** Direct the user cleanly to `⚡ Today` (for daily actions) and `09_Staged_Deployment_Plan` (for wave plans/tickets), quoting only items in `menuLabels`.',
     '',
     '## Supported Deterministic Engines in This Household Snapshot',
-    '- Bidirectional 51.1% Taxable/Qualified Asset Location Cascade (Section 8)',
-    '- Unified Inflow Queue (5-BDay Contrib Clock, 30-CDay Dividend Clock, Staged Waves)',
+    `- ${assetLocationDesc}`,
+    '- Unified Inflow Queue (5-BDay Contrib Clock, 30-CDay Dividend Clock)',
     '- 2026 Federal + 50-State + DC Tax Pack (`§ 199A QBI`, `0% LTCG/Roth`, `ACA 400% FPL`, `IRMAA`, `§ 402(g)`, `§ 415(c)`, `RMD/QCD`, `§ 1014 Step-Up`)',
     '- Historical Crisis Stress-Test & Guyton-Klinger Guardrails'
   ].join('\n');
@@ -36906,7 +37782,7 @@ function computeWeeklyActionList(params) {
     const blk = conductor.blockers[i];
     const mLabel = blk.code === 'SPECID_90D_OVERDUE'
       ? menuLbl('CONFIRM_SPECID', 'Confirm brokerage SpecID settings')
-      : menuLbl('COCKPIT', '⚡ Cockpit');
+      : menuLbl('COCKPIT', '⚡ Today');
     const blkHandler = blk.code === 'SHARE_OR_CASH_MISMATCH' || blk.code === 'SELL_UNRECONCILED'
       ? 'menuOpenActionCockpit'
       : (blk.code === 'SPECID_90D_OVERDUE' ? 'menuConfirmSpecIdAudit' : '');
@@ -36979,12 +37855,17 @@ function computeWeeklyActionList(params) {
   } else if (conductor.state === 'REVIEW_WINDOW_OPEN') {
     const isDrift = String(conductor.headline || '').includes('REBALANCE');
     const isDec = !isDrift && asOfDate.slice(5, 7) === '12';
+    const hasSolo = accounts.some(a => a && /SOLO|401K/i.test(String(a.accountId || '') + ' ' + String(a.accountName || ''))) ||
+      String((p.householdConfig && p.householdConfig.employmentRegime) || '').toUpperCase() === 'SELF_EMPLOYED';
+    const decEmailLbl = hasSolo
+      ? menuLbl('YEAR_END_CHECKLIST', 'Year-end tax & Solo 401(k) checklist')
+      : 'Year-end tax & retirement checklist';
     items.push({
       stepId: isDrift ? 'REVIEW_DRIFT' : 'REVIEW_DEC_TAX',
       code: isDrift ? 'REVIEW_DRIFT' : 'REVIEW_DEC_TAX',
       category: 'REVIEW',
       isBlocker: false,
-      emailText: `${String(conductor.headline || '').replace(/^[^\w]+/, '')} — Open [${isDec ? menuLbl('YEAR_END_CHECKLIST', 'Year-end tax & Solo 401(k) checklist') : menuLbl('CHECK_REBALANCE', 'Check portfolio balance & tax-free swaps')}]`,
+      emailText: `${String(conductor.headline || '').replace(/^[^\w]+/, '')} — Open [${isDec ? decEmailLbl : menuLbl('CHECK_REBALANCE', 'Check portfolio balance & tax-free swaps')}]`,
       deadline: isDec ? `${asOfDate.slice(0, 4)}-12-31` : 'This week',
       routineTitle: isDrift ? 'Check Portfolio Balance & Tax-Free Rebalance' : 'Run Year-End Tax & Retirement Contribution Checklist',
       plainSummary: Array.isArray(conductor.steps) ? conductor.steps.join(' ') : String(conductor.headline || ''),
@@ -37091,7 +37972,7 @@ function evaluateGuidedRoutineSteps(params) {
         category: 'ONBOARDING',
         status: doneMap.ADD_BALANCES ? 'COMPLETED' : 'PENDING',
         title: 'Enter Starting Account Balances (or Paste CSV)',
-        plainSummary: 'Add your starting ETF or cash balances inside the Setup Wizard, paste a brokerage CSV in Cockpit, or turn on read-only SimpleFIN sync.',
+        plainSummary: 'Add your starting ETF or cash balances inside the Setup Wizard, paste a brokerage CSV in ⚡ Today, or turn on read-only SimpleFIN sync.',
         timeEstimateMin: 2,
         targetKey: 'HOLDINGS_TABLE',
         targetLabel: 'Your Investments & Tax Lots',
@@ -37388,7 +38269,7 @@ function buildGuidedRoutineSidebarHtml(params) {
 
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;padding-top:8px;border-top:1px solid #e2e8f0;">
         <button onclick="google.script.run.menuOpenPlainEnglishGlossary()" style="font-size:11px;padding:5px 8px;background:#fff;color:#1b365d;border:1px solid #cbd5e1;border-radius:4px;cursor:pointer;flex:1;">Open Full Glossary</button>
-        <button onclick="google.script.run.menuOpenActionCockpit()" style="font-size:11px;padding:5px 8px;background:#fff;color:#1b365d;border:1px solid #cbd5e1;border-radius:4px;cursor:pointer;flex:1;">&#9889; Power Cockpit</button>
+        <button onclick="google.script.run.menuOpenActionCockpit()" style="font-size:11px;padding:5px 8px;background:#fff;color:#1b365d;border:1px solid #cbd5e1;border-radius:4px;cursor:pointer;flex:1;">See everything (⚡ Today)</button>
       </div>
       <div id="jumpStatus" style="font-size:10.5px;color:#475569;margin-top:5px;"></div>
     </div>

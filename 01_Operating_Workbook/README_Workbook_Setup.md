@@ -1,4 +1,4 @@
-# Portfolio Operating System (`v3.13.4` | Schema `v3` | `IPS v1.4.8`)
+# Portfolio Operating System (`v3.13.5` | Schema `v3` | `IPS v1.4.8`)
 ## Quick Start & Setup Reference for Google Sheets
 
 > **Full Step-by-Step Documentation Suite:**
@@ -49,10 +49,11 @@ Follow these steps to bootstrap a new Portfolio Operating System workbook (10 st
 1. Switch back to your Google Sheet tab and refresh (`F5`).
 2. In the top menu bar, you will see **`Portfolio OS`**:
    * **`▶ Do my routine`** — Calm 1-step-at-a-time Guided Routine sidebar with beginner brokerage click-by-click order cards and `"Take me there"` jumps.
-   * **`⚡ Cockpit`** — Full operator Action Cockpit, live cash queue, Paste-CSV drawer, 35d dividend radar & AI prompt builder.
-   * **`📅 Calendar & deadlines`** — **`Get today's wave orders`**, **`Send weekly check-in email now`**, **`Year-end tax & Solo 401(k) checklist`**, **`Backdoor Roth & Q4 estimated-tax guard`**, **`Preview / email monthly statement`**, and **`Email wave briefing now`**.
+   * **`⚡ Today`** — Single surface for today's to-dos: `Wave plan` vs `Other cash & dividends`, Paste-CSV drawer, 35d dividend radar, preview-only lump-sum comparator & AI prompt builder.
+   * **`Get today's wave orders`** — Generates/refreshes Tab 09 wave order tickets and settled fill recap.
+   * **`📅 Calendar & deadlines`** — **`Send weekly check-in email now`**, **`Export deadlines calendar (.ics)`**, **`Preview mobile check-in page`**, **`Year-end tax & Solo 401(k) checklist`**, **`Backdoor Roth & Q4 estimated-tax guard`**, **`Preview / email monthly statement`**, and **`Email wave briefing now`**.
    * **`⚙️ Settings & help`** — **`Guided portfolio setup wizard`**, **`Switch Simple / Expert view (3 vs 10 tabs)`**, **`Check HSA, IRA & 401(k) contribution eligibility`**, **`Switching from Betterment / Wealthfront helper`**, **`Plain-English investing glossary`**, **`AI Copilot & Claude/Gemini project pack`**, **`Confirm brokerage SpecID settings`**, **`System health, reconciliation & backup`**, **`Successor runbook & SAFE_MODE`**, **`Install scheduled sync & email triggers`**, and **`Upgrade layouts safely (keeps lots)`**.
-   * **`All tools (advanced)`** — Granular contribution, TLH, 1099-B/CPA tax pack, SimpleFIN sync, CSV import, synthetic demo, public template sanitization, **`Run core acceptance suite (T1-T151)`**, and **`Run ingestion acceptance tests (I-1 to I-12)`** (never run `Build / reset workbook structure` after live lots are loaded).
+   * **`All tools (advanced)`** — Granular contribution, TLH, 1099-B/CPA tax pack, SimpleFIN sync, CSV import, synthetic demo, public template sanitization, **`Run core acceptance suite (T1-T203)`**, and **`Run ingestion acceptance tests (I-1 to I-12)`** (never run `Build / reset workbook structure` after live lots are loaded).
 
 ---
 
@@ -93,7 +94,7 @@ SimpleFIN's web portal only shows institution connections—it does **not** disp
 3. Run **`Discover SimpleFIN account IDs`** followed by **`Sync brokerage balances now`** to confirm connectivity.
 
 #### D. Resolving `SHARE_MISMATCH_ALERT` Banners
-1. Export the official **Lot Details CSV** from Fidelity or Schwab and drop it into `/02_Custodian_Lot_Drops/` (or paste directly into **`⚡ Cockpit` -> `Quick Fix: Paste Custodian Lot CSV`**).
+1. Export the official **Lot Details CSV** from Fidelity or Schwab and drop it into `/02_Custodian_Lot_Drops/` (or paste directly into **`⚡ Today` -> `Quick Fix: Paste Custodian Lot CSV`**).
 2. Wait up to 15 minutes for the Drive Watchdog trigger, or click **`All tools (advanced)` -> `Sync, CSVs & Backups` -> `Import dropped brokerage lot CSVs`**.
 3. Click **`Verify taxable share totals`** to confirm the status banner returns to green.
 
@@ -111,8 +112,8 @@ Because SimpleFIN's API does not transmit custodian disposal settings (`FIFO` vs
 
 ---
 
-### Verifying Compliance with All `163` Tests (`T1–T151` & `I-1–I-12`)
+### Verifying Compliance with All `215` Tests (`T1–T203` & `I-1–I-12`)
 To verify your workbook setup is 100% compliant:
-1. Click **`Portfolio OS` -> `All tools (advanced)` -> `Developer, Privacy & QA` -> `Run core acceptance suite (T1-T151)`** and confirm **151 / 151 PASS**.
+1. Click **`Portfolio OS` -> `All tools (advanced)` -> `Developer, Privacy & QA` -> `Run core acceptance suite (T1-T203)`** and confirm **203 / 203 PASS**.
 2. Click **`Portfolio OS` -> `All tools (advanced)` -> `Developer, Privacy & QA` -> `Run ingestion acceptance tests (I-1 to I-12)`** and confirm **12 / 12 PASS**.
 

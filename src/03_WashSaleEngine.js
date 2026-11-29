@@ -1188,7 +1188,7 @@ function reconcile1099BWithOsLedger(params) {
         code: 'UNRECONCILED_OS_SALE',
         ticker: u.ticker,
         soldDate: toIso(u.tradeDate),
-        detail: `${u.txnId || u.ticker} ($${(parseFloat(u.amount) || 0).toFixed(2)}) is still SELL_UNRECONCILED in OS ledger — reconcile via ⚡ Cockpit or Record a sale's gain/loss.`
+        detail: `${u.txnId || u.ticker} ($${(parseFloat(u.amount) || 0).toFixed(2)}) is still SELL_UNRECONCILED in OS ledger — reconcile via ${typeof getMenuLabel === 'function' ? getMenuLabel('COCKPIT', '⚡ Today') : '⚡ Today'} or Record a sale's gain/loss.`
       });
     }
   }

@@ -1753,7 +1753,7 @@ function evaluateCashDragAndOpportunityCost(params) {
     : Math.max(0, parseFloat(getPolicyParam(policyParams, 'CASH_DRAG_OPPORTUNITY_BPS', 200)) || 200);
   const phase4Active = p.isPhase4Active !== undefined
     ? Boolean(p.isPhase4Active)
-    : Boolean(getPolicyParam(policyParams, 'PHASE4_ACTIVE', true));
+    : Boolean(getPolicyParam(policyParams, 'PHASE4_ACTIVE', false));
 
   const idleItems = [];
   let stagedExemptCashUsd = 0;
@@ -1831,7 +1831,9 @@ function evaluateCashDragAndOpportunityCost(params) {
   else if (totalIdleDeployableUsd > 0) status = 'ACTIVE_CLOCK';
 
   const summary = totalIdleDeployableUsd <= 0
-    ? `Cash Drag: $0 idle deployable cash ($${Math.round(stagedExemptCashUsd).toLocaleString()} Phase 4 staged exempt).`
+    ? (phase4Active
+      ? `Cash Drag: $0 idle deployable cash ($${Math.round(stagedExemptCashUsd).toLocaleString()} Phase 4 staged exempt).`
+      : 'Cash Drag: $0 idle deployable cash.')
     : `Cash Drag [${status}]: $${Math.round(totalIdleDeployableUsd).toLocaleString()} idle (max ${maxAgeDays}d, $${Math.round(overdueCashUsd).toLocaleString()} overdue) -> ~$${annualizedDragUsd.toFixed(0)}/yr (${dragBps} bps) drag`;
 
   return {
@@ -2301,7 +2303,7 @@ function evaluateHouseholdResidualCashSweep(params) {
   const minFractionalSweepUsd = Math.max(1, parseFloat(p.minFractionalSweepUsd !== undefined ? p.minFractionalSweepUsd : 10) || 10);
   const isPhase4Active = p.isPhase4Active !== undefined
     ? Boolean(p.isPhase4Active)
-    : Boolean(getPolicyParam(policyParams, 'PHASE4_ACTIVE', true));
+    : Boolean(getPolicyParam(policyParams, 'PHASE4_ACTIVE', false));
   const safeMode = Boolean(getPolicyParam(policyParams, 'SAFE_MODE', false));
 
   let accounts = Array.isArray(p.accounts) ? p.accounts : [];

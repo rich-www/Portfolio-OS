@@ -132,19 +132,31 @@ function _replaceSyntheticIdsWithRoles(text, roles) {
   return out;
 }
 
-function getStagedWaveDefinitions(accountsList) {
+function getStagedWaveDefinitions(accountsList, options) {
+  const opts = options || {};
   let baseWaves = DEFAULT_STAGED_WAVES;
-  try {
-    if (typeof PropertiesService !== 'undefined') {
-      const raw = PropertiesService.getScriptProperties().getProperty('LOCAL_HOUSEHOLD_JSON');
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && Array.isArray(parsed.stagedDeploymentWaves) && parsed.stagedDeploymentWaves.length > 0) {
-          baseWaves = parsed.stagedDeploymentWaves;
-        }
+  if (Array.isArray(opts.stagedDeploymentWaves) && opts.stagedDeploymentWaves.length > 0) {
+    baseWaves = opts.stagedDeploymentWaves;
+  } else {
+    try {
+      let localObj = null;
+      if (opts.localHouseholdJson) {
+        localObj = typeof opts.localHouseholdJson === 'string'
+          ? JSON.parse(opts.localHouseholdJson)
+          : opts.localHouseholdJson;
+      } else if (opts.propsStore && opts.propsStore.LOCAL_HOUSEHOLD_JSON) {
+        localObj = typeof opts.propsStore.LOCAL_HOUSEHOLD_JSON === 'string'
+          ? JSON.parse(opts.propsStore.LOCAL_HOUSEHOLD_JSON)
+          : opts.propsStore.LOCAL_HOUSEHOLD_JSON;
+      } else if (typeof PropertiesService !== 'undefined') {
+        const raw = PropertiesService.getScriptProperties().getProperty('LOCAL_HOUSEHOLD_JSON');
+        if (raw) localObj = JSON.parse(raw);
       }
-    }
-  } catch (e) { }
+      if (localObj && Array.isArray(localObj.stagedDeploymentWaves) && localObj.stagedDeploymentWaves.length > 0) {
+        baseWaves = localObj.stagedDeploymentWaves;
+      }
+    } catch (e) { }
+  }
   const roles = (typeof resolveHouseholdAccountRoles === 'function')
     ? resolveHouseholdAccountRoles(accountsList)
     : null;
@@ -158,11 +170,34 @@ function getStagedWaveDefinitions(accountsList) {
   });
 }
 
+function _computePhase5DateInfo(lastTradeDateIso) {
+  const baseStr = /^\d{4}-\d{2}-\d{2}/.test(String(lastTradeDateIso || '').trim())
+    ? String(lastTradeDateIso).trim().slice(0, 10)
+    : '2027-06-22';
+  const dt = new Date(baseStr + 'T12:00:00Z');
+  if (isNaN(dt.getTime())) {
+    return { iso: '2027-07-23', displayLabel: 'Fri, Jul 23, 2027', shortUpper: 'JUL 23' };
+  }
+  dt.setUTCDate(dt.getUTCDate() + 31);
+  const iso = dt.toISOString().slice(0, 10);
+  const wdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const mons = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const wd = wdays[dt.getUTCDay()];
+  const mon = mons[dt.getUTCMonth()];
+  const day = dt.getUTCDate();
+  const yr = dt.getUTCFullYear();
+  return {
+    iso,
+    displayLabel: `${wd}, ${mon} ${day}, ${yr}`,
+    shortUpper: `${mon.toUpperCase()} ${day}`
+  };
+}
+
 /**
- * Evaluates live completion status of all 8 waves directly from 03_Holdings_&_Lots.
+ * Evaluates live completion status of all configured staged waves directly from 03_Holdings_&_Lots.
  */
-function evaluateStagedWaveStatuses(holdings, accounts) {
-  const waves = getStagedWaveDefinitions(accounts);
+function evaluateStagedWaveStatuses(holdings, accounts, options) {
+  const waves = getStagedWaveDefinitions(accounts, options);
   const hList = holdings || [];
   const roles = (typeof resolveHouseholdAccountRoles === 'function')
     ? resolveHouseholdAccountRoles(accounts)
@@ -219,12 +254,62 @@ function evaluateStagedWaveStatuses(holdings, accounts) {
     return Object.assign({}, w, { completed: isDone, status });
   });
 
-  if (nextDueWave === null) nextDueWave = 8;
+  const waveCount = waves.length || 8;
+  const activeFlags = waves.map((_, idx) => Boolean(completedFlags[idx]));
+  if (nextDueWave === null) nextDueWave = (waves[waves.length - 1] && waves[waves.length - 1].wave) || waveCount;
   return {
     waves: statuses,
     nextDueWave,
-    allComplete: completedFlags.every(Boolean),
-    completedCount: completedFlags.filter(Boolean).length
+    allComplete: activeFlags.length > 0 && activeFlags.every(Boolean),
+    completedCount: activeFlags.filter(Boolean).length
+  };
+}
+
+/**
+ * CT-01: Single source of truth for Tab 09 Column E (E8:E16).
+ * Writes plain string values from evaluateStagedWaveStatuses() — zero formulas.
+ */
+function refreshStagedWaveStatusColumn(ss, options) {
+  const opts = options || {};
+  const targetSs = ss || (!__POS_UNIT_TEST_ISOLATION__ && typeof SpreadsheetApp !== 'undefined' && SpreadsheetApp.getActiveSpreadsheet ? SpreadsheetApp.getActiveSpreadsheet() : null);
+  const sheet = opts.sheet || (targetSs && targetSs.getSheetByName ? targetSs.getSheetByName(CONFIG.TABS.STAGED_DEPLOYMENT_PLAN) : null);
+  if (!sheet) return { updated: false, reason: 'NO_SHEET' };
+
+  let accounts = Array.isArray(opts.accounts) && opts.accounts.length > 0 ? opts.accounts : null;
+  if (!accounts && targetSs && targetSs.getSheetByName && typeof _getRegisteredAccounts === 'function') {
+    const aSh = targetSs.getSheetByName(CONFIG.TABS.ACCOUNTS_MASTER);
+    if (aSh) accounts = _getRegisteredAccounts(aSh);
+  }
+  if (!accounts || !accounts.length) {
+    accounts = typeof resolveActiveAccountsConfig === 'function' ? resolveActiveAccountsConfig() : CONFIG.DEFAULT_ACCOUNTS;
+  }
+
+  let holdings = Array.isArray(opts.holdings) ? opts.holdings : null;
+  if (!holdings && targetSs && targetSs.getSheetByName && typeof _getLiveHoldings === 'function') {
+    const hSh = targetSs.getSheetByName(CONFIG.TABS.HOLDINGS_LOTS);
+    if (hSh) holdings = _getLiveHoldings(hSh);
+  }
+  if (!Array.isArray(holdings)) holdings = [];
+
+  const statusEval = opts.statusEval || evaluateStagedWaveStatuses(holdings, accounts, opts);
+  const evalWaves = Array.isArray(statusEval.waves) ? statusEval.waves : [];
+  const colValues = [];
+  for (let i = 0; i < 8; i++) {
+    colValues.push([i < evalWaves.length ? String(evalWaves[i].status || 'SCHEDULED') : '']);
+  }
+  const lastWave = evalWaves[evalWaves.length - 1];
+  const p5Info = _computePhase5DateInfo(lastWave ? lastWave.tradeDate : '2027-06-22');
+  const p5Status = statusEval.allComplete
+    ? `READY ON ${p5Info.shortUpper}`
+    : `AWAITING WAVE ${(lastWave && lastWave.wave) || evalWaves.length || 8}`;
+  colValues.push([p5Status]);
+
+  sheet.getRange(8, 5, 9, 1).setValues(colValues);
+  return {
+    updated: true,
+    statuses: evalWaves.map(w => w.status),
+    phase5Status: p5Status,
+    statusEval
   };
 }
 
@@ -496,9 +581,10 @@ function computeStagedWaveExecutionPlan(params) {
       fg: '#374151'
     };
   } else if (generatedDateIso !== realTodayEtIso) {
+    const waveLbl = typeof getMenuLabel === 'function' ? getMenuLabel('GET_WAVE_ORDERS', "Get today's wave orders") : "Get today's wave orders";
     windowStatus = {
       code: 'STALE_TICKETS',
-      label: `STALE TICKETS (Generated ${generatedDateIso} vs Today ${realTodayEtIso}) — Re-run Generate Staged Wave Order Tickets before placing any order!`,
+      label: `STALE TICKETS (Generated ${generatedDateIso} vs Today ${realTodayEtIso}) — Re-run ${waveLbl} before placing any order!`,
       bg: '#f4cccc',
       fg: '#990000'
     };
@@ -520,8 +606,9 @@ function computeStagedWaveExecutionPlan(params) {
   const unreconciledSales30d = (txns || []).filter(t =>
     t && isTaxableSaleRow(t, accounts) && t.type === 'SELL_UNRECONCILED' && Math.abs(parseFloat(t.daysSinceTrade !== undefined ? t.daysSinceTrade : 0)) <= 30
   );
+  const todayLbl = typeof getMenuLabel === 'function' ? getMenuLabel('COCKPIT', '⚡ Today') : '⚡ Today';
   const unreconciledNotice = unreconciledSales30d.length > 0
-    ? `⚠️ ${unreconciledSales30d.length} SELL_UNRECONCILED sale(s) in <=30d window treated as potential loss — confirm Gain vs. Loss in ⚡ Cockpit!`
+    ? `⚠️ ${unreconciledSales30d.length} SELL_UNRECONCILED sale(s) in <=30d window treated as potential loss — confirm Gain vs. Loss in ${todayLbl}!`
     : '';
 
   if (renderState === 'COMPLETED_RECAP') {
@@ -1439,15 +1526,23 @@ function renderWaveTicketsToSheet(sheet, plan) {
     sheet.deleteColumns(7, sheet.getMaxColumns() - 6);
   }
 
-  // Highlight active selected wave row in Section 1 (Rows 8..15, Cols 1..4 & 6; preserves Col E live status formula!)
+  // Highlight active selected wave row in Section 1 (Rows 8..15) and write live E8:E16 values (CT-01)
   for (let w = 1; w <= 8; w++) {
     const rIdx = 7 + w;
     const isSel = w === plan.selectedWave;
     const rowBg = isSel ? '#e8f0fe' : (rIdx % 2 === 0 ? '#ffffff' : '#f8fafc');
     try {
-      sheet.getRange(rIdx, 1, 1, 4).setBackground(rowBg);
-      sheet.getRange(rIdx, 6, 1, 1).setBackground(rowBg);
+      sheet.getRange(rIdx, 1, 1, 6).setBackground(rowBg);
     } catch (e) { }
+  }
+  if (Array.isArray(plan.wavesSummary) && plan.wavesSummary.length > 0) {
+    const statusEval = {
+      waves: plan.wavesSummary,
+      allComplete: Boolean(plan.allComplete || plan.wavesSummary.every(w => w && (w.completed || w.status === 'COMPLETED')))
+    };
+    refreshStagedWaveStatusColumn(sheet.getParent ? sheet.getParent() : null, { sheet, statusEval });
+  } else {
+    refreshStagedWaveStatusColumn(sheet.getParent ? sheet.getParent() : null, { sheet });
   }
 
   // Keep Row 17 F17 selector synchronized
@@ -1470,8 +1565,10 @@ function renderWaveTicketsToSheet(sheet, plan) {
     ? '#990000'
     : (plan.renderState === 'COMPLETED_RECAP' ? '#1e4620' : (plan.renderState === 'FUTURE_PREVIEW' ? '#4b5563' : '#1b365d'));
 
+  const totalWavesCount = (Array.isArray(plan.wavesSummary) && plan.wavesSummary.length > 0) ? plan.wavesSummary.length : 8;
+  const waveMenuLbl = typeof getMenuLabel === 'function' ? getMenuLabel('GET_WAVE_ORDERS', "Get today's wave orders") : "Get today's wave orders";
   sheet.getRange('A18:F18').merge().setValue(
-    `2. WAVE ${plan.selectedWave} OF 8 · ${stateTag} · ${wMeta.weekdayLabel || ''} (Prep: ${wMeta.prepDate || ''}) | Generated ${plan.generatedAtLabel || ''}`
+    `2. WAVE ${plan.selectedWave} OF ${totalWavesCount} · ${stateTag} · ${wMeta.weekdayLabel || ''} (Prep: ${wMeta.prepDate || ''}) | Generated ${plan.generatedAtLabel || ''}`
   ).setBackground(hdrBg).setFontColor('#ffffff').setFontWeight('bold').setFontSize(10.5).setWrap(true).setVerticalAlignment('middle');
   sheet.setRowHeight(18, 30);
 
@@ -1484,7 +1581,7 @@ function renderWaveTicketsToSheet(sheet, plan) {
   } else if (plan.renderState === 'NEXT_DUE_LIVE' && !plan.safeModeBlocked && /^\d{4}-\d{2}-\d{2}$/.test(plan.generatedDateIso || '')) {
     const parts = plan.generatedDateIso.split('-').map(x => parseInt(x, 10));
     const esc = (s) => String(s || '').replace(/"/g, '""');
-    const staleMsg = `\u26d4 STALE TICKETS (Generated ${plan.generatedDateIso}) \u2014 Re-run Portfolio OS -> Generate Staged Wave Order Tickets at 10:00 AM ET before placing any order!`;
+    const staleMsg = `\u26d4 STALE TICKETS (Generated ${plan.generatedDateIso}) \u2014 Re-run Portfolio OS -> ${waveMenuLbl} at 10:00 AM ET before placing any order!`;
     const liveMsg = `${win.label} | Wash-Sale: ${plan.washSaleStatus}`;
     bannerRange.setFormula(`=IF(TODAY()>DATE(${parts[0]},${parts[1]},${parts[2]}),"${esc(staleMsg)}","${esc(liveMsg)}")`)
       .setBackground(win.bg || '#d9ead3').setFontColor(win.fg || '#274e13');
@@ -1797,9 +1894,10 @@ function renderStagedWaveEmailHtml(opts) {
     badgeText = 'TRADE DAY — EXECUTE BETWEEN 10:00 AM & 3:30 PM ET';
     headerBg = '#1e4620';
     subjectPrefix = `[TRADE DAY] Wave ${plan.selectedWave} Prescriptive Order Tickets (${wMeta.weekdayLabel})`;
+    const waveOrderActionLbl = typeof getMenuLabel === 'function' ? getMenuLabel('GET_WAVE_ORDERS', "Get today's wave orders") : "Get today's wave orders";
     actionChecklistHtml = `
       <li><strong>Step 1 — Wait Until 10:00 AM ET:</strong> Avoid 9:30–9:45 AM opening spread distortion. Ideal window is <strong>10:00–11:30 AM ET</strong> (hard cutoff <strong>3:30 PM ET</strong>).</li>
-      <li><strong>Step 2 — Refresh Live Prices in Sheet at 10:00 AM ET:</strong> Open the Google Sheet and click <code>Portfolio OS &rarr; 🚀 Generate Staged Wave Order Tickets</code> (leave blank &rarr; OK) so limit collars reflect live morning quotes.</li>
+      <li><strong>Step 2 — Refresh Live Prices in Sheet at 10:00 AM ET:</strong> Open the Google Sheet and click <code>Portfolio OS &rarr; ${_escEmailHtml(waveOrderActionLbl)}</code> (leave blank &rarr; OK) so limit collars reflect live morning quotes.</li>
       <li><strong>Step 3 — Place Each Order Card Below:</strong>
         <ul>
           <li><strong>Fidelity (<code>FID-*</code>):</strong> Confirm <code>Ask - Bid</code> spread is within the card's guard, then enter a <strong>Dollar Market Order (Day)</strong>.</li>
@@ -1813,13 +1911,14 @@ function renderStagedWaveEmailHtml(opts) {
     headerBg = '#1b365d';
     const isAlreadyDone = Boolean(wMeta.completed);
     subjectPrefix = `[Post-Trade T+1] Verify Wave ${plan.selectedWave} Completion & Next Wave Date`;
+    const waveOrderActionLbl = typeof getMenuLabel === 'function' ? getMenuLabel('GET_WAVE_ORDERS', "Get today's wave orders") : "Get today's wave orders";
     actionChecklistHtml = `
       <li><strong>Step 1 — Confirm Automatic Wave Completion (${isAlreadyDone ? 'ALREADY VERIFIED COMPLETED!' : 'Run 1-Click Sync'}):</strong>
         ${isAlreadyDone
         ? `Your morning sync already detected your settled positions — <strong>Wave ${plan.selectedWave} is officially marked COMPLETED</strong> on Tab 09!`
         : `Open your Google Sheet and click <code>Portfolio OS &rarr; 6. Sync SimpleFIN Balances &amp; Transactions Now</code>. Once settled trades post to Tab 03, <strong>Wave ${plan.selectedWave} flips to COMPLETED automatically</strong> (zero manual checkoff).`}
       </li>
-      <li><strong>Step 2 — Had Any Unfilled Order Yesterday?</strong> If cash remains uninvested, simply click <code>🚀 Generate Staged Wave Order Tickets</code> at <strong>10:00 AM ET today</strong> — it sizes only what is left.</li>
+      <li><strong>Step 2 — Had Any Unfilled Order Yesterday?</strong> If cash remains uninvested, simply click <code>${_escEmailHtml(waveOrderActionLbl)}</code> at <strong>10:00 AM ET today</strong> — it sizes only what is left.</li>
       <li><strong>Step 3 — Verify <code>DRIP = OFF</code>:</strong> Confirm Dividend Reinvestment is set to <strong>No / Deposit to Core</strong> on newly purchased ETFs (and if Taxable lots settled, optionally drop CSVs &amp; run <code>Menu #7</code> + <code>#8</code>).</li>
       ${nextWave ? `<li><strong>Step 4 — Next Month's Scheduled Wave (Wave ${nextWave.wave}):</strong> T-1 Prep on <strong>${_escEmailHtml(nextWave.prepDate)}</strong> &rarr; Trade Day on <strong>${_escEmailHtml(nextWave.weekdayLabel)}</strong> (<em>${_escEmailHtml(nextWave.title)}</em>). We will email you 7 days prior!</li>` : '<li><strong>All 8 Staged Waves Reached!</strong> Next milestone: Phase 5 Verification (Day 31 post-Wave 8).</li>'}
     `;
@@ -1957,7 +2056,7 @@ function renderStagedWaveEmailHtml(opts) {
             Prescriptive Action Cards — Wave ${plan.selectedWave} (${_escEmailHtml(plan.washSaleStatus || 'Wash-Sale Checked')})
           </div>
           <div style="font-size:12px; color:#4b5563; margin-bottom:10px;">
-            Reference quotes shown below; on Trade Morning at 10:00 AM ET, click <strong>Generate Staged Wave Order Tickets</strong> in the Sheet for live Ask collars.
+            Reference quotes shown below; on Trade Morning at 10:00 AM ET, click <strong>${_escEmailHtml(typeof getMenuLabel === 'function' ? getMenuLabel('GET_WAVE_ORDERS', "Get today's wave orders") : "Get today's wave orders")}</strong> in the Sheet for live Ask collars.
           </div>
           ${stepCardsHtml}
         ` : ''}
@@ -2066,6 +2165,7 @@ function runDailyStagedDeploymentReminderCheck() {
   const accounts = accountsSheet && typeof _getRegisteredAccounts === 'function' ? _getRegisteredAccounts(accountsSheet) : (typeof getEffectiveDefaultAccounts === 'function' ? getEffectiveDefaultAccounts() : CONFIG.DEFAULT_ACCOUNTS);
 
   const statusEval = evaluateStagedWaveStatuses(holdings, accounts);
+  try { refreshStagedWaveStatusColumn(ss, { holdings, accounts, statusEval }); } catch (e) { }
   // M11: Stamp LAST_PHASE4_TRANCHE_DATE automatically once Wave 8 reaches COMPLETED
   const w8 = statusEval && statusEval.waves && statusEval.waves[7];
   if (w8 && w8.completed && w8.tradeDate && typeof _getPolicyParamString === 'function' && typeof _updatePolicyParamValue === 'function') {
@@ -2456,8 +2556,8 @@ function listSavedDeploymentPlans(ss, propsOverride) {
       if (Array.isArray(parsed)) stored = parsed;
     }
   } catch (e) { }
-  if (stored.length === 0) {
-    stored = [getDefaultStage4DeploymentPlan()];
+  if (!stored.some(p => p && p.planId === 'STAGE4_PHASE4_DEFAULT')) {
+    stored = [getDefaultStage4DeploymentPlan()].concat(stored);
   }
   return stored;
 }
@@ -2585,6 +2685,13 @@ function buildLumpSumStagingComparison(params) {
     tranches
   });
 
+  const hasWavePlan = Boolean(p.hasWavePlan !== undefined
+    ? p.hasWavePlan
+    : (p.isPhase4Active !== undefined ? p.isPhase4Active : getPolicyParam(policyParams, 'PHASE4_ACTIVE', false)));
+  const stageHint = hasWavePlan
+    ? ' To actually stage it, add the tranches to your wave plan (Tab 09).'
+    : ' To actually stage it, add the tranches to your wave plan (Tab 09), or invest it via the cash card above.';
+
   return {
     amountUsd,
     targetAccountId: targetAcct.accountId,
@@ -2597,7 +2704,7 @@ function buildLumpSumStagingComparison(params) {
       safetyPassed: Boolean(!optionAToday.safetyCheck || optionAToday.safetyCheck.passed)
     },
     optionBStaged: stagedPlan,
-    summary: `Lump-Sum $${amountUsd.toLocaleString()}: Option A = ${(optionAToday.orders || []).length} immediate order(s) | Option B = ${waveCount} mid-week tranches (${tranches[0].targetDate} -> ${tranches[tranches.length - 1].targetDate})`
+    summary: `Lump-Sum $${amountUsd.toLocaleString()}: Option A = ${(optionAToday.orders || []).length} immediate order(s) | Option B = ${waveCount} mid-week tranches (${tranches[0].targetDate} -> ${tranches[tranches.length - 1].targetDate}).${stageHint}`
   };
 }
 
@@ -2802,7 +2909,7 @@ function buildWeeklyCheckInEmail(params) {
     ? ` <a href="${_escEmailHtml(mobileWebAppUrl)}" style="display:inline-block;background:#0f766e;color:#fff;text-decoration:none;padding:8px 14px;border-radius:5px;font-weight:bold;font-size:12.5px;margin-left:6px;">Open Mobile Check-In</a>`
     : '';
   const sheetBtnHtml = p.sheetUrl
-    ? `<div style="margin-top:12px;"><a href="${_escEmailHtml(p.sheetUrl)}" style="display:inline-block;background:#1b365d;color:#fff;text-decoration:none;padding:8px 14px;border-radius:5px;font-weight:bold;font-size:12.5px;">Open Portfolio OS Sheet &rarr; [${_escEmailHtml(menuLbl('COCKPIT', '⚡ Cockpit'))}]</a>${mobileBtnHtml}</div>`
+    ? `<div style="margin-top:12px;"><a href="${_escEmailHtml(p.sheetUrl)}" style="display:inline-block;background:#1b365d;color:#fff;text-decoration:none;padding:8px 14px;border-radius:5px;font-weight:bold;font-size:12.5px;">Open Portfolio OS Sheet &rarr; [${_escEmailHtml(menuLbl('COCKPIT', '⚡ Today'))}]</a>${mobileBtnHtml}</div>`
     : (mobileBtnHtml ? `<div style="margin-top:12px;">${mobileBtnHtml}</div>` : '');
 
   const htmlRaw = `

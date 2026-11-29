@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.13.5] - 2026-11-29
+
+### Fixed & Improved (`CT-01`..`CT-09` & `AI-01`..`AI-05`: One Place to Act + Public-Release & AI Prompt Fixes)
+- **Unified Wave Status Source (`CT-01`, `01_SheetBuilder.js`, `10_StagedDeploymentEngine.js`, `08_IngestionEngine.js`):** Removed duplicate `fW1Done`–`fW8Done` sheet formulas on `09_Staged_Deployment_Plan` and added `refreshStagedWaveStatusColumn(ss)` so Column `E8:E16` is written strictly as plain values from `evaluateStagedWaveStatuses()` during build, ticket render, daily reminder check, and SimpleFIN sync, with a `Live Status (updated by sync)` note on `E7`.
+- **Preview-Only Lump-Sum Comparator & Default Plan Fix (`CT-02`, `06_CustomMenu.js`, `10_StagedDeploymentEngine.js`):** Removed the misleading `Save Auto-Staged Plan` button from Section 3 (retitled *"Lump-sum: invest now or spread it out? (preview only, nothing is saved)"*), ended `buildLumpSumStagingComparison()` summaries with Tab 09 / cash-card guidance, and fixed `listSavedDeploymentPlans()` to always include `STAGE4_PHASE4_DEFAULT`.
+- **Clear Today vs. Tab 09 Mental Model (`CT-03`–`CT-07`, `06_CustomMenu.js`, `01_SheetBuilder.js`, `10_StagedDeploymentEngine.js`, `12_AiCopilotBridge.js`, `00_Config.js`):**
+  - Renamed **`⚡ Cockpit`** to **`⚡ Today`** (`Today: what to do now`, Guided Routine button **`See everything (⚡ Today)`**), and updated Dashboard `A24` to **`WEALTH, INCOME & CASH CLOCKS (status only: act in ⚡ Today)`**.
+  - Split `⚡ Today` Section 1 (*Money waiting to be invested*) into **`Wave plan`** (with *"Completes automatically after the next-morning sync. No need to mark it."*) and **`Other cash & dividends`**.
+  - Unified the wave-ticket action label on **`Get today's wave orders`** as a top-level menu item, removed all stale `"Generate Staged Wave Order Tickets"` strings, removed standalone to-do instructions/hardcoded `150000` literals from `09_Staged_Deployment_Plan` (`A1`, `E2:F4`, `A19`), and removed duplicate `REFRESH_INFLOW_QUEUE` from the advanced menu.
+- **Clean Public-Release Defaults & Dynamic Tab 09 Waves (`CT-08`, `CT-09`, `00_Config.js`, `02_MonthlyEngine.js`, `11_SchemaMigrationsAndAdapters.js`, `01_SheetBuilder.js`):** Defaulted `PHASE4_ACTIVE` to `false` across config and engine fallbacks, persisted the wizard's `PHASE4_ACTIVE` selection in `applyArchetypeSetupToWorkbook()`, preserved existing `PHASE4_ACTIVE = TRUE` settings across `_buildPolicyConfigTab()`, and rendered Tab 09 rows dynamically from `getStagedWaveDefinitions()` (including derived Phase 5 dates).
+- **Grounded, Conflict-Free Zero-PII AI Prompt Pack (`AI-01`–`AI-05`, `12_AiCopilotBridge.js`, `06_CustomMenu.js`):** Computed AI prompt `conductor`, queue cards, and diagnostics on real unscaled data matching the `⚡ Today` panel, preserved deterministic `conductorState` identically in `HOMOMORPHIC_SCALED` mode (renamed *"Hide my real dollar amounts (scaled)"*), grounded click-by-click steps on `conductor.steps` and live `menuLabels` + `Beginner Order Guide`, replaced hardcoded policy/household strings (`1.4.8`, `51.1%`, `Solo 401`, spouse, `Phase 4`) with dynamic user policy context in both `buildAiCopilotPromptPack()` and `exportAiProjectKnowledgeBundle()`, and surfaced an explicit trust/authority notice outside `<details>`.
+- **Tests:** Added `T194`–`T203` (`203` Core + `12` Ingestion = `215` total tests) and updated `T83`, `T135`, `T191`.
+
+---
+
 ## [3.13.4] - 2026-11-29
 
 ### Improved (`UX-ITER-05`: 1-Click Top-Card Zero-PII AI Coach, `SWVXX` Sweep Provenance & Wave Cash Parker)

@@ -1,4 +1,4 @@
-# 01 — Getting Started & Setup Guide (`v3.13.4`)
+# 01 — Getting Started & Setup Guide (`v3.13.5`)
 
 **Audience:** Both **brand-new DIY investors** switching from Betterment/Wealthfront (start in Simple 3-Tab View in ~10 minutes) and **advanced household operators** running multi-account tax-aware workflows.
 
@@ -27,7 +27,7 @@ When Portfolio OS sets up your Google Sheet, it creates all **10 tabs**, while *
 | **`06_TLH_&_Dividend_Router`** | Layer 2 (Grey) | **Tax-Loss Harvesting & Dividend Router:** 61-day Wash-Sale / `§ 246(c)` TLH scanner with `SpecID` sell tickets and `30-CDay` settled dividend tickets. |
 | **`07_Liquidity_&_Tax_Planners`** | Layer 2 (Grey) | **Tax & Retirement Planners:** Pre-59.5 Synthetic Withdrawal, `§ 199A` QBI SSTB corridor, `0% LTCG` / Roth / ACA `400% FPL`, `§ 402(g)` switchover, DAF, RMD/QCD, and Stress Sim. |
 | **`08_Governance_&_Decision_Log`** | Layer 3 (Navy) | **Audit Log & Scoreboard:** Immutable Decision Log & `SHA-256` Snapshots (`Cols A:G`), `13/13` Live IPS Guardrails, `TWR` vs `XIRR`, and `0.25%` Robo Fee Avoided scoreboard. |
-| **`09_Staged_Deployment_Plan`** | Layer 2 (Forest Green) | **Staged Deployment Schedule:** Multi-wave lump-sum tracker and click-by-click `T-1` / Trade-Day tickets. |
+| **`09_Staged_Deployment_Plan`** | Layer 2 (Forest Green) | **Wave Plan & Order Tickets Workbench:** Holds your multi-wave deployment plan, generated order tickets, and settled fill recap (`⚡ Today` tells you when a wave action is due). |
 
 </details>
 
@@ -54,8 +54,9 @@ When Portfolio OS sets up your Google Sheet, it creates all **10 tabs**, while *
 2. Grant OAuth permissions for your Google account (**Review permissions** → choose account → **Advanced** → **Go to project** → **Allow**).
 3. Switch back to your Google Sheet and refresh (**`F5`**). You will see the **`Portfolio OS`** menu at the top:
    * **`▶ Do my routine`** — Step-by-step guided routine sidebar
-   * **`⚡ Cockpit`** — Full power dashboard, Paste-CSV drawer, & AI Copilot prompt builder
-   * **`📅 Calendar & deadlines`** — Wave orders, weekly check-in email, Year-End Tax checklist, Backdoor Roth & Est. Tax guard
+   * **`⚡ Today`** — What to do now: live cash/wave queue, Paste-CSV drawer, & Zero-PII AI Copilot prompt builder
+   * **`Get today's wave orders`** — Generates/refreshes Tab 09 wave order tickets and fill recap
+   * **`📅 Calendar & deadlines`** — Weekly check-in email, Year-End Tax checklist, Backdoor Roth & Est. Tax guard
    * **`⚙️ Settings & help`** — Setup Wizard, Simple/Expert view toggle, HSA/IRA Eligibility check, Robo Migration helper, Plain-English Glossary
    * **`All tools (advanced)`** — Granular contribution, TLH, tax, CSV, and QA tools
 
@@ -67,7 +68,7 @@ When Portfolio OS sets up your Google Sheet, it creates all **10 tabs**, while *
 2. **Step 1 — Pick Style & Brokerage:** Choose `Simple 3-Fund Index (VTI / VXUS / BND — Recommended)` (or 5-ETF / 8-ETF Institutional IPS v1.4.8 / 55-45 Defensive), pick your stock/bond risk level, primary brokerage (`Fidelity`, `Schwab`, `Vanguard`, `IBKR`, `E*Trade`), and state + filing status.
 3. **Step 2 — Check Health Plan & IRA Eligibility:** Choose your health plan (`PPO / HMO / Medicare` sets new HSA room to `$0` automatically; `HDHP` unlocks `§ 223` limits) and mark any Traditional / Rollover IRA as **`Existing Balance Only (Rebalance Only)`** if workplace 401(k)/income rules block new IRA deposits.
    * Verify anytime via **`Portfolio OS` → `⚙️ Settings & help` → `Check HSA, IRA & 401(k) contribution eligibility`**.
-4. **Step 3 — Enter Starting Balances:** Type quick lines (`Roth, VTI, 18000`) or paste your brokerage CSV later inside **`⚡ Cockpit`**.
+4. **Step 3 — Enter Starting Balances:** Type quick lines (`Roth, VTI, 18000`) or paste your brokerage CSV later inside **`⚡ Today`**.
    * Want to explore with fake numbers first? Use **`Portfolio OS` → `All tools (advanced)` → `Developer, Privacy & QA` → `Load 5-min synthetic demo household`**.
 5. **Step 4 — Safety Check & Simple Mode:** Check `DRIP = OFF` + `SpecID` confirmation and leave **`Start in Simple 3-Tab View`** checked → click **`1. Preview Plan`** → **`2. Apply Setup`**.
 
@@ -98,7 +99,7 @@ Before Portfolio OS recommends Taxable sells or automated monthly deposits, conf
 
 ## Part 3: Optional Automated SimpleFIN Sync & Verification
 
-You can always update balances manually or paste CSVs inside **`⚡ Cockpit`**. To enable hands-free daily syncing:
+You can always update balances manually or paste CSVs inside **`⚡ Today`**. To enable hands-free daily syncing:
 
 1. Get a read-only [SimpleFIN Bridge](https://beta-bridge.simplefin.org/) Access URL and copy Drive Folder IDs for `02_Custodian_Lot_Drops/` and `Processed_CSVs/`.
 2. Add three **Script Properties** in **Extensions → Apps Script → Project Settings (⚙️)**:
@@ -111,7 +112,7 @@ You can always update balances manually or paste CSVs inside **`⚡ Cockpit`**. 
    * Drop Fidelity/Schwab Lot Details CSVs into `02_Custodian_Lot_Drops/` and run **`Import dropped brokerage lot CSVs`** → **`Verify taxable share totals`**.
 4. Install automation: **`Portfolio OS` → `⚙️ Settings & help` → `Install scheduled sync & email triggers`** (`06:00 ET` daily sync, `07:00 ET` check-ins & wave briefings, `15-min` CSV Watchdog, and Sunday `05:00 ET` Zero-PII JSON backup).
 5. Run the full verification suites under **`Portfolio OS` → `All tools (advanced)` → `Developer, Privacy & QA`**:
-   * **`Run core acceptance suite (T1-T151)`** → **`151 / 151 PASS`**
+   * **`Run core acceptance suite (T1-T203)`** → **`203 / 203 PASS`**
    * **`Run ingestion acceptance tests (I-1 to I-12)`** → **`12 / 12 PASS`**
 
 Done! Proceed to **[02 — Operator Playbook & SOPs](./02_Operator_Playbook_&_SOPs.md)** or simply click **`Portfolio OS` → `▶ Do my routine`**.

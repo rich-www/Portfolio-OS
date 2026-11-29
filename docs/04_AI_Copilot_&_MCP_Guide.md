@@ -1,4 +1,4 @@
-# 04 — AI Copilot & Local MCP Bridge Guide (`v3.13.4` — Claude, Gemini & ChatGPT)
+# 04 — AI Copilot & Local MCP Bridge Guide (`v3.13.5` — Claude, Gemini & ChatGPT)
 
 **Purpose:** Connect Portfolio OS cleanly to **Claude**, **Gemini**, or **ChatGPT** without exposing brokerage credentials, real account numbers, emails, or SSNs — while keeping 100% of math, tax brackets, `SpecID` lot picking, HSA/IRA eligibility, and 61-day wash-sale firewalls deterministic inside Portfolio OS.
 
@@ -13,15 +13,13 @@ Never ask an AI chat window to invent capital-gains tax math, check 61-day cross
 
 ---
 
-## Tier 1 — 1-Click Zero-PII Prompt Builder (Inside `⚡ Cockpit`)
+## Tier 1 — 1-Click Zero-PII Prompt Builder (Inside `⚡ Today`)
 
 Works with **zero CLI setup** on **claude.ai**, **gemini.google.com**, or **chatgpt.com**:
-1. Open **`Portfolio OS` → `⚡ Cockpit`**.
-2. Expand **`🤖 Ask Claude / Gemini / ChatGPT (Zero-PII)`**.
-3. Pick a privacy level:
-   - **`Exact Tax Cliffs (Zero-ID)` (`CLIFF_PRESERVING`):** Strips account numbers, SimpleFIN UUIDs, names, and emails, while keeping exact dollars so fixed statutory cliffs (`$84,600` ACA `400% FPL`, `$403,500` `§ 199A`, `$24,500` `§ 402(g)`) stay exact.
-   - **`Scaled 0.418x` (`HOMOMORPHIC_SCALED`):** Hides your real net worth by scaling all shares, cash, and dollars by `0.418x` while keeping `100%` of portfolio weights, drift `%`, and unrealized `% G/L` mathematically invariant.
-4. Pick a prompt template (*Guide Today's Steps*, *Explain Guardrails*, *What-If Scenario Coach*, *CSV / 1099-B Reconcile Help*, or *Plain-English Spouse Brief*), click **`Generate Safe AI Prompt + Context`**, and paste into your AI chat.
+1. Open **`Portfolio OS` → `⚡ Today`**.
+2. In the top box (**`🤖 Unsure? Ask Claude / Gemini / ChatGPT (Zero-PII)`**), type an optional question and click **`Copy Zero-PII AI Prompt`**, then paste into your AI chat.
+3. By default it strips all account numbers, SimpleFIN UUIDs, names, and emails (`CLIFF_PRESERVING`) and anchors the AI on the deterministic **`conductor`**, real **`menuLabels`**, and your own policy rules (including a disclosure: *"Shares your balances, holdings and recent trades. No names, emails or account numbers. If the AI disagrees with ⚡ Today, follow ⚡ Today."*).
+4. Optional privacy toggle under **`Advanced privacy & prompt preview`**: check **`Hide my real dollar amounts (scaled)`** (`HOMOMORPHIC_SCALED`) to scale all dollar/share figures by an undisclosed factor without altering the engine's deterministic state.
 
 ---
 

@@ -2,7 +2,7 @@
 
 **Invest like an automated robo-advisor in your own Google Sheet — with `$0` advisory fees, zero brokerage passwords, step-by-step brokerage order cards, and automatic IRS wash-sale protection.**
 
-**Version:** `v3.13.4` (Schema `v3` | `IPS v1.4.8`) &nbsp;|&nbsp; **Test Suite:** `193` Core Tests + `12` Ingestion Tests (`205` total) &nbsp;|&nbsp; **Privacy:** `Zero-PII` Audited &nbsp;|&nbsp; **License:** Apache-2.0
+**Version:** `v3.13.5` (Schema `v3` | `IPS v1.4.8`) &nbsp;|&nbsp; **Test Suite:** `203` Core Tests + `12` Ingestion Tests (`215` total) &nbsp;|&nbsp; **Privacy:** `Zero-PII` Audited &nbsp;|&nbsp; **License:** Apache-2.0
 
 ---
 
@@ -39,9 +39,9 @@
 ## Documentation Suite
 
 1. **[01 — Getting Started & Setup Guide](./docs/01_Getting_Started_&_Setup_Guide.md):** Complete installation, 3-Tab Simple View vs 10-Tab Expert View, Fidelity/Schwab `SpecID` + `DRIP = OFF` hardening, and optional SimpleFIN + Drive CSV sync.
-2. **[02 — Operator Playbook & Standard Operating Procedures (SOPs)](./docs/02_Operator_Playbook_&_SOPs.md):** Day-to-day playbooks using `▶ Do my routine`, `⚡ Cockpit`, `📅 Calendar & deadlines`, quarterly tax-loss harvesting, and life events.
+2. **[02 — Operator Playbook & Standard Operating Procedures (SOPs)](./docs/02_Operator_Playbook_&_SOPs.md):** Day-to-day playbooks using `▶ Do my routine`, `⚡ Today`, `Get today's wave orders`, `📅 Calendar & deadlines`, quarterly tax-loss harvesting, and life events.
 3. **[03 — Open-Source Release, Privacy & Contributor Guide](./docs/03_Open_Source_Release_&_Privacy_Guide.md):** Privacy tiers, `BEGINNER_3_FUND` public template export, anonymized bug reports (`Export sanitized debug bundle`), and contributing annual tax packs.
-4. **[04 — AI Copilot & Local MCP Bridge Guide (Claude, Gemini & ChatGPT)](./docs/04_AI_Copilot_&_MCP_Guide.md):** Use the 1-click Cockpit Zero-PII Prompt Builder, persistent Claude Project / Gemini Gem knowledge kit, headless CLI (`core/load_core.js` & `bin/portfolio_os_cli.js`), or local read-only MCP Server (`15` tools).
+4. **[04 — AI Copilot & Local MCP Bridge Guide (Claude, Gemini & ChatGPT)](./docs/04_AI_Copilot_&_MCP_Guide.md):** Use the 1-click `⚡ Today` Zero-PII Prompt Builder, persistent Claude Project / Gemini Gem knowledge kit, headless CLI (`core/load_core.js` & `bin/portfolio_os_cli.js`), or local read-only MCP Server (`15` tools).
 5. **[05 — Switching from Betterment or Wealthfront (Zero-Tax ACATS Guide)](./docs/05_Switching_From_Betterment_or_Wealthfront.md):** In-kind transfer checklist, X-Ray of 14 legacy robo ETFs, and avoiding surprise tax bills.
 6. **[Open-Source Quickstart & Safe Upgrade Guide](./docs/OPEN_SOURCE_QUICKSTART_AND_UPGRADE_GUIDE.md)** & **[Workbook Quick-Reference Card](./01_Operating_Workbook/README_Workbook_Setup.md)**.
 
@@ -55,7 +55,7 @@ Whether you stay in **Simple 3-Tab View** for a 3-Fund portfolio or switch to **
 flowchart TB
   subgraph L1["Layer 1: Dual-Path Read-Only Data Ingestion (Tabs 01–04)"]
     SF["Path A: SimpleFIN Bridge API (Daily 06:00 ET)\nBalances, 61d Transactions, 4-Bucket Cash & Synthetic Lots"]
-    CSV["Path B: Google Drive Lot Watchdog (Every 15m) + In-Cockpit Paste CSV\nOfficial Fidelity & Schwab Lot CSVs + FIFO Anomaly Guard"]
+    CSV["Path B: Google Drive Lot Watchdog (Every 15m) + ⚡ Today Paste CSV\nOfficial Fidelity & Schwab Lot CSVs + FIFO Anomaly Guard"]
     CFG["01_Policy_Config & 02_Accounts_Master\n2026 Federal + 50-State+DC Tax Pack, Security Metadata & Phase 0 Gates"]
   end
 
@@ -66,8 +66,8 @@ flowchart TB
     P["05_SpecializedPlanners\nHSA/IRA Eligibility, § 199A QBI, Backdoor Roth, ACA 400% FPL, RMD/QCD, Stress Sim"]
   end
 
-  subgraph L3["Layer 3: Guided Routine, Action Cockpit & Governance (Tabs 00 & 08)"]
-    DASH["▶ Do my routine & ⚡ Cockpit + 00_Executive_Dashboard\nStep-by-Step Routine Runner, Plain-English Glossary & 10 Live Charts"]
+  subgraph L3["Layer 3: Guided Routine, ⚡ Today & Governance (Tabs 00 & 08)"]
+    DASH["▶ Do my routine & ⚡ Today + 00_Executive_Dashboard\nStep-by-Step Routine Runner, Plain-English Glossary & 10 Live Charts"]
     GOV["08_Governance_&_Decision_Log\n13 Live IPS Guardrails, TWR vs. Real XIRR Attribution & SHA-256 Snapshots"]
   end
 
@@ -97,8 +97,8 @@ flowchart TB
 │   ├── 03_WashSaleEngine.js                # 61d Household Wash-Sale Firewall, § 246(c), § 1091(d) & Tax-Alpha Ledger
 │   ├── 04_RebalanceEngine.js               # Sec 8 Location Cascade, Zero-Tax Qualified Solver & 401(k) Counter-Tilt
 │   ├── 05_SpecializedPlanners.js           # FEAT-25 Eligibility, § 199A, Backdoor Roth, ACA/IRMAA, DAF, RMD & Stress Sim
-│   ├── 06_CustomMenu.js                    # Verb-First Menu, Guided Routine Sidebar, Cockpit, Wizard & Glossary Modals
-│   ├── 07_TestHarness_T1_T14.js            # 190-Scenario Core Acceptance Suite (T1–T190)
+│   ├── 06_CustomMenu.js                    # Verb-First Menu, Guided Routine Sidebar, ⚡ Today, Wizard & Glossary Modals
+│   ├── 07_TestHarness_T1_T14.js            # 203-Scenario Core Acceptance Suite (T1–T203)
 │   ├── 08_IngestionEngine.js               # SimpleFIN + CSV Lot Engine, Paste-CSV Reconciler, T+1 & 1099-B Audit
 │   ├── 09_TestHarness_Ingestion_I1_I5.js   # 12-Scenario Ingestion, Satellite, Emergency & FIFO Guard Suite (I-1–I-12)
 │   ├── 10_StagedDeploymentEngine.js        # Generic DeploymentPlan Engine, Weekly Check-In & Milestone Email Engine

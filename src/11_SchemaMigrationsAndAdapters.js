@@ -742,6 +742,9 @@ function resetWorkbookToPublicTemplate(ss, options) {
       }
     }
   }
+  if (typeof _updatePolicyParamValue === 'function') {
+    try { _updatePolicyParamValue(ss, 'PHASE4_ACTIVE', false); } catch (e) { }
+  }
   if (opts.includeDemoLots) {
     loadSyntheticDemoHouseholdToWorkbook(ss, { dryRun: false });
   }
@@ -1091,6 +1094,8 @@ function buildArchetypeConfigurationPlan(params) {
 
   const householdConfig = {
     taxYear: '2026',
+    archetypeId: preset.archetypeId,
+    policyVersion: policyJson.policyVersion,
     filingStatus,
     stateOfResidence: stateCode,
     propertyRegime: String(p.propertyRegime || 'COMMON_LAW').toUpperCase(),
@@ -1107,7 +1112,7 @@ function buildArchetypeConfigurationPlan(params) {
   const onboardingSteps = [
     `1. Target Mix: ${preset.name} (${Math.round(targetEquityWt * 100)}% Stocks / ${Math.round(targetFiWt * 100)}% Bonds) with $${Math.round(emergencyFloorUsd).toLocaleString()} Emergency Cash floor.`,
     `2. At ${custLabel}: set Disposal Method = SpecID (${adp ? adp.specIdDefaultSetting : 'Specific Shares'}) and turn DRIP = OFF on Taxable/IRA ETFs.`,
-    `3. Enter starting balances here or paste your brokerage CSV inside [⚡ Cockpit] — then click [▶ Do my routine] anytime cash lands.`
+    `3. Enter starting balances here or paste your brokerage CSV inside [⚡ Today] — then click [▶ Do my routine] anytime cash lands.`
   ];
 
   const payloadStr = JSON.stringify({ policyJson, householdConfig, onboardingSteps });
@@ -1429,6 +1434,7 @@ function applyArchetypeSetupToWorkbook(ss, params) {
     _updatePolicyParamValue(ss, 'MAX_FACTOR_SHARE_OF_EQ', plan.policyJson.parameters.MAX_FACTOR_SHARE_OF_EQ);
     _updatePolicyParamValue(ss, 'MAX_VALUE_SHARE_OF_EQ', plan.policyJson.parameters.MAX_VALUE_SHARE_OF_EQ);
     _updatePolicyParamValue(ss, 'EMERGENCY_RESERVE_FLOOR', plan.policyJson.parameters.EMERGENCY_RESERVE_FLOOR);
+    _updatePolicyParamValue(ss, 'PHASE4_ACTIVE', Boolean(plan.policyJson.parameters.PHASE4_ACTIVE));
     _updatePolicyParamValue(ss, 'HSA_COVERAGE_TYPE', plan.policyJson.parameters.HSA_COVERAGE_TYPE);
     _updatePolicyParamValue(ss, 'UI_MODE', plan.policyJson.parameters.UI_MODE);
   }
