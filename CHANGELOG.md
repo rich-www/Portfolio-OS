@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.13.2] - 2026-11-29
+
+### Fixed (`UX-ITER-03`: `onOpen(e)` `AuthMode.NONE` Menu Resilience & Bundle Paste Guard)
+- **Resilient `onOpen(e)` & `getPortfolioOsMenuSpec()` (`06_CustomMenu.js`):** Guarded policy-param reads with `try/catch` and `ScriptApp.AuthMode.NONE` awareness so `rootMenu.addToUi()` always attaches the `Portfolio OS` menu even before Apps Script re-authorization completes or if `01_Policy_Config` reads throw on load.
+- **Module Bundle Header Guard & Menu Label Sync (`00_Config.js`, `06_CustomMenu.js`):** Added an explicit header note in `src/00_Config.js` reminding operators to paste the full 13-module `01_Operating_Workbook/Portfolio_OS_AppsScript_Bundle.js` into `Code.gs` (never a single `src/*.js` module), and updated `RUN_CORE_TESTS` to `(T1-T191)`.
+- **Tests:** Added `T191` (`191` Core + `12` Ingestion = `203` total tests).
+
+---
+
 ## [3.13.1] - 2026-11-29
 
 ### Improved (`UX-ITER-02`: Native Fidelity / Schwab Lot CSV Ingestion & Blocker Quick-Fix UX)

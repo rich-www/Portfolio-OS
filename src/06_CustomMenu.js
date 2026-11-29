@@ -12,13 +12,18 @@
 function getPortfolioOsMenuSpec(options) {
   const opts = options || {};
   const lbl = (k, fb) => (typeof getMenuLabel === 'function' ? getMenuLabel(k, fb) : (fb || k));
-  const showFeat22Preview = opts.enableFeat22Preview !== undefined
-    ? Boolean(opts.enableFeat22Preview)
-    : (opts.policyParams && opts.policyParams.FEAT22_TAXABLE_REBAL_PREVIEW !== undefined
-      ? Boolean(opts.policyParams.FEAT22_TAXABLE_REBAL_PREVIEW)
-      : (!__POS_UNIT_TEST_ISOLATION__ && opts.ss && typeof _getPolicyParamBoolean === 'function'
-        ? _getPolicyParamBoolean(opts.ss, 'FEAT22_TAXABLE_REBAL_PREVIEW', false)
-        : false));
+  let showFeat22Preview = false;
+  if (opts.enableFeat22Preview !== undefined) {
+    showFeat22Preview = Boolean(opts.enableFeat22Preview);
+  } else if (opts.policyParams && opts.policyParams.FEAT22_TAXABLE_REBAL_PREVIEW !== undefined) {
+    showFeat22Preview = Boolean(opts.policyParams.FEAT22_TAXABLE_REBAL_PREVIEW);
+  } else if (!__POS_UNIT_TEST_ISOLATION__ && opts.ss && typeof _getPolicyParamBoolean === 'function') {
+    try {
+      showFeat22Preview = _getPolicyParamBoolean(opts.ss, 'FEAT22_TAXABLE_REBAL_PREVIEW', false);
+    } catch (e) {
+      showFeat22Preview = false;
+    }
+  }
 
   const calendarDeadlinesItems = [
     { label: lbl('GET_WAVE_ORDERS', "Get today's wave orders"), handler: 'menuGenerateStagedWaveTickets' },
@@ -94,7 +99,7 @@ function getPortfolioOsMenuSpec(options) {
         { label: lbl('PREVIEW_UPGRADE_DIFF', 'Preview upgrade impact (shadow diff)'), handler: 'menuPreviewShadowUpgradeDiff' },
         { label: lbl('LOAD_DEMO_HOUSEHOLD', 'Load 5-min synthetic demo household'), handler: 'menuLoadSyntheticDemoHousehold' },
         { label: lbl('SANITIZE_PUBLIC_COPY', 'Sanitize copy as public template'), handler: 'menuSanitizeCopyAsPublicTemplate' },
-        { label: lbl('RUN_CORE_TESTS', 'Run core acceptance suite (T1-T190)'), handler: 'menuRunAcceptanceTests' },
+        { label: lbl('RUN_CORE_TESTS', 'Run core acceptance suite (T1-T191)'), handler: 'menuRunAcceptanceTests' },
         { label: lbl('RUN_INGESTION_TESTS', 'Run ingestion acceptance tests (I-1 to I-12)'), handler: 'menuRunIngestionTests' },
         { label: lbl('BUILD_RESET_WORKBOOK', 'Build / reset workbook structure'), handler: 'buildWorkbookStructure' }
       ]
@@ -115,11 +120,23 @@ function getPortfolioOsMenuSpec(options) {
   };
 }
 
-function onOpen() {
+function onOpen(e) {
   const ui = SpreadsheetApp.getUi();
+  const isAuthNone = Boolean(
+    e && e.authMode !== undefined &&
+    ((typeof ScriptApp !== 'undefined' && ScriptApp.AuthMode && e.authMode === ScriptApp.AuthMode.NONE) ||
+      String(e.authMode) === 'NONE')
+  );
   let ss = null;
-  try { ss = SpreadsheetApp.getActiveSpreadsheet(); } catch (e) { ss = null; }
-  const spec = getPortfolioOsMenuSpec({ ss });
+  if (!isAuthNone) {
+    try { ss = SpreadsheetApp.getActiveSpreadsheet(); } catch (err) { ss = null; }
+  }
+  let spec;
+  try {
+    spec = getPortfolioOsMenuSpec({ ss });
+  } catch (err) {
+    spec = getPortfolioOsMenuSpec({ ss: null });
+  }
   const rootMenu = ui.createMenu('Portfolio OS');
 
   for (const act of spec.topLevelActions) {
@@ -146,11 +163,10 @@ function onOpen() {
   rootMenu.addToUi();
 
   try {
-    const ss = SpreadsheetApp.getActiveSpreadsheet();
-    if (ss && typeof _getPolicyParamBoolean === 'function' && _getPolicyParamBoolean(ss, 'AUTO_OPEN_COCKPIT_ON_LOAD', false)) {
+    if (!isAuthNone && ss && typeof _getPolicyParamBoolean === 'function' && _getPolicyParamBoolean(ss, 'AUTO_OPEN_COCKPIT_ON_LOAD', false)) {
       menuOpenActionCockpit();
     }
-  } catch (e) { }
+  } catch (err) { }
 }
 
 function menuDoMyRoutine() {

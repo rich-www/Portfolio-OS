@@ -214,7 +214,8 @@ function runAllAcceptanceTests(headless) {
       _runIsolatedTest('T187', 'R312-07: Neutral Source Defaults & Local Household Override Isolation', _testT187_R31207NeutralDefaultsAndLocalOverride),
       _runIsolatedTest('T188', 'R312-08: Mobile Web App Fail-Closed Auth (Token/Blank Email/Mismatch/Const-Time)', _testT188_R31208MobileWebAppFailClosedAuth),
       _runIsolatedTest('T189', 'R312-09: FEAT-22 ST/LT Netting & 2026 Bronze/Catastrophic Exchange HSA Rule', _testT189_R31209StLtNettingAnd2026BronzeExchangeHsa),
-      _runIsolatedTest('T190', 'UX-ITER-02: Native Fidelity/Schwab Preamble Lot CSV Auto-Match & Cockpit Drawer UX', _testT190_UxIter02NativeCustodianLotCsvPreambleAndCockpitDrawer)
+      _runIsolatedTest('T190', 'UX-ITER-02: Native Fidelity/Schwab Preamble Lot CSV Auto-Match & Cockpit Drawer UX', _testT190_UxIter02NativeCustodianLotCsvPreambleAndCockpitDrawer),
+      _runIsolatedTest('T191', 'UX-ITER-03: onOpen(e) AuthMode.NONE & Throwing Sheet-Read Menu Resilience', _testT191_UxIter03OnOpenAuthModeNoneMenuResilience)
     ];
   } finally {
     __POS_UNIT_TEST_ISOLATION__ = false;
@@ -7562,6 +7563,80 @@ function _testT190_UxIter02NativeCustodianLotCsvPreambleAndCockpitDrawer() {
     passed,
     expected: 'FidNative=TAX-BRK-00 VTI 2 lots (2.369sh), SchwNative=ACCT-TAX-01 VXUS, DrawerOpen=true, NoMenuNum',
     actual: `FidOk=${fidOk}(${dryFid.groups[0] ? dryFid.groups[0].accountId + ':' + dryFid.groups[0].csvShares : 'ERR'}), SchwOk=${schwOk}, UiOk=${uiOk}`
+  };
+}
+
+function _testT191_UxIter03OnOpenAuthModeNoneMenuResilience() {
+  const prevIsolation = typeof __POS_UNIT_TEST_ISOLATION__ !== 'undefined' ? __POS_UNIT_TEST_ISOLATION__ : false;
+  const prevSa = typeof SpreadsheetApp !== 'undefined' ? SpreadsheetApp : undefined;
+  const throwingSs = {
+    getSheetByName() {
+      throw new Error('Permission denied in AuthMode.NONE');
+    }
+  };
+
+  let specOk = false;
+  let addedAuthNone = false;
+  let addedThrowing = false;
+  let leafCountAuthNone = 0;
+  let leafCountThrowing = 0;
+
+  try {
+    __POS_UNIT_TEST_ISOLATION__ = false;
+    const spec = getPortfolioOsMenuSpec({ ss: throwingSs });
+    const allAdvItems = (spec && Array.isArray(spec.advancedGroups))
+      ? spec.advancedGroups.reduce((acc, g) => acc.concat(g.items || []), [])
+      : [];
+    const runCoreItem = allAdvItems.find(it => it && it.handler === 'menuRunAcceptanceTests');
+    specOk = Boolean(
+      spec &&
+      Array.isArray(spec.topLevelActions) &&
+      spec.topLevelActions.length === 2 &&
+      runCoreItem &&
+      String(runCoreItem.label || '').includes('T1-T191')
+    );
+
+    let currentAdds = 0;
+    let currentAddedToUi = false;
+    const makeMockMenu = () => ({
+      addItem() { currentAdds++; return this; },
+      addSubMenu() { return this; },
+      addSeparator() { return this; },
+      addToUi() { currentAddedToUi = true; }
+    });
+
+    globalThis.SpreadsheetApp = {
+      getActiveSpreadsheet() { return throwingSs; },
+      getUi() { return { createMenu: makeMockMenu }; }
+    };
+
+    currentAdds = 0;
+    currentAddedToUi = false;
+    onOpen({ authMode: 'NONE' });
+    addedAuthNone = currentAddedToUi;
+    leafCountAuthNone = currentAdds;
+
+    currentAdds = 0;
+    currentAddedToUi = false;
+    onOpen({});
+    addedThrowing = currentAddedToUi;
+    leafCountThrowing = currentAdds;
+  } finally {
+    __POS_UNIT_TEST_ISOLATION__ = prevIsolation;
+    if (prevSa === undefined) {
+      delete globalThis.SpreadsheetApp;
+    } else {
+      globalThis.SpreadsheetApp = prevSa;
+    }
+  }
+
+  const passed = specOk && addedAuthNone && addedThrowing && leafCountAuthNone > 20 && leafCountThrowing > 20;
+  return {
+    id: 'T191',
+    name: 'UX-ITER-03: onOpen(e) AuthMode.NONE & Throwing Sheet-Read Menu Resilience',
+    passed,
+    expected: 'SpecOk=true, AuthNoneAdded=true (>20 items), ThrowingSheetAdded=true (>20 items)',
+    actual: `SpecOk=${specOk}, AuthNone=${addedAuthNone}(${leafCountAuthNone}), Throwing=${addedThrowing}(${leafCountThrowing})`
   };
 }
 

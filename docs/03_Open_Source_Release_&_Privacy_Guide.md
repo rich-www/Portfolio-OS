@@ -1,4 +1,4 @@
-# 03 — Open-Source Release, Privacy & Contributor Guide (`v3.13.1`)
+# 03 — Open-Source Release, Privacy & Contributor Guide (`v3.13.2`)
 
 **Purpose:** Step-by-step instructions for (1) keeping personal household IDs strictly isolated from open-source code, (2) exporting a 100% PII-free public GitHub repository or `"Make a copy"` beginner starter workbook, (3) filing zero-PII bug reports, and (4) contributing annual tax packs and tests.
 

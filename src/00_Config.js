@@ -4,12 +4,15 @@
  *
  * Governing Policy: Household IPS v1.4.8 (Adopted November 13, 2026)
  * Architecture: Google Sheets Front-End + Script Automation Engine
+ *
+ * IMPORTANT (Google Apps Script Code.gs): Always paste 01_Operating_Workbook/Portfolio_OS_AppsScript_Bundle.js
+ * (all 13 modules combined, including onOpen) — never paste a single src/*.js module by itself.
  */
 
 var __POS_UNIT_TEST_ISOLATION__ = false;
 
 const CONFIG = {
-  VERSION: '3.13.1',
+  VERSION: '3.13.2',
   SCHEMA_VERSION: 3,
   POLICY_VERSION: '1.4.8',
   LAST_UPDATED: '2026-11-29',
@@ -70,7 +73,7 @@ const CONFIG = {
     TAXABLE_REBALANCE_SOLVER: 'Tax-budgeted taxable rebalance solver',
     SURVIVOR_AND_SS_OPTIMIZER: 'Survivor & Social Security optimizer',
     CONCENTRATED_UNWIND_PLANNER: 'Concentrated position multi-year unwind',
-    RUN_CORE_TESTS: 'Run core acceptance suite (T1-T183)',
+    RUN_CORE_TESTS: 'Run core acceptance suite (T1-T191)',
     RUN_INGESTION_TESTS: 'Run ingestion acceptance tests (I-1 to I-12)',
     BUILD_RESET_WORKBOOK: 'Build / reset workbook structure'
   },

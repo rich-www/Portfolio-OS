@@ -5,12 +5,15 @@
  *
  * Governing Policy: Household IPS v1.4.8 (Adopted November 13, 2026)
  * Architecture: Google Sheets Front-End + Script Automation Engine
+ *
+ * IMPORTANT (Google Apps Script Code.gs): Always paste 01_Operating_Workbook/Portfolio_OS_AppsScript_Bundle.js
+ * (all 13 modules combined, including onOpen) — never paste a single src/*.js module by itself.
  */
 
 var __POS_UNIT_TEST_ISOLATION__ = false;
 
 const CONFIG = {
-  VERSION: '3.13.1',
+  VERSION: '3.13.2',
   SCHEMA_VERSION: 3,
   POLICY_VERSION: '1.4.8',
   LAST_UPDATED: '2026-11-29',
@@ -71,7 +74,7 @@ const CONFIG = {
     TAXABLE_REBALANCE_SOLVER: 'Tax-budgeted taxable rebalance solver',
     SURVIVOR_AND_SS_OPTIMIZER: 'Survivor & Social Security optimizer',
     CONCENTRATED_UNWIND_PLANNER: 'Concentrated position multi-year unwind',
-    RUN_CORE_TESTS: 'Run core acceptance suite (T1-T183)',
+    RUN_CORE_TESTS: 'Run core acceptance suite (T1-T191)',
     RUN_INGESTION_TESTS: 'Run ingestion acceptance tests (I-1 to I-12)',
     BUILD_RESET_WORKBOOK: 'Build / reset workbook structure'
   },
@@ -16328,13 +16331,18 @@ function renderConcentratedUnwindHtml(params) {
 function getPortfolioOsMenuSpec(options) {
   const opts = options || {};
   const lbl = (k, fb) => (typeof getMenuLabel === 'function' ? getMenuLabel(k, fb) : (fb || k));
-  const showFeat22Preview = opts.enableFeat22Preview !== undefined
-    ? Boolean(opts.enableFeat22Preview)
-    : (opts.policyParams && opts.policyParams.FEAT22_TAXABLE_REBAL_PREVIEW !== undefined
-      ? Boolean(opts.policyParams.FEAT22_TAXABLE_REBAL_PREVIEW)
-      : (!__POS_UNIT_TEST_ISOLATION__ && opts.ss && typeof _getPolicyParamBoolean === 'function'
-        ? _getPolicyParamBoolean(opts.ss, 'FEAT22_TAXABLE_REBAL_PREVIEW', false)
-        : false));
+  let showFeat22Preview = false;
+  if (opts.enableFeat22Preview !== undefined) {
+    showFeat22Preview = Boolean(opts.enableFeat22Preview);
+  } else if (opts.policyParams && opts.policyParams.FEAT22_TAXABLE_REBAL_PREVIEW !== undefined) {
+    showFeat22Preview = Boolean(opts.policyParams.FEAT22_TAXABLE_REBAL_PREVIEW);
+  } else if (!__POS_UNIT_TEST_ISOLATION__ && opts.ss && typeof _getPolicyParamBoolean === 'function') {
+    try {
+      showFeat22Preview = _getPolicyParamBoolean(opts.ss, 'FEAT22_TAXABLE_REBAL_PREVIEW', false);
+    } catch (e) {
+      showFeat22Preview = false;
+    }
+  }
 
   const calendarDeadlinesItems = [
     { label: lbl('GET_WAVE_ORDERS', "Get today's wave orders"), handler: 'menuGenerateStagedWaveTickets' },
@@ -16410,7 +16418,7 @@ function getPortfolioOsMenuSpec(options) {
         { label: lbl('PREVIEW_UPGRADE_DIFF', 'Preview upgrade impact (shadow diff)'), handler: 'menuPreviewShadowUpgradeDiff' },
         { label: lbl('LOAD_DEMO_HOUSEHOLD', 'Load 5-min synthetic demo household'), handler: 'menuLoadSyntheticDemoHousehold' },
         { label: lbl('SANITIZE_PUBLIC_COPY', 'Sanitize copy as public template'), handler: 'menuSanitizeCopyAsPublicTemplate' },
-        { label: lbl('RUN_CORE_TESTS', 'Run core acceptance suite (T1-T190)'), handler: 'menuRunAcceptanceTests' },
+        { label: lbl('RUN_CORE_TESTS', 'Run core acceptance suite (T1-T191)'), handler: 'menuRunAcceptanceTests' },
         { label: lbl('RUN_INGESTION_TESTS', 'Run ingestion acceptance tests (I-1 to I-12)'), handler: 'menuRunIngestionTests' },
         { label: lbl('BUILD_RESET_WORKBOOK', 'Build / reset workbook structure'), handler: 'buildWorkbookStructure' }
       ]
@@ -16431,11 +16439,23 @@ function getPortfolioOsMenuSpec(options) {
   };
 }
 
-function onOpen() {
+function onOpen(e) {
   const ui = SpreadsheetApp.getUi();
+  const isAuthNone = Boolean(
+    e && e.authMode !== undefined &&
+    ((typeof ScriptApp !== 'undefined' && ScriptApp.AuthMode && e.authMode === ScriptApp.AuthMode.NONE) ||
+      String(e.authMode) === 'NONE')
+  );
   let ss = null;
-  try { ss = SpreadsheetApp.getActiveSpreadsheet(); } catch (e) { ss = null; }
-  const spec = getPortfolioOsMenuSpec({ ss });
+  if (!isAuthNone) {
+    try { ss = SpreadsheetApp.getActiveSpreadsheet(); } catch (err) { ss = null; }
+  }
+  let spec;
+  try {
+    spec = getPortfolioOsMenuSpec({ ss });
+  } catch (err) {
+    spec = getPortfolioOsMenuSpec({ ss: null });
+  }
   const rootMenu = ui.createMenu('Portfolio OS');
 
   for (const act of spec.topLevelActions) {
@@ -16462,11 +16482,10 @@ function onOpen() {
   rootMenu.addToUi();
 
   try {
-    const ss = SpreadsheetApp.getActiveSpreadsheet();
-    if (ss && typeof _getPolicyParamBoolean === 'function' && _getPolicyParamBoolean(ss, 'AUTO_OPEN_COCKPIT_ON_LOAD', false)) {
+    if (!isAuthNone && ss && typeof _getPolicyParamBoolean === 'function' && _getPolicyParamBoolean(ss, 'AUTO_OPEN_COCKPIT_ON_LOAD', false)) {
       menuOpenActionCockpit();
     }
-  } catch (e) { }
+  } catch (err) { }
 }
 
 function menuDoMyRoutine() {
@@ -18394,7 +18413,8 @@ function runAllAcceptanceTests(headless) {
       _runIsolatedTest('T187', 'R312-07: Neutral Source Defaults & Local Household Override Isolation', _testT187_R31207NeutralDefaultsAndLocalOverride),
       _runIsolatedTest('T188', 'R312-08: Mobile Web App Fail-Closed Auth (Token/Blank Email/Mismatch/Const-Time)', _testT188_R31208MobileWebAppFailClosedAuth),
       _runIsolatedTest('T189', 'R312-09: FEAT-22 ST/LT Netting & 2026 Bronze/Catastrophic Exchange HSA Rule', _testT189_R31209StLtNettingAnd2026BronzeExchangeHsa),
-      _runIsolatedTest('T190', 'UX-ITER-02: Native Fidelity/Schwab Preamble Lot CSV Auto-Match & Cockpit Drawer UX', _testT190_UxIter02NativeCustodianLotCsvPreambleAndCockpitDrawer)
+      _runIsolatedTest('T190', 'UX-ITER-02: Native Fidelity/Schwab Preamble Lot CSV Auto-Match & Cockpit Drawer UX', _testT190_UxIter02NativeCustodianLotCsvPreambleAndCockpitDrawer),
+      _runIsolatedTest('T191', 'UX-ITER-03: onOpen(e) AuthMode.NONE & Throwing Sheet-Read Menu Resilience', _testT191_UxIter03OnOpenAuthModeNoneMenuResilience)
     ];
   } finally {
     __POS_UNIT_TEST_ISOLATION__ = false;
@@ -25742,6 +25762,80 @@ function _testT190_UxIter02NativeCustodianLotCsvPreambleAndCockpitDrawer() {
     passed,
     expected: 'FidNative=TAX-BRK-00 VTI 2 lots (2.369sh), SchwNative=ACCT-TAX-01 VXUS, DrawerOpen=true, NoMenuNum',
     actual: `FidOk=${fidOk}(${dryFid.groups[0] ? dryFid.groups[0].accountId + ':' + dryFid.groups[0].csvShares : 'ERR'}), SchwOk=${schwOk}, UiOk=${uiOk}`
+  };
+}
+
+function _testT191_UxIter03OnOpenAuthModeNoneMenuResilience() {
+  const prevIsolation = typeof __POS_UNIT_TEST_ISOLATION__ !== 'undefined' ? __POS_UNIT_TEST_ISOLATION__ : false;
+  const prevSa = typeof SpreadsheetApp !== 'undefined' ? SpreadsheetApp : undefined;
+  const throwingSs = {
+    getSheetByName() {
+      throw new Error('Permission denied in AuthMode.NONE');
+    }
+  };
+
+  let specOk = false;
+  let addedAuthNone = false;
+  let addedThrowing = false;
+  let leafCountAuthNone = 0;
+  let leafCountThrowing = 0;
+
+  try {
+    __POS_UNIT_TEST_ISOLATION__ = false;
+    const spec = getPortfolioOsMenuSpec({ ss: throwingSs });
+    const allAdvItems = (spec && Array.isArray(spec.advancedGroups))
+      ? spec.advancedGroups.reduce((acc, g) => acc.concat(g.items || []), [])
+      : [];
+    const runCoreItem = allAdvItems.find(it => it && it.handler === 'menuRunAcceptanceTests');
+    specOk = Boolean(
+      spec &&
+      Array.isArray(spec.topLevelActions) &&
+      spec.topLevelActions.length === 2 &&
+      runCoreItem &&
+      String(runCoreItem.label || '').includes('T1-T191')
+    );
+
+    let currentAdds = 0;
+    let currentAddedToUi = false;
+    const makeMockMenu = () => ({
+      addItem() { currentAdds++; return this; },
+      addSubMenu() { return this; },
+      addSeparator() { return this; },
+      addToUi() { currentAddedToUi = true; }
+    });
+
+    globalThis.SpreadsheetApp = {
+      getActiveSpreadsheet() { return throwingSs; },
+      getUi() { return { createMenu: makeMockMenu }; }
+    };
+
+    currentAdds = 0;
+    currentAddedToUi = false;
+    onOpen({ authMode: 'NONE' });
+    addedAuthNone = currentAddedToUi;
+    leafCountAuthNone = currentAdds;
+
+    currentAdds = 0;
+    currentAddedToUi = false;
+    onOpen({});
+    addedThrowing = currentAddedToUi;
+    leafCountThrowing = currentAdds;
+  } finally {
+    __POS_UNIT_TEST_ISOLATION__ = prevIsolation;
+    if (prevSa === undefined) {
+      delete globalThis.SpreadsheetApp;
+    } else {
+      globalThis.SpreadsheetApp = prevSa;
+    }
+  }
+
+  const passed = specOk && addedAuthNone && addedThrowing && leafCountAuthNone > 20 && leafCountThrowing > 20;
+  return {
+    id: 'T191',
+    name: 'UX-ITER-03: onOpen(e) AuthMode.NONE & Throwing Sheet-Read Menu Resilience',
+    passed,
+    expected: 'SpecOk=true, AuthNoneAdded=true (>20 items), ThrowingSheetAdded=true (>20 items)',
+    actual: `SpecOk=${specOk}, AuthNone=${addedAuthNone}(${leafCountAuthNone}), Throwing=${addedThrowing}(${leafCountThrowing})`
   };
 }
 

@@ -1,4 +1,4 @@
-# Open-Source Quickstart & Non-Disruptive Upgrade Guide (`v3.13.1`)
+# Open-Source Quickstart & Non-Disruptive Upgrade Guide (`v3.13.2`)
 
 Welcome to **Portfolio OS** (`IPS v1.4.8` | Schema `v3`). You can start in **Simple 3-Tab View** with the **3-Fund Boglehead** starter in ~5 minutes, test everything safely with a **5-Minute Synthetic Demo Household**, or upgrade an existing live workbook without losing a single tax lot.
 
