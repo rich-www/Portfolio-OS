@@ -1,6 +1,6 @@
 {
   "name": "portfolio-os",
-  "version": "3.13.3",
+  "version": "3.13.4",
   "description": "Local-first, zero-brokerage-credential Household Investment Policy & Tax-Aware Execution Operating System for Google Sheets & Apps Script V8.",
   "private": false,
   "license": "Apache-2.0",

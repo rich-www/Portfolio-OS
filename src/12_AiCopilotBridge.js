@@ -314,6 +314,12 @@ function evaluateOperatorNextSteps(params) {
 
     const topItem = actionableItems[0];
     const hasBasketNote = Boolean(accounts.find(a => a && a.accountId === topItem.accountId && a.fractionalSupported));
+    const waveLabel = nextFutureWave
+      ? `${nextFutureWave.waveTitle || nextFutureWave.targetTicker || 'your next Staged Wave'}${nextFutureWave.tradeDate ? ` (${nextFutureWave.tradeDate})` : ''}`
+      : '';
+    const whyStep = isPhase4Active && waveLabel
+      ? `Why this shows today: ${topItem.provenanceNote || ('Non-wave cash detected in ' + topItem.accountId)}. If this cash is actually part of ${waveLabel}, click [Park for Next Wave] on Card #1 below instead of buying today.`
+      : `Why this shows today: ${topItem.provenanceNote || ('Settled cash detected in ' + topItem.accountId)}.`;
     return {
       state: 'ACTION_DUE_TODAY',
       severity: 'ACTION',
@@ -321,7 +327,7 @@ function evaluateOperatorNextSteps(params) {
       taxPackStatus: taxPackStatus.status,
       warnings,
       headline: `🟢 DEPLOY SETTLED CASH TODAY: ${topItem.accountId} ($${Math.round(topItem.deployableCash || 0).toLocaleString()})`,
-      whereToGoFirst: 'Action Cockpit -> Click "Preview Ticket" on Queue Card #1',
+      whereToGoFirst: '⚡ Cockpit -> Section 1 Queue Card #1 (or click "Copy Zero-PII AI Prompt" right below if unsure)',
       estimatedMinutes: 4,
       suppressExecutionCards: false,
       blockers: [],
@@ -329,11 +335,9 @@ function evaluateOperatorNextSteps(params) {
       nextMilestone: nextFutureWave,
       nextFutureWave,
       steps: [
-        `In Action Cockpit -> Section 2 Queue, click [Ticket / Basket %] on ${topItem.accountId} ($${Math.round(topItem.deployableCash || 0).toLocaleString()}).`,
-        hasBasketNote
-          ? 'Place the exact ETF Limit orders (or One-Time Basket % split if zero partner diversion is active) between 10:00–11:30 AM ET.'
-          : 'Place the exact whole-share Marketable Limit orders at Schwab between 10:00–11:30 AM ET.',
-        'Click "Mark Placed (48h)" on the card so Portfolio OS suppresses repeat prompts until T+1 SimpleFIN settlement.'
+        whyStep,
+        `If deploying today: in Section 1 Queue below, click [Beginner Order Guide] or [Show Order (Ticket / Basket %)] on ${topItem.accountId} ($${Math.round(topItem.deployableCash || 0).toLocaleString()}) and place ${hasBasketNote ? 'Limit orders (or One-Time Basket % split if zero partner diversion is active)' : 'whole-share Marketable Limit orders'} between 10:00–11:30 AM ET.`,
+        'After placing at your brokerage, click [I Placed This ✓ (48h)] on Card #1 so repeat prompts pause until SimpleFIN settles.'
       ],
       summary: `STATE=ACTION_DUE_TODAY (${actionableItems.length} cash card(s): ${topItem.accountId}) -> Use Action Cockpit Inline Ticket`
     };
@@ -487,18 +491,30 @@ function buildAiCopilotPromptPack(params) {
   const dividendRadar = (sLots.length > 0 && typeof evaluateForwardDistributionAndBatchingRadar === 'function')
     ? evaluateForwardDistributionAndBatchingRadar({ asOfDate, horizonDays: 35, accounts: sAccts, holdings: sLots, txns: sTxns, policyParams })
     : null;
+  const aiQueue = typeof buildUnifiedInflowQueue === 'function'
+    ? buildUnifiedInflowQueue({ accounts: sAccts, holdings: sLots, txns: sTxns, policyParams, isPhase4Active: Boolean(policyParams.PHASE4_ACTIVE), asOfDate, persistState: false })
+    : { queueItems: [] };
+
+  const rawUserQuestion = String(p.userQuestion || '').trim();
+  const cleanQuestion = rawUserQuestion
+    ? (typeof scrubRawAccountNumbersInText === 'function' ? scrubRawAccountNumbersInText(rawUserQuestion) : rawUserQuestion).trim()
+    : '';
+  const autoCoachInstruction = cleanQuestion
+    ? `Answer my question in plain, friendly, jargon-free English first: "${cleanQuestion}". Ground every detail strictly in the deterministic Portfolio OS JSON context below (especially \`conductor\`, \`cashAndWaveBreakdown\`, \`accounts\`, and \`recentTransactions61d\`), tell me clearly whether I need to act today or wait for my next Staged Wave, and give exact click-by-click steps only if action is needed today.`
+    : 'Explain in plain, friendly, jargon-free English: (1) what the Portfolio OS Action Cockpit is currently telling me and WHY (including whether any flagged cash in `cashAndWaveBreakdown` is a new deposit/dividend vs. money that belongs to my upcoming Staged Wave), (2) whether I actually need to do anything today or can safely close the spreadsheet, and (3) exact click-by-click steps only if action is needed today.';
 
   const taskPrompts = {
+    AUTO_COACH: autoCoachInstruction,
     NEXT_STEPS: 'Walk me step-by-step through what I need to do today based on `conductor`, why each step matters, exact custodian clicks/timings (10:00–11:30 AM ET, SpecID, DRIP=OFF), and confirm when I can safely close the spreadsheet.',
     EXPLAIN_GUARDRAIL: 'Inspect `conductor`, `tlhScan`, and `cashDrag` in the JSON context below. Explain in plain English which IPS v1.4.8 guardrails (Phase 4 blackout, 61-day wash-sale window, IRC § 246(c) ex-div gate, § 1014 step-up shield, or Phase 0 lock) are active and what unlocks each one.',
-    WHAT_IF_SCENARIO: p.userQuestion
-      ? `Evaluate this household What-If question strictly within Portfolio OS IPS v1.4.8 rules: "${String(p.userQuestion).trim()}". Show tax-bucket location effects, 51.1% taxable capacity implications, and which Portfolio OS planner/menu tab to verify in the live sheet.`
+    WHAT_IF_SCENARIO: cleanQuestion
+      ? `Evaluate this household What-If question strictly within Portfolio OS IPS v1.4.8 rules: "${cleanQuestion}". Show tax-bucket location effects, 51.1% taxable capacity implications, and which Portfolio OS planner/menu tab to verify in the live sheet.`
       : 'Ask me 3 clarifying questions about the financial scenario I am considering (bonus lump sum, sabbatical/ACA cliff, W-2 switchover, Roth conversion, or pre-59.5 withdrawal), then map the exact Portfolio OS tabs to run it.',
     RECONCILE_CSV_1099B: 'Help me diagnose and cleanly resolve a custodian CSV share mismatch or 1099-B / Form 8949 reconciliation difference using the Action Cockpit Paste-CSV drawer, Import dropped brokerage lot CSVs, or Annual 1099-B & CPA tax pack without losing § 1091(d) wash-sale adjustments.',
     SPOUSE_SUMMARY: 'Write a calm, jargon-free 1-page household status brief for my spouse/partner summarizing our current allocation alignment, cash/emergency runway, and exact next scheduled action date without financial jargon.'
   };
 
-  const selectedInstruction = taskPrompts[mode] || taskPrompts.NEXT_STEPS;
+  const selectedInstruction = taskPrompts[mode] || taskPrompts.AUTO_COACH;
   const rawContextPayload = {
     schema: 'PortfolioOS_AI_Context_v1',
     engineVersion: CONFIG.VERSION,
@@ -508,6 +524,20 @@ function buildAiCopilotPromptPack(params) {
     scalingFactorAlpha: sanitized.alpha || 1.0,
     householdProfile: sBundle.householdConfig,
     conductor,
+    cashAndWaveBreakdown: {
+      isPhase4Active: Boolean(policyParams.PHASE4_ACTIVE),
+      nextScheduledWave: conductor.nextFutureWave || null,
+      queueCards: (aiQueue.queueItems || []).slice(0, 8).map(q => ({
+        accountId: q.accountId,
+        priority: q.priority,
+        sourceType: q.sourceType,
+        deployableCashUsd: q.deployableCash,
+        waveReservedCashP4Usd: q.waveReservedUsd || 0,
+        provenanceNote: q.provenanceNote || '',
+        targetTicker: q.targetTicker,
+        statusNote: q.statusNote
+      }))
+    },
     cashDragSummary: cashDrag ? cashDrag.summary : '',
     upcomingDistributions35dSummary: dividendRadar ? dividendRadar.summary : '',
     activeHoldingsCount: sLots.length,

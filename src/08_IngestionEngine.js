@@ -406,6 +406,7 @@ function _upsertTransactionsFromSimpleFin(txnsSheet, accountMeta, sfTransactions
       const ov = reconciledOverrides[txnId];
       classified = Object.assign({}, classified, {
         txnType: ov.txnType || classified.txnType,
+        ticker: ov.ticker || classified.ticker,
         realizedGL: ov.realizedGL !== undefined ? ov.realizedGL : classified.realizedGL,
         shares: (parseFloat(ov.shares) > 0 ? parseFloat(ov.shares) : classified.shares),
         acquisitionDate: ov.acquisitionDate || classified.acquisitionDate,
@@ -535,6 +536,15 @@ function _classifySimpleFinTransaction(description, amount, rawTx, accountMeta, 
   const isIraOrHsaAccount = /\b(TIRA|RIRA|IRA|ROTH|TRAD|HSA)\b/.test(acctLabelUpper) ||
     ((normAcctBucket === 'Tax-Free' || normAcctBucket === 'Tax-Deferred') && !/401|SOLO|SEP/i.test(acctLabelUpper));
   const isStatutoryIraRollover = isIraOrHsaAccount && amount > 10000;
+
+  const isMmfTicker = Boolean(extractedTicker && typeof _isCashEquivalentTicker === 'function' && !extractedTicker.startsWith('CASH') && _isCashEquivalentTicker(extractedTicker));
+  const isMmfPhrase = /\b(MONEY\s+MKT|MONEY\s+MARKET|MONEY\s+FUND|CASH\s+ALTERNATIVES?\s+(?:PURCHASE|REDEMPTION|DIVIDEND|INTEREST)|SWEEP\s+INTO|SWEEP\s+FROM|REDEMPTION\s+FROM\s+CORE)\b/i.test(upperDesc);
+  if (isMmfTicker || isMmfPhrase) {
+    if (amount > 0 && hasDivKeyword && !hasExplicitSellVerb) {
+      return { txnType: 'DIV_CASH', ticker: 'CASH_SETTLE', shares: 0 };
+    }
+    return { txnType: 'MMF_SWEEP', ticker: extractedTicker || 'CASH_SWEEP', shares: extractedShares };
+  }
 
   if (upperDesc.includes('REINVEST') && amount < 0) {
     if (isPolicy) return { txnType: 'DRIP_BUY', ticker: extractedTicker, shares: extractedShares };
@@ -2319,6 +2329,135 @@ function quickResolveUnreconciledSalesBatch(params) {
     ok: resolvedCount > 0 || healRes.healedCount > 0,
     resolvedCount,
     healedCount: healRes.healedCount,
+    summary
+  };
+}
+
+/**
+ * UX-ITER-05: Parks non-wave CASH_CONTRIB / CASH_SETTLE dollars on an account back into CASH_P4
+ * (and flips recent DEP_CONTRIB rows -> ROLLOVER_XFER so future SimpleFIN syncs keep it reserved for upcoming waves).
+ */
+function parkAccountCashIntoPhase4Wave(params) {
+  const p = params || {};
+  const ss = p.ss || (!__POS_UNIT_TEST_ISOLATION__ && typeof SpreadsheetApp !== 'undefined' && SpreadsheetApp.getActiveSpreadsheet ? SpreadsheetApp.getActiveSpreadsheet() : null);
+  const holdingsSheet = p.holdingsSheet || (ss ? ss.getSheetByName(CONFIG.TABS.HOLDINGS_LOTS) : null);
+  const txnsSheet = p.txnsSheet || (ss ? ss.getSheetByName(CONFIG.TABS.TRANSACTIONS_61D) : null);
+  const govSheet = p.govSheet || (ss ? ss.getSheetByName(CONFIG.TABS.GOVERNANCE_DECISION_LOG) : null);
+  const accountId = String(p.accountId || '').trim();
+  if (!holdingsSheet || !accountId) {
+    return { ok: false, accountId, movedUsd: 0, reclassifiedCount: 0, error: 'Missing 03_Holdings_&_Lots sheet or accountId.' };
+  }
+
+  let accounts = Array.isArray(p.accounts) ? p.accounts : [];
+  if (!accounts.length && ss && typeof _getRegisteredAccounts === 'function') {
+    try {
+      const aSh = ss.getSheetByName(CONFIG.TABS.ACCOUNTS_MASTER);
+      if (aSh) accounts = _getRegisteredAccounts(aSh);
+    } catch (e) { }
+  }
+  const accountMeta = accounts.find(a => a && String(a.accountId || '').trim() === accountId) || {
+    accountId,
+    taxBucket: /ROTH|HSA|R401K/i.test(accountId) ? 'Tax-Free' : (/TIRA|TRAD|T401K/i.test(accountId) ? 'Tax-Deferred' : 'Taxable')
+  };
+
+  let movedCents = 0;
+  let cashP4RowNum = 0;
+  let existingP4Cents = 0;
+  const hData = holdingsSheet.getDataRange().getValues();
+  for (let r = 3; r < hData.length; r++) {
+    if (String(hData[r][1] || '').trim() !== accountId) continue;
+    const tkr = String(hData[r][3] || '').trim().toUpperCase();
+    const slotId = String(hData[r][4] || '').trim().toUpperCase();
+    if (tkr === 'CASH_P4' || slotId === 'CASH_P4') {
+      cashP4RowNum = r + 1;
+      existingP4Cents = toCents(parseFloat(hData[r][6] && hData[r][8] !== undefined ? hData[r][8] : hData[r][5]) || parseFloat(hData[r][5]) || 0);
+      continue;
+    }
+    if (tkr === 'CASH_CONTRIB' || slotId === 'CASH_CONTRIB' || tkr === 'CASH_SETTLE' || slotId === 'CASH_SETTLE') {
+      const rowUsd = Math.max(0, parseFloat(hData[r][5]) || parseFloat(hData[r][8]) || 0);
+      if (rowUsd > 0) {
+        movedCents += toCents(rowUsd);
+        holdingsSheet.getRange(r + 1, 6).setValue(0);
+        holdingsSheet.getRange(r + 1, 9).setValue(0);
+      }
+    }
+  }
+
+  if (movedCents > 0) {
+    const newP4TotalUsd = fromCents(existingP4Cents + movedCents);
+    if (cashP4RowNum > 0) {
+      holdingsSheet.getRange(cashP4RowNum, 6).setValue(newP4TotalUsd);
+      holdingsSheet.getRange(cashP4RowNum, 9).setValue(newP4TotalUsd);
+    } else if (typeof _upsertCashBucketRow === 'function') {
+      _upsertCashBucketRow(holdingsSheet, accountMeta, 'CASH_P4', 'CASH_P4', newP4TotalUsd, 'PHASE4_TRANCHE');
+    }
+  }
+
+  let reclassifiedCount = 0;
+  const flippedIds = [];
+  if (txnsSheet && typeof txnsSheet.getLastRow === 'function' && txnsSheet.getLastRow() >= 4) {
+    const tData = txnsSheet.getDataRange().getValues();
+    const nowMs = Date.now();
+    for (let r = 3; r < tData.length; r++) {
+      const txnId = String(tData[r][0] || '').trim();
+      const rowAcct = String(tData[r][2] || '').trim();
+      const rowType = String(tData[r][4] || '').trim();
+      if (!txnId || rowAcct !== accountId || rowType !== 'DEP_CONTRIB') continue;
+      const rawDt = tData[r][1];
+      const dtObj = rawDt instanceof Date ? rawDt : new Date(String(rawDt || '').slice(0, 10) + 'T12:00:00Z');
+      const dSince = !isNaN(dtObj.getTime()) ? Math.floor((nowMs - dtObj.getTime()) / 86400000) : 0;
+      if (dSince <= 14) {
+        txnsSheet.getRange(r + 1, 5, 1, 2).setValues([['ROLLOVER_XFER', 'CASH_P4']]);
+        txnsSheet.getRange(r + 1, 11).setValue('');
+        reclassifiedCount++;
+        flippedIds.push(txnId);
+      }
+    }
+  }
+
+  const useProps = !__POS_UNIT_TEST_ISOLATION__ && p.useScriptProps !== false &&
+    typeof PropertiesService !== 'undefined' && PropertiesService.getScriptProperties && flippedIds.length > 0;
+  if (useProps) {
+    try {
+      const props = PropertiesService.getScriptProperties();
+      let map = {};
+      const raw = props.getProperty('RECONCILED_SALES_BY_TXN_JSON');
+      if (raw) map = JSON.parse(raw) || {};
+      const nowIso = new Date().toISOString();
+      for (const id of flippedIds) {
+        map[id] = { txnType: 'ROLLOVER_XFER', ticker: 'CASH_P4', parkedAt: nowIso };
+      }
+      props.setProperty('RECONCILED_SALES_BY_TXN_JSON', JSON.stringify(map));
+    } catch (e) { }
+  }
+
+  const movedUsd = fromCents(movedCents);
+  if (govSheet && (movedUsd > 0 || reclassifiedCount > 0) && typeof _getNextDecisionLogRow === 'function') {
+    try {
+      const nextR = _getNextDecisionLogRow(govSheet);
+      const todayStr = new Date().toISOString().slice(0, 10);
+      govSheet.getRange(nextR, 1, 1, 7).setValues([[
+        `LOG_PARK_${nextR}`,
+        todayStr,
+        'CASH_PARKED_FOR_WAVE',
+        `Parked $${movedUsd.toFixed(2)} in ${accountId} into CASH_P4 Staged Wave reserve (reclassified ${reclassifiedCount} deposit clock row(s) -> ROLLOVER_XFER).`,
+        '',
+        '',
+        'Action Cockpit (Park for Next Wave)'
+      ]]);
+    } catch (e) { }
+  }
+
+  const rawSummary = (movedUsd > 0 || reclassifiedCount > 0)
+    ? `[PARKED] Moved $${movedUsd.toFixed(2)} in ${accountId} to Staged Wave Reserve (CASH_P4) and cleared ${reclassifiedCount} immediate buy prompt(s).`
+    : `No non-wave CASH_CONTRIB / CASH_SETTLE balance found to park in ${accountId}.`;
+  const summary = typeof scrubRawAccountNumbersInText === 'function' ? scrubRawAccountNumbersInText(rawSummary) : rawSummary;
+
+  return {
+    ok: movedUsd > 0 || reclassifiedCount > 0,
+    accountId,
+    movedUsd,
+    reclassifiedCount,
     summary
   };
 }

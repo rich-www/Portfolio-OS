@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.13.4] - 2026-11-29
+
+### Improved (`UX-ITER-05`: 1-Click Top-Card Zero-PII AI Coach, `SWVXX` Sweep Provenance & Wave Cash Parker)
+- **Top-Card 1-Click Zero-PII AI Coach (`06_CustomMenu.js`, `12_AiCopilotBridge.js`):** Replaced the buried 2-dropdown AI drawer with a dropdown-free top-card **🤖 Unsure? Ask Claude / Gemini / ChatGPT (Zero-PII)** entry point featuring an optional 1-line question box, 1-click **`Copy Zero-PII AI Prompt`** clipboard copy (`AUTO_COACH` mode + `CLIFF_PRESERVING` default with an optional `Scale dollar amounts (0.418x)` toggle under Advanced), and enriched `cashAndWaveBreakdown` provenance JSON inside `buildAiCopilotPromptPack()`.
+- **Money-Market Sweep Classification & Wave Cash Provenance (`00_Config.js`, `08_IngestionEngine.js`, `02_MonthlyEngine.js`, `06_CustomMenu.js`):** Added `SWVXX` / `SNVXX` / `SNOXX` / `SPAXX` / `FDRXX` / `VMFXX` recognition (`extractCanonicalTicker()` / `CUSTODIAN_SECURITY_NAME_ALIASES`) so money-market sweep/redemption activity classifies as `MMF_SWEEP` rather than spurious `DEP_CONTRIB`, added plain-English **`Why showing:`** provenance notes vs. `CASH_P4` Staged Wave reserves on Cockpit queue cards, aligned Conductor instructions with real Cockpit button names, and added **`Park for Next Wave 🗓️`** (`parkAccountCashIntoPhase4Wave()`).
+- **Tests:** Added `T193` (`193` Core + `12` Ingestion = `205` total tests).
+
+---
+
 ## [3.13.3] - 2026-11-29
 
 ### Fixed (`UX-ITER-04`: Tax-Exempt Qualified Sales, Auto-Heal & 1-Click Taxable Sale Confirmation)

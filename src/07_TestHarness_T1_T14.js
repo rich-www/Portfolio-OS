@@ -216,7 +216,8 @@ function runAllAcceptanceTests(headless) {
       _runIsolatedTest('T189', 'R312-09: FEAT-22 ST/LT Netting & 2026 Bronze/Catastrophic Exchange HSA Rule', _testT189_R31209StLtNettingAnd2026BronzeExchangeHsa),
       _runIsolatedTest('T190', 'UX-ITER-02: Native Fidelity/Schwab Preamble Lot CSV Auto-Match & Cockpit Drawer UX', _testT190_UxIter02NativeCustodianLotCsvPreambleAndCockpitDrawer),
       _runIsolatedTest('T191', 'UX-ITER-03: onOpen(e) AuthMode.NONE & Throwing Sheet-Read Menu Resilience', _testT191_UxIter03OnOpenAuthModeNoneMenuResilience),
-      _runIsolatedTest('T192', 'UX-ITER-04: Tax-Exempt Qualified Sales Auto-Heal, Blocker Scoping & 1-Click Sale Resolver', _testT192_UxIter04QualifiedSalesExemptAndCockpitOneClickSaleResolver)
+      _runIsolatedTest('T192', 'UX-ITER-04: Tax-Exempt Qualified Sales Auto-Heal, Blocker Scoping & 1-Click Sale Resolver', _testT192_UxIter04QualifiedSalesExemptAndCockpitOneClickSaleResolver),
+      _runIsolatedTest('T193', 'UX-ITER-05: 1-Click Top-Card AI Coach, MMF Sweep Provenance & Wave Cash Parker', _testT193_UxIter05OneClickAiCoachAndSwvxxWaveCashProvenance)
     ];
   } finally {
     __POS_UNIT_TEST_ISOLATION__ = false;
@@ -7747,6 +7748,109 @@ function _testT192_UxIter04QualifiedSalesExemptAndCockpitOneClickSaleResolver() 
     passed,
     expected: 'QualCls=true, Heal=2->1Taxable, NoFalseWash=true, LegacyNonBlock=true, Cockpit+1ClickResolve=true',
     actual: `Qual=${qualClsOk}, Heal=${healOk}(${healRes.healedCount}), NoWash=${noFalseWashOk}, LegacyOk=${legacyNonBlockingOk}(${condLegacyOnly.state}), QuickFix=${cockpitAndResolveOk}(${batchRes.summary})`
+  };
+}
+
+function _testT193_UxIter05OneClickAiCoachAndSwvxxWaveCashProvenance() {
+  const accounts = [
+    { accountId: 'ACCT-TAX-01', accountName: 'Schwab Brokerage', custodian: 'Schwab', taxBucket: 'Taxable', fractionalSupported: false, phase0Cleared: true },
+    { accountId: 'ACCT-TAX-02', accountName: 'Fidelity Brokerage', custodian: 'Fidelity', taxBucket: 'Taxable', fractionalSupported: true, phase0Cleared: true }
+  ];
+
+  // 1. SWVXX / Schwab Value Advantage redemptions classify as MMF_SWEEP (never DEP_CONTRIB / SELL_UNRECONCILED), dividends as DIV_CASH
+  const mmfRedeem = _classifySimpleFinTransaction('REDEMPTION SCHWAB VALUE ADVANTAGE MONEY FUND SWVXX', 14381, {}, accounts[0], []);
+  const mmfSell = _classifySimpleFinTransaction('YOU SOLD SWVXX', 5000, {}, accounts[0], []);
+  const mmfDiv = _classifySimpleFinTransaction('DIVIDEND SCHWAB VALUE ADVANTAGE MONEY FUND', 45.12, {}, accounts[0], []);
+  const mmfOk = mmfRedeem.txnType === 'MMF_SWEEP' && mmfSell.txnType === 'MMF_SWEEP' && mmfDiv.txnType === 'DIV_CASH';
+
+  // 2. AUTO_COACH prompt pack includes cashAndWaveBreakdown, userQuestion (with PII scrubbed), and defaults to CLIFF_PRESERVING
+  const holdings = [
+    _mockHolding('ACCT-TAX-01', 'Taxable', 'CASH_CONTRIB', 'CASH_CONTRIB', 14381, 14381, 2),
+    _mockHolding('ACCT-TAX-01', 'Taxable', 'CASH_P4', 'CASH_P4', 25000, 25000, 10),
+    _mockHolding('ACCT-TAX-01', 'Taxable', 'VTI', 'EQ_US_CORE', 120000, 100000, 400)
+  ];
+  const recentDt = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10);
+  const txns = [
+    { txnId: 'ACCT-TAX-01_DEP1', accountId: 'ACCT-TAX-01', taxBucket: 'Taxable', type: 'DEP_CONTRIB', ticker: 'CASH_CONTRIB', amount: 14381, daysSinceTrade: 2, tradeDate: recentDt }
+  ];
+  const aiPack = buildAiCopilotPromptPack({
+    mode: 'AUTO_COACH',
+    userQuestion: 'Is this cash part of Wave 2 on Dec 17? Acct Z12345678',
+    accounts,
+    holdings,
+    txns,
+    policyParams: { PHASE4_ACTIVE: true },
+    asOfDate: '2026-11-29'
+  });
+  const aiPackOk = Boolean(
+    aiPack && aiPack.ok && aiPack.zeroPiiClean &&
+    aiPack.scalingFactorAlpha === 1.0 &&
+    aiPack.contextPayload && aiPack.contextPayload.cashAndWaveBreakdown &&
+    Array.isArray(aiPack.contextPayload.cashAndWaveBreakdown.queueCards) &&
+    aiPack.promptText.includes('Is this cash part of Wave 2 on Dec 17?') &&
+    !aiPack.promptText.includes('Z12345678')
+  );
+
+  // 3. Top-card 1-click AI Coach UI has no aiMode/aiPriv dropdowns, shows provenance + Park for Next Wave, and zero stale button names
+  const cockpit = buildActionCockpitHtml({
+    accounts,
+    holdings,
+    txns,
+    prices: CONFIG.REFERENCE_PRICES,
+    isPhase4Active: true,
+    health: { status: 'OK', bannerBadge: 'GREEN', checks: [] },
+    recon: { reconBlockActive: false, affectedPositions: [] }
+  });
+  const uiOk = Boolean(
+    cockpit && cockpit.zeroPiiClean &&
+    cockpit.html.includes('Copy Zero-PII AI Prompt') &&
+    cockpit.html.includes('id="aiQuestionInput"') &&
+    !cockpit.html.includes('id="aiMode"') &&
+    !cockpit.html.includes('id="aiPriv"') &&
+    cockpit.html.includes('Park for Next Wave') &&
+    cockpit.html.includes('Why showing:') &&
+    !cockpit.html.includes('Section 2 Queue') &&
+    !cockpit.html.includes('Preview Ticket')
+  );
+
+  // 4. parkAccountCashIntoPhase4Wave() zeroes CASH_CONTRIB -> adds to CASH_P4 & converts recent DEP_CONTRIB -> ROLLOVER_XFER
+  const hSheet = _mkFullMockSheet([
+    ['Lot_ID', 'Account_ID', 'Tax_Bucket', 'Ticker', 'Slot_ID', 'Shares', 'Price', 'MV', 'Basis'],
+    ['H2'], ['H3'],
+    ['ACCT-TAX-01_CASH_CONTRIB', 'ACCT-TAX-01', 'Taxable', 'CASH_CONTRIB', 'CASH_CONTRIB', 14381, 1, 14381, 14381],
+    ['ACCT-TAX-01_CASH_P4', 'ACCT-TAX-01', 'Taxable', 'CASH_P4', 'CASH_P4', 25000, 1, 25000, 25000]
+  ]);
+  const tSheet = _mkFullMockSheet([
+    ['Txn_ID', 'Date', 'Acct', 'Bucket', 'Type', 'Ticker', 'Group', 'Amt', 'Days', 'Win', 'DL'],
+    ['H2'], ['H3'],
+    ['ACCT-TAX-01_DEP1', recentDt, 'ACCT-TAX-01', 'Taxable', 'DEP_CONTRIB', 'CASH_CONTRIB', 'CASH_CONTRIB', 14381, 2, true, '=WORKDAY(B4,5)']
+  ]);
+  const govSheet = _mkFullMockSheet([['Log_ID', 'Date', 'Type', 'Summary', 'Val', 'Contrib', 'Who'], ['H2'], ['H3']]);
+  const parkRes = parkAccountCashIntoPhase4Wave({
+    holdingsSheet: hSheet,
+    txnsSheet: tSheet,
+    govSheet,
+    accounts,
+    accountId: 'ACCT-TAX-01',
+    useScriptProps: false
+  });
+  const parkOk = Boolean(
+    parkRes && parkRes.ok &&
+    Math.abs(parkRes.movedUsd - 14381) < 0.01 &&
+    parkRes.reclassifiedCount === 1 &&
+    String(parkRes.summary || '').startsWith('[PARKED]') &&
+    hSheet._arr[3][5] === 0 &&
+    hSheet._arr[4][5] === 39381 &&
+    tSheet._arr[3][4] === 'ROLLOVER_XFER'
+  );
+
+  const passed = mmfOk && aiPackOk && uiOk && parkOk;
+  return {
+    id: 'T193',
+    name: 'UX-ITER-05: 1-Click Top-Card AI Coach, MMF Sweep Provenance & Wave Cash Parker',
+    passed,
+    expected: 'MmfOk=true, AiPackOk=true, UiOk=true (no dropdowns), ParkOk=true ($14381->CASH_P4)',
+    actual: `MmfOk=${mmfOk}, AiPack=${aiPackOk}, UiOk=${uiOk}, Park=${parkOk}(${parkRes.summary})`
   };
 }
 

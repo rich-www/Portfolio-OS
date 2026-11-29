@@ -1,4 +1,4 @@
-# 04 — AI Copilot & Local MCP Bridge Guide (`v3.13.3` — Claude, Gemini & ChatGPT)
+# 04 — AI Copilot & Local MCP Bridge Guide (`v3.13.4` — Claude, Gemini & ChatGPT)
 
 **Purpose:** Connect Portfolio OS cleanly to **Claude**, **Gemini**, or **ChatGPT** without exposing brokerage credentials, real account numbers, emails, or SSNs — while keeping 100% of math, tax brackets, `SpecID` lot picking, HSA/IRA eligibility, and 61-day wash-sale firewalls deterministic inside Portfolio OS.
 

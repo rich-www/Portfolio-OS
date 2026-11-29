@@ -12,7 +12,7 @@
 var __POS_UNIT_TEST_ISOLATION__ = false;
 
 const CONFIG = {
-  VERSION: '3.13.3',
+  VERSION: '3.13.4',
   SCHEMA_VERSION: 3,
   POLICY_VERSION: '1.4.8',
   LAST_UPDATED: '2026-11-29',
@@ -73,7 +73,7 @@ const CONFIG = {
     TAXABLE_REBALANCE_SOLVER: 'Tax-budgeted taxable rebalance solver',
     SURVIVOR_AND_SS_OPTIMIZER: 'Survivor & Social Security optimizer',
     CONCENTRATED_UNWIND_PLANNER: 'Concentrated position multi-year unwind',
-    RUN_CORE_TESTS: 'Run core acceptance suite (T1-T192)',
+    RUN_CORE_TESTS: 'Run core acceptance suite (T1-T193)',
     RUN_INGESTION_TESTS: 'Run ingestion acceptance tests (I-1 to I-12)',
     BUILD_RESET_WORKBOOK: 'Build / reset workbook structure'
   },
@@ -1863,7 +1863,14 @@ const CUSTODIAN_SECURITY_NAME_ALIASES = [
   { pattern: /\bDIMENSIONAL\s+U\.?S\.?\s+SMALL\s+CAP\s+VAL/i, ticker: 'DFSV' },
   { pattern: /\bFUNDAMENTAL\s+INT(?:ERNATIONAL|L)\s+SMALL/i, ticker: 'FNDC' },
   { pattern: /\bVANGUARD\s+500\s+INDEX\b/i, ticker: 'VOO' },
-  { pattern: /\b0-3\s+MONTH\s+TREASURY\b/i, ticker: 'SGOV' }
+  { pattern: /\b0-3\s+MONTH\s+TREASURY\b/i, ticker: 'SGOV' },
+  { pattern: /\bSCHWAB\s+VALUE\s+ADVANTAGE\b/i, ticker: 'SWVXX' },
+  { pattern: /\bSCHWAB\s+(?:TREASURY\s+OBLIGATIONS?|U\.?S\.?\s+TREASURY\s+MONEY)\b/i, ticker: 'SNOXX' },
+  { pattern: /\bSCHWAB\s+GOVERNMENT\s+MONEY\b/i, ticker: 'SNVXX' },
+  { pattern: /\bFIDELITY\s+GOVERNMENT\s+MONEY\s+MARKET\b/i, ticker: 'SPAXX' },
+  { pattern: /\bFIDELITY\s+GOVERNMENT\s+CASH\s+RESERVES\b/i, ticker: 'FDRXX' },
+  { pattern: /\bFIDELITY\s+TREASURY\s+ONLY\s+MONEY\s+MARKET\b/i, ticker: 'FDLXX' },
+  { pattern: /\bVANGUARD\s+FEDERAL\s+MONEY\s+MARKET\b/i, ticker: 'VMFXX' }
 ];
 
 function extractCanonicalTicker(rawTxOrDesc, explicitDesc) {
@@ -1879,12 +1886,13 @@ function extractCanonicalTicker(rawTxOrDesc, explicitDesc) {
   const upper = rawStr.toUpperCase();
   if (!upper) return '';
 
-  // 1. Check full known ticker dictionary (Policy + Partners + Equivalence Classes + Security Metadata), longest symbol first
+  // 1. Check full known ticker dictionary (Policy + Partners + Equivalence Classes + Security Metadata + MMFs), longest symbol first
   const dictSet = new Set([
     ...Object.keys(CONFIG.IDENTITY_GROUPS || {}),
     ...Object.keys(CONFIG.INDEX_EQUIVALENCE_CLASSES || {}),
     ...Object.keys(CONFIG.SECURITY_METADATA || {}),
-    'SGOV', 'SPY', 'QQQ', 'QQQM', 'BND', 'AGG', 'VGIT', 'IEF', 'TLT', 'SHY'
+    'SGOV', 'SPY', 'QQQ', 'QQQM', 'BND', 'AGG', 'VGIT', 'IEF', 'TLT', 'SHY',
+    'SWVXX', 'SNVXX', 'SNOXX', 'SPAXX', 'FDRXX', 'FZFXX', 'SPRXX', 'VMFXX', 'FDLXX', 'TTTXX'
   ]);
   const sortedTickers = Array.from(dictSet).sort((a, b) => b.length - a.length);
   for (const sym of sortedTickers) {

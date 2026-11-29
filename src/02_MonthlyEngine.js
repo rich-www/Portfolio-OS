@@ -1034,20 +1034,61 @@ function buildUnifiedInflowQueue(params) {
     }
   }
 
+  let earlyNextWave = null;
+  if (waveSource && Array.isArray(waveSource.waves)) {
+    const futureWaves = waveSource.waves
+      .filter(w => w && !w.completed && w.status !== 'COMPLETED' && /^\d{4}-\d{2}-\d{2}/.test(String(w.tradeDate || '').trim()) && String(w.tradeDate).trim().slice(0, 10) > todayIso)
+      .sort((a, b) => String(a.tradeDate).localeCompare(String(b.tradeDate)));
+    if (futureWaves.length > 0) {
+      const fw = futureWaves[0];
+      const fwTrade = String(fw.tradeDate).trim().slice(0, 10);
+      const fwPrep = /^\d{4}-\d{2}-\d{2}/.test(String(fw.prepDate || '').trim())
+        ? String(fw.prepDate).trim().slice(0, 10)
+        : (typeof _prevBusinessDayIso === 'function' ? _prevBusinessDayIso(fwTrade) : String(fw.prepDate || fwTrade));
+      earlyNextWave = {
+        targetTicker: fw.waveId || `WAVE_${fw.wave || ''}`,
+        waveTitle: fw.name || fw.title || fw.waveId || `Wave ${fw.wave || ''}`,
+        tradeDate: fwTrade,
+        prepDate: fwPrep,
+        daysAway: typeof _diffCalendarDaysIso === 'function' ? _diffCalendarDaysIso(todayIso, fwTrade) : null,
+        plannedAmount: parseFloat(fw.plannedAmount !== undefined ? fw.plannedAmount : ((fw.plannedBonds || 0) + (fw.plannedEquities || 0))) || 0
+      };
+    }
+  }
+
   const cashByAcct = {};
+  const waveReservedByAcct = {};
+  const bucketBreakdownByAcct = {};
   for (const h of holdings) {
     const tkr = String(h.ticker || '').toUpperCase();
+    const sId = String(h.slotId || '').toUpperCase();
     const b = normalizeTaxBucket(h.taxBucket);
     if (b === 'Excluded_Hobby' || b === 'Excluded_Satellite' || b === 'Emergency_Reserve') continue;
+    const mvVal = Math.max(0, parseFloat(h.marketValue) || 0);
     // During Phase 4, CASH_P4 is earmarked for Staged Waves (Tab 09) rather than ad-hoc monthly DCA
-    if (isPhase4Active && tkr === 'CASH_P4') continue;
+    if (isPhase4Active && tkr === 'CASH_P4') {
+      waveReservedByAcct[h.accountId] = (waveReservedByAcct[h.accountId] || 0) + mvVal;
+      continue;
+    }
     // Also isolate sweep/reserve cash on accounts reserved for unfinished Tab 09 waves (keep explicit Taxable CASH_CONTRIB / CASH_SETTLE clocks actionable)
     if (isPhase4Active && unfinishedWaveAccountIds.has(h.accountId)) {
-      if (b !== 'Taxable' && (tkr.startsWith('CASH') || tkr === 'SPAXX' || tkr === 'SWVXX' || tkr === 'FDRXX')) continue;
-      if (b === 'Taxable' && (tkr === 'SPAXX' || tkr === 'SWVXX' || tkr === 'FDRXX')) continue;
+      if (b !== 'Taxable' && (tkr.startsWith('CASH') || tkr === 'SPAXX' || tkr === 'SWVXX' || tkr === 'FDRXX')) {
+        waveReservedByAcct[h.accountId] = (waveReservedByAcct[h.accountId] || 0) + mvVal;
+        continue;
+      }
+      if (b === 'Taxable' && (tkr === 'SPAXX' || tkr === 'SWVXX' || tkr === 'FDRXX')) {
+        waveReservedByAcct[h.accountId] = (waveReservedByAcct[h.accountId] || 0) + mvVal;
+        continue;
+      }
     }
     if (tkr.startsWith('CASH') || tkr === 'SPAXX' || tkr === 'SWVXX' || tkr === 'FDRXX') {
-      cashByAcct[h.accountId] = (cashByAcct[h.accountId] || 0) + (parseFloat(h.marketValue) || 0);
+      cashByAcct[h.accountId] = (cashByAcct[h.accountId] || 0) + mvVal;
+      if (!bucketBreakdownByAcct[h.accountId]) {
+        bucketBreakdownByAcct[h.accountId] = { contribUsd: 0, settleUsd: 0, otherCashUsd: 0 };
+      }
+      if (tkr === 'CASH_CONTRIB' || sId === 'CASH_CONTRIB') bucketBreakdownByAcct[h.accountId].contribUsd += mvVal;
+      else if (tkr === 'CASH_SETTLE' || sId === 'CASH_SETTLE') bucketBreakdownByAcct[h.accountId].settleUsd += mvVal;
+      else bucketBreakdownByAcct[h.accountId].otherCashUsd += mvVal;
     }
   }
 
@@ -1144,6 +1185,35 @@ function buildUnifiedInflowQueue(params) {
       }
     }
 
+    const waveResUsd = fromCents(toCents(waveReservedByAcct[acct.accountId] || 0));
+    const bkd = bucketBreakdownByAcct[acct.accountId] || { contribUsd: 0, settleUsd: 0, otherCashUsd: 0 };
+    const recDeposits = acctTxns.filter(t => t && t.type === 'DEP_CONTRIB' && (t.daysSinceTrade === undefined || (t.daysSinceTrade >= 0 && t.daysSinceTrade <= 14)));
+    const recDivs = acctTxns.filter(t => t && t.type === 'DIV_CASH' && (t.daysSinceTrade === undefined || (t.daysSinceTrade >= 0 && t.daysSinceTrade <= 30)));
+    const sourceParts = [];
+    if (recDeposits.length > 0) {
+      const depSum = recDeposits.reduce((s, t) => s + Math.abs(parseFloat(t.amount) || 0), 0);
+      sourceParts.push(`$${Math.round(depSum).toLocaleString()} recent deposit/credit on Tab 04`);
+    }
+    if (recDivs.length > 0) {
+      const divSum = recDivs.reduce((s, t) => s + Math.abs(parseFloat(t.amount) || 0), 0);
+      sourceParts.push(`$${Math.round(divSum).toLocaleString()} recent dividend/interest on Tab 04`);
+    }
+    if (sourceParts.length === 0) {
+      if (bkd.contribUsd > 0 && bkd.settleUsd > 0) sourceParts.push('Tab 03 CASH_CONTRIB + CASH_SETTLE rows');
+      else if (bkd.contribUsd > 0) sourceParts.push('Tab 03 CASH_CONTRIB row');
+      else if (bkd.settleUsd > 0) sourceParts.push('Tab 03 CASH_SETTLE row');
+      else sourceParts.push('Tab 03 unreserved cash / sweep balance');
+    }
+    const nextWaveLbl = earlyNextWave
+      ? `${earlyNextWave.waveTitle || earlyNextWave.targetTicker} (${earlyNextWave.tradeDate})`
+      : 'your next Staged Wave';
+    let provenanceNote = `Why showing: ${sourceParts.join(' + ')}`;
+    if (waveResUsd > 0 && earlyNextWave) {
+      provenanceNote += ` (separate from $${Math.round(waveResUsd).toLocaleString()} reserved in CASH_P4 for ${nextWaveLbl})`;
+    } else if (isPhase4Active) {
+      provenanceNote += ` — if this belongs to ${nextWaveLbl}, click [Park for Next Wave]`;
+    }
+
     totalDeployableUsd += acctCash;
     queueItems.push({
       priority,
@@ -1151,6 +1221,8 @@ function buildUnifiedInflowQueue(params) {
       accountId: acct.accountId,
       taxBucket: bucket,
       deployableCash: Number(acctCash.toFixed(2)),
+      waveReservedUsd: waveResUsd,
+      provenanceNote,
       sizeBand: sizePolicy.band,
       actionMode: actionPreview,
       targetTicker,
@@ -1256,27 +1328,7 @@ function buildUnifiedInflowQueue(params) {
 
   const actionCount = queueItems.filter(q => q.priority === 'P1' || q.priority === 'P2').length;
   const blockedCount = queueItems.filter(q => q.priority === 'HOLD').length;
-  let nextFutureWave = null;
-  if (waveSource && Array.isArray(waveSource.waves)) {
-    const futureWaves = waveSource.waves
-      .filter(w => w && !w.completed && w.status !== 'COMPLETED' && /^\d{4}-\d{2}-\d{2}/.test(String(w.tradeDate || '').trim()) && String(w.tradeDate).trim().slice(0, 10) > todayIso)
-      .sort((a, b) => String(a.tradeDate).localeCompare(String(b.tradeDate)));
-    if (futureWaves.length > 0) {
-      const fw = futureWaves[0];
-      const fwTrade = String(fw.tradeDate).trim().slice(0, 10);
-      const fwPrep = /^\d{4}-\d{2}-\d{2}/.test(String(fw.prepDate || '').trim())
-        ? String(fw.prepDate).trim().slice(0, 10)
-        : (typeof _prevBusinessDayIso === 'function' ? _prevBusinessDayIso(fwTrade) : String(fw.prepDate || fwTrade));
-      nextFutureWave = {
-        targetTicker: fw.waveId || `WAVE_${fw.wave || ''}`,
-        waveTitle: fw.name || fw.title || fw.waveId || `Wave ${fw.wave || ''}`,
-        tradeDate: fwTrade,
-        prepDate: fwPrep,
-        daysAway: typeof _diffCalendarDaysIso === 'function' ? _diffCalendarDaysIso(todayIso, fwTrade) : null,
-        plannedAmount: parseFloat(fw.plannedAmount !== undefined ? fw.plannedAmount : ((fw.plannedBonds || 0) + (fw.plannedEquities || 0))) || 0
-      };
-    }
-  }
+  const nextFutureWave = earlyNextWave;
   const result = {
     generatedAt: now.toISOString(),
     totalDeployableUsd: Number(totalDeployableUsd.toFixed(2)),

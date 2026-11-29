@@ -99,7 +99,7 @@ function getPortfolioOsMenuSpec(options) {
         { label: lbl('PREVIEW_UPGRADE_DIFF', 'Preview upgrade impact (shadow diff)'), handler: 'menuPreviewShadowUpgradeDiff' },
         { label: lbl('LOAD_DEMO_HOUSEHOLD', 'Load 5-min synthetic demo household'), handler: 'menuLoadSyntheticDemoHousehold' },
         { label: lbl('SANITIZE_PUBLIC_COPY', 'Sanitize copy as public template'), handler: 'menuSanitizeCopyAsPublicTemplate' },
-        { label: lbl('RUN_CORE_TESTS', 'Run core acceptance suite (T1-T192)'), handler: 'menuRunAcceptanceTests' },
+        { label: lbl('RUN_CORE_TESTS', 'Run core acceptance suite (T1-T193)'), handler: 'menuRunAcceptanceTests' },
         { label: lbl('RUN_INGESTION_TESTS', 'Run ingestion acceptance tests (I-1 to I-12)'), handler: 'menuRunIngestionTests' },
         { label: lbl('BUILD_RESET_WORKBOOK', 'Build / reset workbook structure'), handler: 'buildWorkbookStructure' }
       ]
@@ -983,8 +983,13 @@ function buildActionCockpitHtml(params) {
     } catch (e) { }
   }
 
+  const policyParamsMap = p.policyParams || (typeof loadPolicyParams === 'function' ? loadPolicyParams(ss) : {});
+  const effectivePhase4Active = p.isPhase4Active !== undefined
+    ? Boolean(p.isPhase4Active)
+    : Boolean(typeof getPolicyParam === 'function' ? getPolicyParam(policyParamsMap, 'PHASE4_ACTIVE', false) : false);
+
   const health = p.health || (typeof evaluateSystemHealthStatus === 'function' ? evaluateSystemHealthStatus({ ss, props: p.props, accountsData: p.accountsData }) : { status: 'OK', bannerBadge: 'GREEN', summary: 'OK' });
-  const queue = p.queue || (typeof buildUnifiedInflowQueue === 'function' ? buildUnifiedInflowQueue({ ss, accounts: p.accounts, holdings: p.holdings, txns: txnsList, prices: p.prices, persistState: false }) : { queueItems: [], totalDeployableUsd: 0 });
+  const queue = p.queue || (typeof buildUnifiedInflowQueue === 'function' ? buildUnifiedInflowQueue({ ss, accounts: p.accounts, holdings: p.holdings, txns: txnsList, prices: p.prices, policyParams: p.policyParams, isPhase4Active: effectivePhase4Active, persistState: false }) : { queueItems: [], totalDeployableUsd: 0 });
   const scorecard = p.scorecard || (typeof computeRoboFeeAndValueScorecard === 'function'
     ? computeRoboFeeAndValueScorecard({ ss, portfolioValue: derivedPortfolioVal, txns: txnsList })
     : { annualFeeAvoided: Math.round(derivedPortfolioVal * 0.0025), feeBps: 25, realizedTlhAlpha: 0 });
@@ -993,7 +998,7 @@ function buildActionCockpitHtml(params) {
     : '$0/yr (add holdings in Setup Wizard)';
   const wrongLot = p.wrongLot || (typeof detectPreSettlementWrongLotExecution === 'function' ? detectPreSettlementWrongLotExecution({ ss, txns: txnsList, propsStore: p.props }) : { hasWrongLotAlert: false, alerts: [] });
   const cashDrag = p.cashDrag || (typeof evaluateCashDragAndOpportunityCost === 'function'
-    ? evaluateCashDragAndOpportunityCost({ ss, holdings: p.holdings, txns: txnsList, isPhase4Active: p.isPhase4Active })
+    ? evaluateCashDragAndOpportunityCost({ ss, holdings: p.holdings, txns: txnsList, policyParams: p.policyParams, isPhase4Active: effectivePhase4Active })
     : { status: 'OPTIMAL_ZERO_DRAG', totalIdleDeployableUsd: 0, overdueCashUsd: 0, annualizedDragUsd: 0, maxAgeDays: 0, summary: 'Cash Drag: $0 idle' });
   const conductor = p.conductor || (typeof evaluateOperatorNextSteps === 'function'
     ? evaluateOperatorNextSteps({
@@ -1006,7 +1011,8 @@ function buildActionCockpitHtml(params) {
       wrongLot,
       queue,
       recon: p.recon,
-      isPhase4Active: p.isPhase4Active,
+      policyParams: p.policyParams,
+      isPhase4Active: effectivePhase4Active,
       skipAutoRecon: Boolean(!ss && !p.holdings),
       skipSpecIdCheck: Boolean(!ss && !p.props)
     })
@@ -1026,6 +1032,7 @@ function buildActionCockpitHtml(params) {
     const friendlyLabel = scrubRawAccountNumbersInText(friendlyRaw);
     const safeNote = scrubRawAccountNumbersInText(String(item.statusNote || ''));
     const safeTicker = scrubRawAccountNumbersInText(String(item.targetTicker || ''));
+    const safeProv = item.provenanceNote ? scrubRawAccountNumbersInText(String(item.provenanceNote)) : '';
     const isPlaced = item.sourceType === 'PENDING_SETTLEMENT_48H';
     const isUpcomingWave = item.actionMode === 'SCHEDULED_UPCOMING';
     const isDueWave = item.sourceType === 'STAGED_WAVE' && !isUpcomingWave;
@@ -1034,11 +1041,13 @@ function buildActionCockpitHtml(params) {
       <div style="border:1px solid #d1d5db; border-left:4px solid ${item.priority === 'HOLD' ? '#c62828' : (isUpcomingWave ? '#64748b' : '#1b365d')}; border-radius:4px; padding:8px; margin-bottom:8px; background:#fff;">
         <div style="font-size:11.5px; font-weight:bold; color:#1b365d;">[${esc(item.priority)}] ${esc(friendlyLabel)} &bull; $${Number(item.deployableCash || 0).toFixed(0)}</div>
         <div style="font-size:11px; color:#374151; margin:3px 0;">${esc(safeTicker)} — ${esc(safeNote)}</div>
+        ${safeProv ? `<div style="font-size:10.5px; color:#475569; background:#f8fafc; border-radius:3px; padding:3px 5px; margin:3px 0;">${esc(safeProv)}</div>` : ''}
         ${canInlineTicket
         ? `<div style="display:flex; gap:5px; margin-top:4px; flex-wrap:wrap;">
              <button onclick="previewBeginnerCard('${esc(safeAcct)}',${Number(item.deployableCash || 0)})" style="font-size:11px; padding:3px 7px; background:#0f766e; color:#fff; border:none; border-radius:3px; cursor:pointer;">Beginner Order Guide</button>
              <button onclick="previewTicket('${esc(safeAcct)}',${Number(item.deployableCash || 0)})" style="font-size:11px; padding:3px 7px; background:#334155; color:#fff; border:none; border-radius:3px; cursor:pointer;">Show Order (Ticket / Basket %)</button>
              <button onclick="markPlaced('${esc(safeAcct)}','${esc(safeTicker.split('(')[0])}',${Number(item.deployableCash || 0)})" style="font-size:11px; padding:3px 7px; background:#1b365d; color:#fff; border:none; border-radius:3px; cursor:pointer;">I Placed This ✓ (48h)</button>
+             ${effectivePhase4Active ? `<button onclick="parkForWave('${esc(safeAcct)}')" style="font-size:11px; padding:3px 7px; background:#b45309; color:#fff; border:none; border-radius:3px; cursor:pointer;">Park for Next Wave &#128467;</button>` : ''}
            </div>`
         : (isDueWave ? `<button onclick="openStagedWavePlan()" style="font-size:11px; padding:3px 8px; background:#15803d; color:#fff; border:none; border-radius:3px; cursor:pointer;">Open Tab 09 Wave</button>` : '')}
       </div>
@@ -1105,6 +1114,21 @@ function buildActionCockpitHtml(params) {
         <div style="font-weight:bold; font-size:12px; color:#111827;">${esc(scrubRawAccountNumbersInText(conductor.headline))}</div>
         <div style="font-size:11px; color:#374151; margin-top:2px;"><strong>Start Here:</strong> ${esc(scrubRawAccountNumbersInText(conductor.whereToGoFirst))} (~${Number(conductor.estimatedMinutes || 0)} min)</div>
         ${condStepsHtml ? `<ol style="margin:5px 0 0 16px; padding:0; font-size:11px; color:#1f2937;">${condStepsHtml}</ol>` : ''}
+        <div style="margin-top:8px; padding-top:7px; border-top:1px dashed #cbd5e1;">
+          <div style="font-size:11px; font-weight:bold; color:#1e3a8a; margin-bottom:4px;">🤖 Unsure? Ask Claude / Gemini / ChatGPT (Zero-PII)</div>
+          <div style="display:flex; gap:4px; flex-wrap:wrap;">
+            <input id="aiQuestionInput" type="text" placeholder="Optional question (e.g. Is this cash part of Wave 2?)..." style="flex:1; min-width:140px; font-size:11px; padding:4px 6px; border:1px solid #cbd5e1; border-radius:3px;" />
+            <button onclick="copyZeroPiiAiPrompt()" style="font-size:11px; font-weight:bold; padding:4px 9px; background:#4338ca; color:#fff; border:none; border-radius:3px; cursor:pointer;">Copy Zero-PII AI Prompt</button>
+          </div>
+          <div id="aiCopyStatus" style="font-size:10.5px; color:#15803d; margin-top:3px; min-height:14px;"></div>
+          <details id="aiAdvDetails" style="margin-top:2px; font-size:10px; color:#475569;">
+            <summary style="cursor:pointer;">Advanced privacy &amp; prompt preview</summary>
+            <label style="display:inline-flex; align-items:center; gap:4px; margin:4px 0;">
+              <input type="checkbox" id="aiScaleChk" /> Scale dollar amounts (0.418x) instead of exact tax brackets
+            </label>
+            <textarea id="aiOut" rows="4" readonly placeholder="Copied Zero-PII prompt preview appears here..." style="width:100%; box-sizing:border-box; font-size:10px; margin-top:3px; padding:4px;"></textarea>
+          </details>
+        </div>
       </div>
 
       <div style="background:${badgeBg}; color:${badgeFg}; padding:6px 10px; border-radius:4px; font-weight:bold; margin-bottom:5px; font-size:11px;">
@@ -1145,25 +1169,6 @@ function buildActionCockpitHtml(params) {
         <div style="font-size:10.5px; color:#4b5563; margin:4px 0;">Forecasts ESTIMATED_UPCOMING ETF payouts (zero premature cash claim), clock-safe batching notes &amp; sub-1-share dust sweeps.</div>
         <button onclick="runDivDustRadar()" style="font-size:11px; padding:3px 8px; background:#0f766e; color:#fff; border:none; border-radius:3px; cursor:pointer; width:100%;">Scan 35d Dividends &amp; Dust Sweep</button>
         <pre id="radarOut" style="white-space:pre-wrap; font-size:10px; margin-top:4px; color:#1f2937;"></pre>
-      </details>
-
-      <details style="margin:8px 0; border:1px solid #e5e7eb; border-radius:4px; padding:6px; background:#f8fafc;">
-        <summary style="font-weight:bold; color:#1b365d; cursor:pointer; font-size:11.5px;">🤖 Ask Claude / Gemini / ChatGPT (Zero-PII)</summary>
-        <div style="display:flex; gap:4px; margin:5px 0; flex-wrap:wrap;">
-          <select id="aiMode" style="font-size:11px; padding:3px; flex:1;">
-            <option value="NEXT_STEPS">1. Guide Today's Steps</option>
-            <option value="EXPLAIN_GUARDRAIL">2. Explain Guardrails / Wash Locks</option>
-            <option value="WHAT_IF_SCENARIO">3. What-If Scenario Coach</option>
-            <option value="RECONCILE_CSV_1099B">4. CSV / 1099-B Reconcile Help</option>
-            <option value="SPOUSE_SUMMARY">5. Plain-English Spouse Brief</option>
-          </select>
-          <select id="aiPriv" style="font-size:11px; padding:3px;">
-            <option value="CLIFF_PRESERVING">Exact Tax Cliffs (Zero-ID)</option>
-            <option value="HOMOMORPHIC_SCALED">Scaled 0.418x</option>
-          </select>
-        </div>
-        <button onclick="buildAiPrompt()" style="font-size:11px; padding:4px 8px; background:#4338ca; color:#fff; border:none; border-radius:3px; cursor:pointer; width:100%;">Generate Safe AI Prompt + Context</button>
-        <textarea id="aiOut" rows="4" readonly placeholder="Click Generate above, then Ctrl+C into Claude, Gemini, or ChatGPT..." style="width:100%; box-sizing:border-box; font-size:10px; margin-top:5px; padding:4px;"></textarea>
       </details>
 
       <hr style="border:none; border-top:1px solid #e5e7eb; margin:10px 0;" />
@@ -1245,10 +1250,69 @@ function buildActionCockpitHtml(params) {
         document.getElementById('radarOut').innerText = 'Scanning 35d ETF calendar & account dust...';
         google.script.run.withSuccessHandler(function(msg){ document.getElementById('radarOut').innerText = msg; }).cockpitPreviewDividendAndDustRadar();
       }
-      function buildAiPrompt() {
-        var m = document.getElementById('aiMode').value;
-        var pv = document.getElementById('aiPriv').value;
-        google.script.run.withSuccessHandler(function(txt){ document.getElementById('aiOut').value = txt; }).cockpitGenerateAiPrompt(m, pv);
+      function copyZeroPiiAiPrompt() {
+        var qEl = document.getElementById('aiQuestionInput');
+        var chk = document.getElementById('aiScaleChk');
+        var stEl = document.getElementById('aiCopyStatus');
+        var outEl = document.getElementById('aiOut');
+        var advEl = document.getElementById('aiAdvDetails');
+        var q = qEl ? (qEl.value || '') : '';
+        var pv = (chk && chk.checked) ? 'HOMOMORPHIC_SCALED' : 'CLIFF_PRESERVING';
+        if (stEl) { stEl.style.color = '#475569'; stEl.innerText = 'Building Zero-PII context...'; }
+        google.script.run.withSuccessHandler(function(txt){
+          if (outEl) outEl.value = txt;
+          var doneUi = function(ok) {
+            if (!stEl) return;
+            if (ok) {
+              stEl.style.color = '#15803d';
+              stEl.innerText = '✓ Copied Zero-PII prompt! Paste (Ctrl+V) into Claude, Gemini, or ChatGPT.';
+            } else {
+              if (advEl) advEl.open = true;
+              if (outEl) { outEl.focus(); outEl.select(); }
+              stEl.style.color = '#b45309';
+              stEl.innerText = 'Prompt selected below — press Ctrl+C to copy.';
+            }
+          };
+          if (navigator && navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(txt).then(function(){ doneUi(true); }, function(){
+              var copied = false;
+              try {
+                var ta = document.createElement('textarea');
+                ta.value = txt;
+                ta.style.position = 'fixed';
+                ta.style.opacity = '0';
+                document.body.appendChild(ta);
+                ta.select();
+                copied = document.execCommand('copy');
+                document.body.removeChild(ta);
+              } catch (e) { copied = false; }
+              doneUi(copied);
+            });
+          } else {
+            var copied = false;
+            try {
+              var ta2 = document.createElement('textarea');
+              ta2.value = txt;
+              ta2.style.position = 'fixed';
+              ta2.style.opacity = '0';
+              document.body.appendChild(ta2);
+              ta2.select();
+              copied = document.execCommand('copy');
+              document.body.removeChild(ta2);
+            } catch (e) { copied = false; }
+            doneUi(copied);
+          }
+        }).cockpitBuildOneClickAiCoachPrompt(q, pv);
+      }
+      function parkForWave(acct) {
+        var box = document.getElementById('ticketOut');
+        if (box) { box.style.display = 'block'; box.innerText = 'Parking cash into CASH_P4 Staged Wave reserve...'; }
+        google.script.run.withSuccessHandler(function(msg){
+          if (box) { box.style.display = 'block'; box.innerText = msg; }
+          if (String(msg || '').indexOf('[PARKED') === 0) {
+            setTimeout(function(){ google.script.run.menuOpenActionCockpit(); }, 500);
+          }
+        }).cockpitParkAccountCashForWave(acct);
       }
       function markPlaced(acct, tkr, amt) {
         google.script.run.withSuccessHandler(function(msg){ document.getElementById('savOut').innerText = msg; }).cockpitMarkOrderPlaced({ accountId: acct, ticker: tkr, estDollars: amt });
@@ -1310,6 +1374,20 @@ function cockpitQuickResolveAllSales(outcome) {
 function cockpitGenerateAiPrompt(mode, privacyMode) {
   const res = buildAiCopilotPromptPack({ mode, privacyMode });
   return res.promptText;
+}
+
+function cockpitBuildOneClickAiCoachPrompt(userQuestion, privacyMode) {
+  const res = buildAiCopilotPromptPack({
+    mode: 'AUTO_COACH',
+    privacyMode: privacyMode === 'HOMOMORPHIC_SCALED' ? 'HOMOMORPHIC_SCALED' : 'CLIFF_PRESERVING',
+    userQuestion: String(userQuestion || '').trim()
+  });
+  return res.promptText;
+}
+
+function cockpitParkAccountCashForWave(accountId) {
+  const res = parkAccountCashIntoPhase4Wave({ accountId: String(accountId || '').trim() });
+  return res.ok ? res.summary : (res.error || res.summary || 'Could not park cash.');
 }
 
 function menuOpenAiCopilotModal() {
