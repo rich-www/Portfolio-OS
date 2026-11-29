@@ -2,7 +2,7 @@
 
 **Invest like an automated robo-advisor in your own Google Sheet — with `$0` advisory fees, zero brokerage passwords, step-by-step brokerage order cards, and automatic IRS wash-sale protection.**
 
-**Version:** `v3.13.2` (Schema `v3` | `IPS v1.4.8`) &nbsp;|&nbsp; **Test Suite:** `191` Core Tests + `12` Ingestion Tests (`203` total) &nbsp;|&nbsp; **Privacy:** `Zero-PII` Audited &nbsp;|&nbsp; **License:** Apache-2.0
+**Version:** `v3.13.3` (Schema `v3` | `IPS v1.4.8`) &nbsp;|&nbsp; **Test Suite:** `192` Core Tests + `12` Ingestion Tests (`204` total) &nbsp;|&nbsp; **Privacy:** `Zero-PII` Audited &nbsp;|&nbsp; **License:** Apache-2.0
 
 ---
 

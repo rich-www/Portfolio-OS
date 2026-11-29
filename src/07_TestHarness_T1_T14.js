@@ -215,7 +215,8 @@ function runAllAcceptanceTests(headless) {
       _runIsolatedTest('T188', 'R312-08: Mobile Web App Fail-Closed Auth (Token/Blank Email/Mismatch/Const-Time)', _testT188_R31208MobileWebAppFailClosedAuth),
       _runIsolatedTest('T189', 'R312-09: FEAT-22 ST/LT Netting & 2026 Bronze/Catastrophic Exchange HSA Rule', _testT189_R31209StLtNettingAnd2026BronzeExchangeHsa),
       _runIsolatedTest('T190', 'UX-ITER-02: Native Fidelity/Schwab Preamble Lot CSV Auto-Match & Cockpit Drawer UX', _testT190_UxIter02NativeCustodianLotCsvPreambleAndCockpitDrawer),
-      _runIsolatedTest('T191', 'UX-ITER-03: onOpen(e) AuthMode.NONE & Throwing Sheet-Read Menu Resilience', _testT191_UxIter03OnOpenAuthModeNoneMenuResilience)
+      _runIsolatedTest('T191', 'UX-ITER-03: onOpen(e) AuthMode.NONE & Throwing Sheet-Read Menu Resilience', _testT191_UxIter03OnOpenAuthModeNoneMenuResilience),
+      _runIsolatedTest('T192', 'UX-ITER-04: Tax-Exempt Qualified Sales Auto-Heal, Blocker Scoping & 1-Click Sale Resolver', _testT192_UxIter04QualifiedSalesExemptAndCockpitOneClickSaleResolver)
     ];
   } finally {
     __POS_UNIT_TEST_ISOLATION__ = false;
@@ -7593,7 +7594,7 @@ function _testT191_UxIter03OnOpenAuthModeNoneMenuResilience() {
       Array.isArray(spec.topLevelActions) &&
       spec.topLevelActions.length === 2 &&
       runCoreItem &&
-      String(runCoreItem.label || '').includes('T1-T191')
+      /T1-T\d+/.test(String(runCoreItem.label || ''))
     );
 
     let currentAdds = 0;
@@ -7637,6 +7638,115 @@ function _testT191_UxIter03OnOpenAuthModeNoneMenuResilience() {
     passed,
     expected: 'SpecOk=true, AuthNoneAdded=true (>20 items), ThrowingSheetAdded=true (>20 items)',
     actual: `SpecOk=${specOk}, AuthNone=${addedAuthNone}(${leafCountAuthNone}), Throwing=${addedThrowing}(${leafCountThrowing})`
+  };
+}
+
+function _testT192_UxIter04QualifiedSalesExemptAndCockpitOneClickSaleResolver() {
+  const accounts = [
+    { accountId: 'ACCT-TAX-02', accountName: 'Fidelity Taxable', custodian: 'Fidelity', taxBucket: 'Taxable', phase0Cleared: true },
+    { accountId: 'ACCT-ROTH-01', accountName: 'Fidelity Roth IRA', custodian: 'Fidelity', taxBucket: 'Tax-Free', phase0Cleared: true },
+    { accountId: 'ACCT-TIRA-01', accountName: 'Schwab Rollover IRA', custodian: 'Schwab', taxBucket: 'Tax-Deferred', phase0Cleared: true }
+  ];
+
+  // 1. SimpleFIN sale classification inside Roth IRA & Trad IRA -> SELL_QUALIFIED (never SELL_UNRECONCILED)
+  const clsRothAvuv = _classifySimpleFinTransaction('YOU SOLD AVANTIS US SMALL CAP VALUE ETF (AVUV)', 2500, { shares: 25 }, accounts[1], []);
+  const clsRothItot = _classifySimpleFinTransaction('YOU SOLD ISHARES CORE S&P TOTAL US STOCK MKT (ITOT)', 3200, { shares: 25 }, accounts[1], []);
+  const clsTiraFndc = _classifySimpleFinTransaction('YOU SOLD SCHWAB FUNDAMENTAL INTL SMALL CO (FNDC)', 1800, { shares: 40 }, accounts[2], []);
+  const clsTiraVwoDet = _resolveSaleGainOrLossDetails('YOU SOLD VWO', 1500, 'VWO', 30, {}, accounts[2], []);
+  const qualClsOk = clsRothAvuv.txnType === 'SELL_QUALIFIED' &&
+    clsRothItot.txnType === 'SELL_QUALIFIED' &&
+    clsTiraFndc.txnType === 'SELL_QUALIFIED' &&
+    clsTiraVwoDet.txnType === 'SELL_QUALIFIED';
+
+  // 2. Historical Tab 04 self-healing rewrites Qualified SELL_UNRECONCILED rows -> SELL_QUALIFIED, keeping Taxable VTI
+  const recentDt = new Date(Date.now() - 5 * 86400000).toISOString().slice(0, 10);
+  const txSheet = _mkFullMockSheet([
+    ['Txn_ID', 'Date', 'Acct', 'Bucket', 'Type', 'Ticker', 'Group', 'Amt', 'Days', 'Win', 'DL', 'Sh', 'GL', 'Acq'],
+    ['H2'], ['H3'],
+    ['ACCT-ROTH-01_9001', recentDt, 'ACCT-ROTH-01', 'Tax-Free', 'SELL_UNRECONCILED', 'AVUV', 'US_SCV_AVANTIS_DFA_TWIN', 2500, 5, true, '', '', '', ''],
+    ['ACCT-TIRA-01_9002', recentDt, 'ACCT-TIRA-01', 'Tax-Deferred', 'SELL_UNRECONCILED', 'FNDC', 'RAFI_FUNDAMENTAL_INTL_SC', 1800, 5, true, '', '', '', ''],
+    ['ACCT-TAX-02_1732849102', recentDt, 'ACCT-TAX-02', 'Taxable', 'SELL_UNRECONCILED', 'VTI', 'CRSP_OR_SP_TMI_TWIN', 3400, 5, true, '', 10, '', '']
+  ]);
+  const govSheet = _mkFullMockSheet([['Log_ID', 'Date', 'Type', 'Summary', 'Val', 'Contrib', 'Who'], ['H2'], ['H3']]);
+  const healRes = healNonTaxableUnreconciledSales(txSheet, accounts);
+  const pendingSheet = getUnreconciledSales(txSheet, 30, accounts);
+  const healOk = healRes.healedCount === 2 &&
+    txSheet._arr[3][4] === 'SELL_QUALIFIED' &&
+    txSheet._arr[4][4] === 'SELL_QUALIFIED' &&
+    txSheet._arr[5][4] === 'SELL_UNRECONCILED' &&
+    pendingSheet.length === 1 &&
+    pendingSheet[0].ticker === 'VTI' &&
+    /^SK_[A-Z]+$/.test(pendingSheet[0].saleKey);
+
+  // 3. Qualified SELL_UNRECONCILED / SELL_QUALIFIED never triggers false wash locks in validatePreTradeSafety or evaluateWashSaleAndTlh
+  const holdingsForWash = [
+    Object.assign(_mockHolding('ACCT-TAX-02', 'Taxable', 'VTI', 'EQ_US_CORE', 50000, 60000, 400), { unrealizedPct: -0.16 }),
+    Object.assign(_mockHolding('ACCT-TAX-02', 'Taxable', 'AVUV', 'EQ_US_SCV', 20000, 24000, 400), { unrealizedPct: -0.16 })
+  ];
+  const qualOnlyTxns = [
+    { txnId: 'Q1', accountId: 'ACCT-ROTH-01', taxBucket: 'Tax-Free', type: 'SELL_UNRECONCILED', ticker: 'ITOT', daysSinceTrade: 5, tradeDate: recentDt },
+    { txnId: 'Q2', accountId: 'ACCT-ROTH-01', taxBucket: 'Tax-Free', type: 'SELL_QUALIFIED', ticker: 'AVUV', daysSinceTrade: 5, tradeDate: recentDt }
+  ];
+  const safetyRes = validateTradeTicketBundle({
+    orders: [
+      { accountId: 'ACCT-ROTH-01', taxBucket: 'Tax-Free', action: 'BUY', ticker: 'AVUV', estDollars: 2000, price: CONFIG.REFERENCE_PRICES.AVUV || 95 },
+      { accountId: 'ACCT-ROTH-01', taxBucket: 'Tax-Free', action: 'BUY', ticker: 'ITOT', estDollars: 2000, price: CONFIG.REFERENCE_PRICES.ITOT || 130 }
+    ],
+    accounts,
+    holdings: holdingsForWash,
+    txns: qualOnlyTxns
+  });
+  const tlhRows = evaluateWashSaleAndTlh(holdingsForWash, qualOnlyTxns, { isPhase4Active: false });
+  const noFalseWashOk = safetyRes.passed && (safetyRes.violations || []).length === 0 && tlhRows.every(r => !String(r[6] || '').includes('LOCKED'));
+
+  // 4. Legacy non-active-buy Taxable sale (FNDC / VWO) does NOT force RESOLVE_BLOCKER_FIRST
+  const condLegacyOnly = evaluateOperatorNextSteps({
+    accounts,
+    holdings: [_mockHolding('ACCT-TAX-02', 'Taxable', 'CASH_CONTRIB', 'CASH_CONTRIB', 1200)],
+    txns: [{ txnId: 'ACCT-TAX-02_777', accountId: 'ACCT-TAX-02', taxBucket: 'Taxable', type: 'SELL_UNRECONCILED', ticker: 'FNDC', daysSinceTrade: 5, tradeDate: recentDt }],
+    prices: CONFIG.REFERENCE_PRICES,
+    isPhase4Active: false,
+    skipAutoRecon: true,
+    skipSpecIdCheck: true
+  });
+  const legacyNonBlockingOk = condLegacyOnly && condLegacyOnly.state !== 'RESOLVE_BLOCKER_FIRST';
+
+  // 5. Active Taxable VTI <= 30d renders Quick-Fix Sale Drawer cleanly (Zero-PII) with suppressExecutionCards=false, and 1-click resolver flips to SELL_GAIN
+  const activeTaxTxn = [{ txnId: 'ACCT-TAX-02_1732849102', accountId: 'ACCT-TAX-02', taxBucket: 'Taxable', type: 'SELL_UNRECONCILED', ticker: 'VTI', amount: 3400, daysSinceTrade: 5, tradeDate: recentDt }];
+  const cockpit = buildActionCockpitHtml({
+    accounts,
+    holdings: [_mockHolding('ACCT-TAX-02', 'Taxable', 'CASH_CONTRIB', 'CASH_CONTRIB', 1200)],
+    txns: activeTaxTxn,
+    prices: CONFIG.REFERENCE_PRICES,
+    isPhase4Active: false,
+    health: { status: 'OK', bannerBadge: 'GREEN', checks: [] },
+    recon: { reconBlockActive: false, affectedPositions: [] }
+  });
+  const batchRes = quickResolveUnreconciledSalesBatch({
+    txnsSheet: txSheet,
+    govSheet,
+    accounts,
+    saleKey: pendingSheet[0].saleKey,
+    outcome: 'GAIN',
+    useScriptProps: false
+  });
+  const cockpitAndResolveOk = Boolean(
+    cockpit && cockpit.zeroPiiClean &&
+    cockpit.conductor && cockpit.conductor.state === 'RESOLVE_BLOCKER_FIRST' &&
+    cockpit.conductor.suppressExecutionCards === false &&
+    cockpit.html.includes('Quick Fix: Confirm Recent Taxable Sale(s)') &&
+    !cockpit.html.includes('1732849102') &&
+    batchRes && batchRes.ok && batchRes.resolvedCount === 1 &&
+    txSheet._arr[5][4] === 'SELL_GAIN'
+  );
+
+  const passed = qualClsOk && healOk && noFalseWashOk && legacyNonBlockingOk && cockpitAndResolveOk;
+  return {
+    id: 'T192',
+    name: 'UX-ITER-04: Tax-Exempt Qualified Sales Auto-Heal, Blocker Scoping & 1-Click Sale Resolver',
+    passed,
+    expected: 'QualCls=true, Heal=2->1Taxable, NoFalseWash=true, LegacyNonBlock=true, Cockpit+1ClickResolve=true',
+    actual: `Qual=${qualClsOk}, Heal=${healOk}(${healRes.healedCount}), NoWash=${noFalseWashOk}, LegacyOk=${legacyNonBlockingOk}(${condLegacyOnly.state}), QuickFix=${cockpitAndResolveOk}(${batchRes.summary})`
   };
 }
 

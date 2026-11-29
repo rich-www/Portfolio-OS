@@ -885,8 +885,8 @@ function generateDecemberTaxChecklist(params) {
 
   const ltcgBudgetInfo = computeRemainingLtcgBudget(policyParams, txns, { taxYear, useScriptProps: p.useScriptProps });
   const unreconciledSales = (typeof getUnreconciledSales === 'function')
-    ? getUnreconciledSales(txns)
-    : txns.filter(t => t && t.type === 'SELL_UNRECONCILED');
+    ? getUnreconciledSales(txns, Infinity, accounts)
+    : txns.filter(t => t && t.type === 'SELL_UNRECONCILED' && isTaxableSaleRow(t, accounts));
 
   const waveEval = (typeof evaluateStagedWaveStatuses === 'function') ? evaluateStagedWaveStatuses(holdings, accounts) : { nextDueWave: 2, waves: [] };
   const wave2 = (waveEval.waves || []).find(w => w.wave === 2) || {};

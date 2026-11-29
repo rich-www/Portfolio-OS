@@ -627,6 +627,7 @@ function solveQualifiedRebalanceTrades(holdings, accounts, options) {
   const has30dLossConflict = (tkr) => {
     const idSet = typeof _getSubstantiallyIdenticalSet === 'function' ? _getSubstantiallyIdenticalSet(tkr) : [tkr];
     return (txns || []).find(t =>
+      isTaxableSaleRow(t, accounts) &&
       idSet.includes(String(t.ticker || '').toUpperCase()) &&
       (t.type === 'SELL_LOSS' || t.type === 'SELL_UNRECONCILED') &&
       Math.abs(parseFloat(t.daysSinceTrade !== undefined ? t.daysSinceTrade : 0)) <= 30

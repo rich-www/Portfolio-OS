@@ -91,6 +91,11 @@ function runSimpleFinSync(mockPayload) {
     // 5. Continuous Share-Count Integrity Check on Taxable accounts
     const mismatchTickers = verifyTaxableShareTotals(holdingsSheet, matchedSfAccounts, dashboardSheet);
 
+    // 5a. UX-ITER-04: Self-heal any historical Qualified/IRA/HSA sales misclassified as SELL_UNRECONCILED
+    try {
+      healNonTaxableUnreconciledSales(txnsSheet, Object.values(accountLookup.byAccountId || {}));
+    } catch (e) { }
+
     // 5b. M9: Reconcile live § 1091(d) basis step-ups (Tab 03 Cols U:W) & Rev. Rul. 2008-5 forfeitures (Tab 08)
     if (typeof reconcileLiveWashSaleColumnsAndForfeitures === 'function' && holdingsSheet && txnsSheet) {
       const govSheet = ss.getSheetByName(CONFIG.TABS.GOVERNANCE_DECISION_LOG);
@@ -592,6 +597,9 @@ function _resolveSaleGainOrLossType(upperDesc, grossProceeds, ticker, sharesSold
 }
 
 function _resolveSaleGainOrLossDetails(upperDesc, grossProceeds, ticker, sharesSold, rawTx, accountMeta, holdingsForBasis) {
+  if (accountMeta && !isTaxableSaleRow({ taxBucket: accountMeta.taxBucket, accountId: accountMeta.accountId }, [accountMeta])) {
+    return { txnType: 'SELL_QUALIFIED', realizedGL: 0, acquisitionDate: '', isLongTerm: null };
+  }
   if (/\bLOSS\b/.test(upperDesc) && !/\bGAIN\b/.test(upperDesc)) {
     return { txnType: 'SELL_LOSS', realizedGL: null, acquisitionDate: '', isLongTerm: null };
   }
@@ -2046,20 +2054,46 @@ function applyEtfSplitAdjustment(lots, ticker, splitRatio, effectiveDate) {
 // ============================================================================
 
 /**
- * FIX-09-7: Lists SELL_UNRECONCILED rows from 04_Transactions_61d sheet or a normalized txn array.
+ * UX-ITER-04: Self-heals any historical IRA, Roth, 401(k), or HSA sale rows on Tab 04
+ * that were misclassified as SELL_UNRECONCILED / SELL_LOSS / SELL_GAIN by rewriting Type -> SELL_QUALIFIED.
  */
-function getUnreconciledSales(txnsSheetOrList, maxDays) {
+function healNonTaxableUnreconciledSales(txnsSheet, accounts) {
+  if (!txnsSheet || typeof txnsSheet.getLastRow !== 'function' || txnsSheet.getLastRow() < 4) {
+    return { healedCount: 0 };
+  }
+  const data = txnsSheet.getDataRange().getValues();
+  let healedCount = 0;
+  for (let r = 3; r < data.length; r++) {
+    const txnId = String(data[r][0] || '').trim();
+    const tType = String(data[r][4] || '').trim();
+    if (!txnId) continue;
+    if (tType !== 'SELL_UNRECONCILED' && tType !== 'SELL_LOSS' && tType !== 'SELL_GAIN') continue;
+    if (!isTaxableSaleRow({ taxBucket: data[r][3], accountId: data[r][2] }, accounts)) {
+      txnsSheet.getRange(r + 1, 5).setValue('SELL_QUALIFIED');
+      healedCount++;
+    }
+  }
+  return { healedCount };
+}
+
+/**
+ * FIX-09-7: Lists Taxable SELL_UNRECONCILED rows from 04_Transactions_61d sheet or a normalized txn array.
+ */
+function getUnreconciledSales(txnsSheetOrList, maxDays, accounts) {
   const out = [];
   const capDays = (maxDays !== undefined && maxDays !== null) ? parseFloat(maxDays) : Infinity;
 
   if (Array.isArray(txnsSheetOrList)) {
     for (const t of txnsSheetOrList) {
       if (!t || t.type !== 'SELL_UNRECONCILED') continue;
+      if (!isTaxableSaleRow(t, accounts)) continue;
       const dSince = t.daysSinceTrade !== undefined ? parseFloat(t.daysSinceTrade) : 0;
       if (Math.abs(dSince) > capDays) continue;
       const dtStr = t.tradeDate instanceof Date ? t.tradeDate.toISOString().slice(0, 10) : String(t.tradeDate || '').slice(0, 10);
+      const rawId = String(t.txnId || `${t.accountId || ''}|${dtStr}|${t.ticker || ''}|${out.length}`);
       out.push({
         txnId: String(t.txnId || ''),
+        saleKey: typeof encodeSafeSaleKey === 'function' ? encodeSafeSaleKey(rawId) : '',
         rowNum: 0,
         tradeDate: dtStr,
         accountId: String(t.accountId || ''),
@@ -2077,12 +2111,14 @@ function getUnreconciledSales(txnsSheetOrList, maxDays) {
 
   const sheet = txnsSheetOrList;
   if (!sheet || sheet.getLastRow() < 4) return out;
+  try { healNonTaxableUnreconciledSales(sheet, accounts); } catch (e) { }
   const data = sheet.getDataRange().getValues();
   const nowMs = Date.now();
   for (let r = 3; r < data.length; r++) {
     const txnId = String(data[r][0] || '').trim();
     const tType = String(data[r][4] || '').trim();
     if (!txnId || tType !== 'SELL_UNRECONCILED') continue;
+    if (!isTaxableSaleRow({ taxBucket: data[r][3], accountId: data[r][2] }, accounts)) continue;
     const rawDt = data[r][1];
     const dtObj = rawDt instanceof Date ? rawDt : new Date(String(rawDt || '').slice(0, 10) + 'T12:00:00Z');
     const dtStr = (rawDt instanceof Date && !isNaN(rawDt.getTime())) ? rawDt.toISOString().slice(0, 10) : String(rawDt || '').slice(0, 10);
@@ -2090,6 +2126,7 @@ function getUnreconciledSales(txnsSheetOrList, maxDays) {
     if (Math.abs(dSince) > capDays) continue;
     out.push({
       txnId,
+      saleKey: typeof encodeSafeSaleKey === 'function' ? encodeSafeSaleKey(txnId) : '',
       rowNum: r + 1,
       tradeDate: dtStr,
       accountId: String(data[r][2] || '').trim(),
@@ -2214,6 +2251,75 @@ function reconcileTransactionSaleGainLoss(params) {
     shares: updShares > 0 ? updShares : 0,
     acquisitionDate: updAcq || '',
     isLongTerm
+  };
+}
+
+/**
+ * UX-ITER-04: 1-Click single or bulk Taxable sale reconciler invoked from ⚡ Cockpit.
+ */
+function quickResolveUnreconciledSalesBatch(params) {
+  const p = params || {};
+  const ss = p.ss || (!__POS_UNIT_TEST_ISOLATION__ && typeof SpreadsheetApp !== 'undefined' && SpreadsheetApp.getActiveSpreadsheet ? SpreadsheetApp.getActiveSpreadsheet() : null);
+  const txnsSheet = p.txnsSheet || (ss ? ss.getSheetByName(CONFIG.TABS.TRANSACTIONS_61D) : null);
+  const govSheet = p.govSheet || (ss ? ss.getSheetByName(CONFIG.TABS.GOVERNANCE_DECISION_LOG) : null);
+  let accounts = Array.isArray(p.accounts) ? p.accounts : [];
+  if (!accounts.length && ss && typeof _getRegisteredAccounts === 'function') {
+    try {
+      const aSh = ss.getSheetByName(CONFIG.TABS.ACCOUNTS_MASTER);
+      if (aSh) accounts = _getRegisteredAccounts(aSh);
+    } catch (e) { }
+  }
+  if (!txnsSheet) {
+    return { ok: false, resolvedCount: 0, healedCount: 0, error: '04_Transactions_61d sheet not found.' };
+  }
+
+  const healRes = healNonTaxableUnreconciledSales(txnsSheet, accounts);
+  const pending = getUnreconciledSales(txnsSheet, p.maxDays !== undefined ? p.maxDays : Infinity, accounts);
+  const targets = p.resolveAll
+    ? pending
+    : pending.filter(item => (p.txnId && item.txnId === p.txnId) || (p.saleKey && item.saleKey === p.saleKey));
+
+  let resolvedGL = String(p.outcome || 'GAIN').toUpperCase() === 'LOSS' ? -0.01 : 0;
+  if (p.realizedGL !== undefined && p.realizedGL !== null && String(p.realizedGL).trim() !== '') {
+    const parsedGl = parseFloat(String(p.realizedGL).replace(/[$,\s]/g, ''));
+    if (!isNaN(parsedGl)) resolvedGL = parsedGl;
+  }
+
+  let resolvedCount = 0;
+  const reconciledTickers = [];
+  for (const item of targets) {
+    const res = reconcileTransactionSaleGainLoss({
+      ss,
+      txnsSheet,
+      govSheet,
+      txnId: item.txnId,
+      realizedGL: resolvedGL,
+      notes: 'Confirmed via Cockpit Quick-Fix',
+      useScriptProps: p.useScriptProps
+    });
+    if (res && res.ok) {
+      resolvedCount++;
+      if (res.ticker) reconciledTickers.push(res.ticker);
+    }
+  }
+
+  if (!__POS_UNIT_TEST_ISOLATION__ && ss && (resolvedCount > 0 || healRes.healedCount > 0) && typeof runWashSaleScan === 'function') {
+    try { runWashSaleScan(); } catch (e) { }
+  }
+
+  const targetType = resolvedGL < -0.005 ? 'SELL_LOSS' : 'SELL_GAIN';
+  const rawSummary = resolvedCount > 0
+    ? `[RESOLVED] Updated ${resolvedCount} Taxable sale(s) (${reconciledTickers.join(', ')}) to ${targetType}${healRes.healedCount > 0 ? ` and auto-cleared ${healRes.healedCount} tax-exempt Qualified sale(s)` : ''}.`
+    : (healRes.healedCount > 0
+      ? `[RESOLVED] Auto-cleared ${healRes.healedCount} tax-exempt Qualified sale(s) (0 Taxable sales remaining).`
+      : 'No matching unreconciled Taxable sales found.');
+  const summary = typeof scrubRawAccountNumbersInText === 'function' ? scrubRawAccountNumbersInText(rawSummary) : rawSummary;
+
+  return {
+    ok: resolvedCount > 0 || healRes.healedCount > 0,
+    resolvedCount,
+    healedCount: healRes.healedCount,
+    summary
   };
 }
 

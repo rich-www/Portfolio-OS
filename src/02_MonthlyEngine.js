@@ -601,9 +601,9 @@ function determineTaxableExecutionTicker(slot, holdings, txns, options) {
   const hadLossSale30d = (tkr) => {
     if (!tkr || tkr === 'N/A' || tkr === 'TBD') return false;
     if (tkr === 'SPDW+SPEM') {
-      return (txns || []).some(t => (t.ticker === 'SPDW' || t.ticker === 'SPEM') && (t.type === 'SELL_LOSS' || t.type === 'SELL_UNRECONCILED') && t.daysSinceTrade >= 0 && t.daysSinceTrade <= 30);
+      return (txns || []).some(t => isTaxableSaleRow(t) && (t.ticker === 'SPDW' || t.ticker === 'SPEM') && (t.type === 'SELL_LOSS' || t.type === 'SELL_UNRECONCILED') && t.daysSinceTrade >= 0 && t.daysSinceTrade <= 30);
     }
-    return (txns || []).some(t => t.ticker === tkr && (t.type === 'SELL_LOSS' || t.type === 'SELL_UNRECONCILED') && t.daysSinceTrade >= 0 && t.daysSinceTrade <= 30);
+    return (txns || []).some(t => isTaxableSaleRow(t) && t.ticker === tkr && (t.type === 'SELL_LOSS' || t.type === 'SELL_UNRECONCILED') && t.daysSinceTrade >= 0 && t.daysSinceTrade <= 30);
   };
 
   // ENH-B3: In successor SAFE_MODE, never open partner/twin tickers; wait out 30d loss locks or deploy to primary ticker
@@ -2372,7 +2372,7 @@ function evaluateHouseholdResidualCashSweep(params) {
         ticker = _getQualifiedTickerForSlot(slot);
         if (safeMode && ticker === 'ITOT') continue;
         const idSet = typeof _getSubstantiallyIdenticalSet === 'function' ? _getSubstantiallyIdenticalSet(ticker) : [ticker];
-        const lossLocked30d = txns.some(t => t && idSet.includes(String(t.ticker || '').toUpperCase()) && (t.type === 'SELL_LOSS' || t.type === 'SELL_UNRECONCILED') && Math.abs(t.daysSinceTrade || 0) <= 30);
+        const lossLocked30d = txns.some(t => t && isTaxableSaleRow(t, accounts) && idSet.includes(String(t.ticker || '').toUpperCase()) && (t.type === 'SELL_LOSS' || t.type === 'SELL_UNRECONCILED') && Math.abs(t.daysSinceTrade || 0) <= 30);
         if (lossLocked30d) continue;
         reason = `Underweight ${slot.name} (${bucket})`;
       }

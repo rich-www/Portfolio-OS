@@ -13,7 +13,7 @@
 var __POS_UNIT_TEST_ISOLATION__ = false;
 
 const CONFIG = {
-  VERSION: '3.13.2',
+  VERSION: '3.13.3',
   SCHEMA_VERSION: 3,
   POLICY_VERSION: '1.4.8',
   LAST_UPDATED: '2026-11-29',
@@ -74,7 +74,7 @@ const CONFIG = {
     TAXABLE_REBALANCE_SOLVER: 'Tax-budgeted taxable rebalance solver',
     SURVIVOR_AND_SS_OPTIMIZER: 'Survivor & Social Security optimizer',
     CONCENTRATED_UNWIND_PLANNER: 'Concentrated position multi-year unwind',
-    RUN_CORE_TESTS: 'Run core acceptance suite (T1-T191)',
+    RUN_CORE_TESTS: 'Run core acceptance suite (T1-T192)',
     RUN_INGESTION_TESTS: 'Run ingestion acceptance tests (I-1 to I-12)',
     BUILD_RESET_WORKBOOK: 'Build / reset workbook structure'
   },
@@ -1183,6 +1183,45 @@ function normalizeTaxBucket(bucket) {
   throw new Error(`Unrecognized taxBucket "${bucket}". Expected Taxable, Tax-Deferred, Tax-Free, Emergency_Reserve, Excluded_Hobby, or Excluded_Satellite.`);
 }
 CONFIG.normalizeBucket = normalizeTaxBucket;
+
+/**
+ * UX-ITER-04: Returns true only when a transaction row belongs to a Taxable account.
+ * IRA, Roth IRA, 401(k), and HSA sales are tax-exempt and never trigger 1099-B gain/loss
+ * reconciliation or 30-day § 1091 wash-sale shields.
+ */
+function isTaxableSaleRow(txn, accounts) {
+  if (!txn) return false;
+  const rawBucket = String(txn.taxBucket !== undefined && txn.taxBucket !== null ? txn.taxBucket : '').trim();
+  if (rawBucket) {
+    try { return normalizeTaxBucket(rawBucket) === 'Taxable'; } catch (e) { return false; }
+  }
+  const acctId = String(txn.accountId || '').trim();
+  if (acctId) {
+    if (Array.isArray(accounts) && accounts.length > 0) {
+      const found = accounts.find(a => a && String(a.accountId || '').trim().toUpperCase() === acctId.toUpperCase());
+      if (found && found.taxBucket) {
+        try { return normalizeTaxBucket(found.taxBucket) === 'Taxable'; } catch (e) { return false; }
+      }
+    }
+    if (/\b(ROTH|TIRA|RIRA|IRA|401K|HSA|EMERG)\b/i.test(acctId) || /(^|[-_])(ROTH|TIRA|RIRA|IRA|401K|HSA|EMERG)([-_]|$)/i.test(acctId)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Digit-free deterministic UI handle for transaction rows so HTML callbacks never embed raw txnId digits.
+ */
+function encodeSafeSaleKey(txnId) {
+  const hex = computeAuditSha256({ saleKey: String(txnId || '') }).slice(0, 16).toLowerCase();
+  let alpha = 'SK_';
+  for (let i = 0; i < hex.length; i++) {
+    const n = parseInt(hex[i], 16);
+    alpha += String.fromCharCode(65 + (isNaN(n) ? 0 : n));
+  }
+  return alpha;
+}
 
 // M6: Per-Partner Prospectus & Index-Independence Verification Registry
 // IPS Sec 9: Secondary / unverified partners default to false until prospectus & index independence
@@ -2900,6 +2939,7 @@ function validateTradeTicketBundle(params) {
           .filter(([, cls]) => cls === getIndexEquivalenceClass(tkr))
           .map(([sym]) => sym);
         const washHit = txns.find(t =>
+          isTaxableSaleRow(t) &&
           idSet.includes(String(t.ticker || '').toUpperCase()) &&
           (t.type === 'SELL_LOSS' || t.type === 'SELL_UNRECONCILED') &&
           Math.abs(parseFloat(t.daysSinceTrade !== undefined ? t.daysSinceTrade : 0)) <= 30
@@ -5332,9 +5372,9 @@ function determineTaxableExecutionTicker(slot, holdings, txns, options) {
   const hadLossSale30d = (tkr) => {
     if (!tkr || tkr === 'N/A' || tkr === 'TBD') return false;
     if (tkr === 'SPDW+SPEM') {
-      return (txns || []).some(t => (t.ticker === 'SPDW' || t.ticker === 'SPEM') && (t.type === 'SELL_LOSS' || t.type === 'SELL_UNRECONCILED') && t.daysSinceTrade >= 0 && t.daysSinceTrade <= 30);
+      return (txns || []).some(t => isTaxableSaleRow(t) && (t.ticker === 'SPDW' || t.ticker === 'SPEM') && (t.type === 'SELL_LOSS' || t.type === 'SELL_UNRECONCILED') && t.daysSinceTrade >= 0 && t.daysSinceTrade <= 30);
     }
-    return (txns || []).some(t => t.ticker === tkr && (t.type === 'SELL_LOSS' || t.type === 'SELL_UNRECONCILED') && t.daysSinceTrade >= 0 && t.daysSinceTrade <= 30);
+    return (txns || []).some(t => isTaxableSaleRow(t) && t.ticker === tkr && (t.type === 'SELL_LOSS' || t.type === 'SELL_UNRECONCILED') && t.daysSinceTrade >= 0 && t.daysSinceTrade <= 30);
   };
 
   // ENH-B3: In successor SAFE_MODE, never open partner/twin tickers; wait out 30d loss locks or deploy to primary ticker
@@ -7103,7 +7143,7 @@ function evaluateHouseholdResidualCashSweep(params) {
         ticker = _getQualifiedTickerForSlot(slot);
         if (safeMode && ticker === 'ITOT') continue;
         const idSet = typeof _getSubstantiallyIdenticalSet === 'function' ? _getSubstantiallyIdenticalSet(ticker) : [ticker];
-        const lossLocked30d = txns.some(t => t && idSet.includes(String(t.ticker || '').toUpperCase()) && (t.type === 'SELL_LOSS' || t.type === 'SELL_UNRECONCILED') && Math.abs(t.daysSinceTrade || 0) <= 30);
+        const lossLocked30d = txns.some(t => t && isTaxableSaleRow(t, accounts) && idSet.includes(String(t.ticker || '').toUpperCase()) && (t.type === 'SELL_LOSS' || t.type === 'SELL_UNRECONCILED') && Math.abs(t.daysSinceTrade || 0) <= 30);
         if (lossLocked30d) continue;
         reason = `Underweight ${slot.name} (${bucket})`;
       }
@@ -7819,7 +7859,7 @@ function _selectHarvestPartner(slot, soldTicker, txns, holdings, options) {
     if (ticker === 'SPDW+SPEM') {
       const spdwSet = _getSubstantiallyIdenticalSet('SPDW');
       const spemSet = _getSubstantiallyIdenticalSet('SPEM');
-      return (txns || []).some(t => (spdwSet.includes((t.ticker || '').toUpperCase()) || spemSet.includes((t.ticker || '').toUpperCase())) && (t.type === 'SELL_LOSS' || t.type === 'SELL_UNRECONCILED') && Math.abs(t.daysSinceTrade) <= 30);
+      return (txns || []).some(t => isTaxableSaleRow(t) && (spdwSet.includes((t.ticker || '').toUpperCase()) || spemSet.includes((t.ticker || '').toUpperCase())) && (t.type === 'SELL_LOSS' || t.type === 'SELL_UNRECONCILED') && Math.abs(t.daysSinceTrade) <= 30);
     }
     if (ticker === 'FNDC' && Array.isArray(holdings)) {
       const qualFndc = holdings.some(h => h.ticker === 'FNDC' && h.shares > 0 && ['Tax-Deferred', 'Tax-Free'].includes(normalizeTaxBucket(h.taxBucket)));
@@ -7831,7 +7871,7 @@ function _selectHarvestPartner(slot, soldTicker, txns, holdings, options) {
       const heldInQual = holdings.some(h => idSet.includes((h.ticker || '').toUpperCase()) && h.shares > 0 && ['Tax-Deferred', 'Tax-Free'].includes(normalizeTaxBucket(h.taxBucket)));
       if (heldInQual && ticker !== orig) return true;
     }
-    return (txns || []).some(t => idSet.includes((t.ticker || '').toUpperCase()) && (t.type === 'SELL_LOSS' || t.type === 'SELL_UNRECONCILED') && Math.abs(t.daysSinceTrade) <= 30);
+    return (txns || []).some(t => isTaxableSaleRow(t) && idSet.includes((t.ticker || '').toUpperCase()) && (t.type === 'SELL_LOSS' || t.type === 'SELL_UNRECONCILED') && Math.abs(t.daysSinceTrade) <= 30);
   };
 
   const formatCandidate = (cand, idx) => {
@@ -8320,6 +8360,7 @@ function reconcileLiveWashSaleColumnsAndForfeitures(holdingsSheet, txnsSheet, go
       if (!txnId) continue;
       const tType = String(tData[r][4] || '').trim();
       if (tType !== 'SELL_LOSS') continue;
+      if (!isTaxableSaleRow({ taxBucket: tData[r][3], accountId: tData[r][2] })) continue;
 
       const rawDt = tData[r][1];
       const dtStr = rawDt instanceof Date ? rawDt.toISOString().slice(0, 10) : String(rawDt || '').slice(0, 10);
@@ -8679,7 +8720,7 @@ function reconcile1099BWithOsLedger(params) {
         code: 'UNRECONCILED_OS_SALE',
         ticker: u.ticker,
         soldDate: toIso(u.tradeDate),
-        detail: `${u.txnId || u.ticker} ($${(parseFloat(u.amount) || 0).toFixed(2)}) is still SELL_UNRECONCILED in OS ledger — reconcile via Menu #18.`
+        detail: `${u.txnId || u.ticker} ($${(parseFloat(u.amount) || 0).toFixed(2)}) is still SELL_UNRECONCILED in OS ledger — reconcile via ⚡ Cockpit or Record a sale's gain/loss.`
       });
     }
   }
@@ -9714,6 +9755,7 @@ function solveQualifiedRebalanceTrades(holdings, accounts, options) {
   const has30dLossConflict = (tkr) => {
     const idSet = typeof _getSubstantiallyIdenticalSet === 'function' ? _getSubstantiallyIdenticalSet(tkr) : [tkr];
     return (txns || []).find(t =>
+      isTaxableSaleRow(t, accounts) &&
       idSet.includes(String(t.ticker || '').toUpperCase()) &&
       (t.type === 'SELL_LOSS' || t.type === 'SELL_UNRECONCILED') &&
       Math.abs(parseFloat(t.daysSinceTrade !== undefined ? t.daysSinceTrade : 0)) <= 30
@@ -11838,8 +11880,8 @@ function generateDecemberTaxChecklist(params) {
 
   const ltcgBudgetInfo = computeRemainingLtcgBudget(policyParams, txns, { taxYear, useScriptProps: p.useScriptProps });
   const unreconciledSales = (typeof getUnreconciledSales === 'function')
-    ? getUnreconciledSales(txns)
-    : txns.filter(t => t && t.type === 'SELL_UNRECONCILED');
+    ? getUnreconciledSales(txns, Infinity, accounts)
+    : txns.filter(t => t && t.type === 'SELL_UNRECONCILED' && isTaxableSaleRow(t, accounts));
 
   const waveEval = (typeof evaluateStagedWaveStatuses === 'function') ? evaluateStagedWaveStatuses(holdings, accounts) : { nextDueWave: 2, waves: [] };
   const wave2 = (waveEval.waves || []).find(w => w.wave === 2) || {};
@@ -16418,7 +16460,7 @@ function getPortfolioOsMenuSpec(options) {
         { label: lbl('PREVIEW_UPGRADE_DIFF', 'Preview upgrade impact (shadow diff)'), handler: 'menuPreviewShadowUpgradeDiff' },
         { label: lbl('LOAD_DEMO_HOUSEHOLD', 'Load 5-min synthetic demo household'), handler: 'menuLoadSyntheticDemoHousehold' },
         { label: lbl('SANITIZE_PUBLIC_COPY', 'Sanitize copy as public template'), handler: 'menuSanitizeCopyAsPublicTemplate' },
-        { label: lbl('RUN_CORE_TESTS', 'Run core acceptance suite (T1-T191)'), handler: 'menuRunAcceptanceTests' },
+        { label: lbl('RUN_CORE_TESTS', 'Run core acceptance suite (T1-T192)'), handler: 'menuRunAcceptanceTests' },
         { label: lbl('RUN_INGESTION_TESTS', 'Run ingestion acceptance tests (I-1 to I-12)'), handler: 'menuRunIngestionTests' },
         { label: lbl('BUILD_RESET_WORKBOOK', 'Build / reset workbook structure'), handler: 'buildWorkbookStructure' }
       ]
@@ -16491,6 +16533,12 @@ function onOpen(e) {
 function menuDoMyRoutine() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const ui = SpreadsheetApp.getUi();
+  try {
+    const aSh = ss ? ss.getSheetByName(CONFIG.TABS.ACCOUNTS_MASTER) : null;
+    const tSh = ss ? ss.getSheetByName(CONFIG.TABS.TRANSACTIONS_61D) : null;
+    const accts = aSh && typeof _getRegisteredAccounts === 'function' ? _getRegisteredAccounts(aSh) : [];
+    if (tSh && typeof healNonTaxableUnreconciledSales === 'function') healNonTaxableUnreconciledSales(tSh, accts);
+  } catch (e) { }
   const res = buildGuidedRoutineSidebarHtml({ ss });
   ui.showSidebar(HtmlService.createHtmlOutput(res.html).setTitle('Portfolio OS Guided Routine'));
 }
@@ -17268,6 +17316,20 @@ function buildActionCockpitHtml(params) {
     if (a && a.accountId) acctNameMap[a.accountId] = a.accountName || a.accountId;
   }
 
+  let txnsList = Array.isArray(p.txns) ? p.txns : null;
+  if (!txnsList && ss) {
+    try {
+      const tSh = ss.getSheetByName(CONFIG.TABS.TRANSACTIONS_61D);
+      if (tSh && typeof healNonTaxableUnreconciledSales === 'function') {
+        healNonTaxableUnreconciledSales(tSh, accountsList);
+      }
+      if (tSh && typeof _getRecentTransactions === 'function') {
+        txnsList = _getRecentTransactions(tSh);
+      }
+    } catch (e) { }
+  }
+  if (!Array.isArray(txnsList)) txnsList = [];
+
   let derivedPortfolioVal = 0;
   if (p.portfolioValue !== undefined && p.portfolioValue !== null) {
     derivedPortfolioVal = Math.max(0, parseFloat(p.portfolioValue) || 0);
@@ -17283,23 +17345,23 @@ function buildActionCockpitHtml(params) {
   }
 
   const health = p.health || (typeof evaluateSystemHealthStatus === 'function' ? evaluateSystemHealthStatus({ ss, props: p.props, accountsData: p.accountsData }) : { status: 'OK', bannerBadge: 'GREEN', summary: 'OK' });
-  const queue = p.queue || (typeof buildUnifiedInflowQueue === 'function' ? buildUnifiedInflowQueue({ ss, accounts: p.accounts, holdings: p.holdings, txns: p.txns, prices: p.prices, persistState: false }) : { queueItems: [], totalDeployableUsd: 0 });
+  const queue = p.queue || (typeof buildUnifiedInflowQueue === 'function' ? buildUnifiedInflowQueue({ ss, accounts: p.accounts, holdings: p.holdings, txns: txnsList, prices: p.prices, persistState: false }) : { queueItems: [], totalDeployableUsd: 0 });
   const scorecard = p.scorecard || (typeof computeRoboFeeAndValueScorecard === 'function'
-    ? computeRoboFeeAndValueScorecard({ ss, portfolioValue: derivedPortfolioVal, txns: p.txns || [] })
+    ? computeRoboFeeAndValueScorecard({ ss, portfolioValue: derivedPortfolioVal, txns: txnsList })
     : { annualFeeAvoided: Math.round(derivedPortfolioVal * 0.0025), feeBps: 25, realizedTlhAlpha: 0 });
   const annualFeeAvoidedDisplay = derivedPortfolioVal > 0
     ? `$${Math.round(scorecard.annualFeeAvoided || 0).toLocaleString()}/yr`
     : '$0/yr (add holdings in Setup Wizard)';
-  const wrongLot = p.wrongLot || (typeof detectPreSettlementWrongLotExecution === 'function' ? detectPreSettlementWrongLotExecution({ ss, txns: p.txns || [], propsStore: p.props }) : { hasWrongLotAlert: false, alerts: [] });
+  const wrongLot = p.wrongLot || (typeof detectPreSettlementWrongLotExecution === 'function' ? detectPreSettlementWrongLotExecution({ ss, txns: txnsList, propsStore: p.props }) : { hasWrongLotAlert: false, alerts: [] });
   const cashDrag = p.cashDrag || (typeof evaluateCashDragAndOpportunityCost === 'function'
-    ? evaluateCashDragAndOpportunityCost({ ss, holdings: p.holdings, txns: p.txns, isPhase4Active: p.isPhase4Active })
+    ? evaluateCashDragAndOpportunityCost({ ss, holdings: p.holdings, txns: txnsList, isPhase4Active: p.isPhase4Active })
     : { status: 'OPTIMAL_ZERO_DRAG', totalIdleDeployableUsd: 0, overdueCashUsd: 0, annualizedDragUsd: 0, maxAgeDays: 0, summary: 'Cash Drag: $0 idle' });
   const conductor = p.conductor || (typeof evaluateOperatorNextSteps === 'function'
     ? evaluateOperatorNextSteps({
       ss,
       accounts: p.accounts,
       holdings: p.holdings,
-      txns: p.txns,
+      txns: txnsList,
       prices: p.prices,
       health,
       wrongLot,
@@ -17344,6 +17406,42 @@ function buildActionCockpitHtml(params) {
     `;
   }).join('') || '<div style="font-size:12px; color:#6b7280;">All cash deployed ($0 waiting). You are all caught up!</div>';
 
+  const pendingTaxableSales30d = typeof getUnreconciledSales === 'function'
+    ? getUnreconciledSales(txnsList, 30, accountsList)
+    : [];
+  const saleRowsHtml = pendingTaxableSales30d.slice(0, 10).map(s => {
+    const safeKey = esc(s.saleKey || '');
+    const safeDate = esc(scrubRawAccountNumbersInText(String(s.tradeDate || '')));
+    const safeAcct = esc(scrubRawAccountNumbersInText(String(s.accountId || '')));
+    const safeTkr = esc(scrubRawAccountNumbersInText(String(s.ticker || '')));
+    const proceedsStr = Number(s.grossProceeds || 0).toFixed(2);
+    return `
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:4px; border-top:1px solid #fecaca; padding:4px 0; font-size:10.5px;">
+        <div style="flex:1; min-width:0;"><strong>${safeTkr}</strong> &bull; ${safeAcct} (${safeDate}) &bull; $${proceedsStr}</div>
+        <input id="gl_${safeKey}" type="text" placeholder="$ G/L (opt)" style="width:66px; font-size:10px; padding:2px;" />
+        <button onclick="quickResolveSale('${safeKey}','GAIN')" style="font-size:10px; padding:2px 6px; background:#15803d; color:#fff; border:none; border-radius:3px; cursor:pointer;">Gain &check;</button>
+        <button onclick="quickResolveSale('${safeKey}','LOSS')" style="font-size:10px; padding:2px 6px; background:#b45309; color:#fff; border:none; border-radius:3px; cursor:pointer;">Loss &#128737;</button>
+      </div>`;
+  }).join('');
+  const bulkSaleBtnsHtml = pendingTaxableSales30d.length >= 2
+    ? `<div style="display:flex; gap:5px; margin:5px 0;">
+         <button onclick="quickResolveAllSales('GAIN')" style="flex:1; font-size:10.5px; padding:4px 6px; background:#15803d; color:#fff; border:none; border-radius:3px; cursor:pointer;">All Gain / Break-Even &check;</button>
+         <button onclick="quickResolveAllSales('LOSS')" style="flex:1; font-size:10.5px; padding:4px 6px; background:#b45309; color:#fff; border:none; border-radius:3px; cursor:pointer;">All Loss (30d Shield) &#128737;</button>
+       </div>`
+    : '';
+  const unreconciledSalesDrawerHtml = pendingTaxableSales30d.length > 0
+    ? `
+      <details open style="margin:8px 0; border:1px solid #dc2626; border-radius:4px; padding:6px; background:#fef2f2;">
+        <summary style="font-weight:bold; color:#991b1b; cursor:pointer; font-size:11.5px;">🧾 Quick Fix: Confirm Recent Taxable Sale(s) (${pendingTaxableSales30d.length})</summary>
+        <div style="font-size:10.5px; color:#4b5563; margin:4px 0;">
+          SimpleFIN syncs cash proceeds from sales, not tax cost basis (IRA, Roth, 401(k) &amp; HSA sales are tax-exempt and auto-cleared). Confirm Gain vs. Loss in 1 click so Portfolio OS knows whether to hold a 30-day IRS wash-sale shield:
+        </div>
+        ${bulkSaleBtnsHtml}
+        ${saleRowsHtml}
+        <div id="saleReconOut" style="font-size:10.5px; margin-top:4px; color:#1f2937;"></div>
+      </details>`
+    : '';
+
   const csvDrawerOpen = Array.isArray(conductor.blockers) && conductor.blockers.some(b => b && b.code === 'SHARE_OR_CASH_MISMATCH');
   const taxableCsvAccounts = accountsList.filter(a => a && a.accountId && (typeof normalizeTaxBucket !== 'function' || normalizeTaxBucket(a.taxBucket || 'Taxable') === 'Taxable'));
   const csvAcctOptionsHtml = (taxableCsvAccounts.length > 0 ? taxableCsvAccounts : accountsList)
@@ -17382,7 +17480,7 @@ function buildActionCockpitHtml(params) {
       ${queueCardsHtml}
       <div id="beginnerCardOut" style="display:none; margin:6px 0;"></div>
       <pre id="ticketOut" style="display:none; white-space:pre-wrap; font-size:10.5px; background:#f8fafc; border:1px solid #cbd5e1; padding:7px; border-radius:4px; margin:6px 0;"></pre>
-
+      ${unreconciledSalesDrawerHtml}
       <details${csvDrawerOpen ? ' open' : ''} style="margin:8px 0; border:1px solid ${csvDrawerOpen ? '#dc2626' : '#e5e7eb'}; border-radius:4px; padding:6px; background:#f8fafc;">
         <summary style="font-weight:bold; color:#1b365d; cursor:pointer; font-size:11.5px;">🧩 Quick Fix: Paste Custodian Lot CSV</summary>
         <div style="font-size:10.5px; color:#4b5563; margin:4px 0;">
@@ -17462,6 +17560,28 @@ function buildActionCockpitHtml(params) {
       function openStagedWavePlan() {
         google.script.run.menuGenerateStagedWaveTickets();
       }
+      function quickResolveSale(saleKey, outcome) {
+        var outEl = document.getElementById('saleReconOut');
+        var glEl = document.getElementById('gl_' + saleKey);
+        var glVal = glEl ? glEl.value : '';
+        if (outEl) outEl.innerText = 'Updating sale & clearing false locks...';
+        google.script.run.withSuccessHandler(function(msg){
+          if (outEl) outEl.innerText = msg;
+          if (String(msg || '').indexOf('[RESOLVED') === 0) {
+            setTimeout(function(){ google.script.run.menuOpenActionCockpit(); }, 500);
+          }
+        }).cockpitQuickResolveSale(saleKey, outcome, glVal);
+      }
+      function quickResolveAllSales(outcome) {
+        var outEl = document.getElementById('saleReconOut');
+        if (outEl) outEl.innerText = 'Updating all recent Taxable sales...';
+        google.script.run.withSuccessHandler(function(msg){
+          if (outEl) outEl.innerText = msg;
+          if (String(msg || '').indexOf('[RESOLVED') === 0) {
+            setTimeout(function(){ google.script.run.menuOpenActionCockpit(); }, 500);
+          }
+        }).cockpitQuickResolveAllSales(outcome);
+      }
       function previewCsv() {
         var csv = document.getElementById('csvPasteBox').value || '';
         var acct = (document.getElementById('csvAcctOverride') && document.getElementById('csvAcctOverride').value) || '';
@@ -17538,6 +17658,16 @@ function cockpitApplyLotCsv(csvText, accountIdOverride, tickerOverride) {
   return res.ok ? res.summary : (res.error || 'Could not apply CSV.');
 }
 
+function cockpitQuickResolveSale(saleKey, outcome, optionalGl) {
+  const res = quickResolveUnreconciledSalesBatch({ saleKey, outcome, realizedGL: optionalGl, maxDays: 30 });
+  return res.ok ? res.summary : (res.error || res.summary || 'Could not update sale.');
+}
+
+function cockpitQuickResolveAllSales(outcome) {
+  const res = quickResolveUnreconciledSalesBatch({ resolveAll: true, outcome, maxDays: 30 });
+  return res.ok ? res.summary : (res.error || res.summary || 'Could not update sales.');
+}
+
 function cockpitGenerateAiPrompt(mode, privacyMode) {
   const res = buildAiCopilotPromptPack({ mode, privacyMode });
   return res.promptText;
@@ -17568,6 +17698,12 @@ function menuOpenAiCopilotModal() {
 function menuOpenActionCockpit() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const ui = SpreadsheetApp.getUi();
+  try {
+    const aSh = ss ? ss.getSheetByName(CONFIG.TABS.ACCOUNTS_MASTER) : null;
+    const tSh = ss ? ss.getSheetByName(CONFIG.TABS.TRANSACTIONS_61D) : null;
+    const accts = aSh && typeof _getRegisteredAccounts === 'function' ? _getRegisteredAccounts(aSh) : [];
+    if (tSh && typeof healNonTaxableUnreconciledSales === 'function') healNonTaxableUnreconciledSales(tSh, accts);
+  } catch (e) { }
   const res = buildActionCockpitHtml({ ss });
   ui.showSidebar(HtmlService.createHtmlOutput(res.html).setTitle('Portfolio OS Action Cockpit'));
 }
@@ -18414,7 +18550,8 @@ function runAllAcceptanceTests(headless) {
       _runIsolatedTest('T188', 'R312-08: Mobile Web App Fail-Closed Auth (Token/Blank Email/Mismatch/Const-Time)', _testT188_R31208MobileWebAppFailClosedAuth),
       _runIsolatedTest('T189', 'R312-09: FEAT-22 ST/LT Netting & 2026 Bronze/Catastrophic Exchange HSA Rule', _testT189_R31209StLtNettingAnd2026BronzeExchangeHsa),
       _runIsolatedTest('T190', 'UX-ITER-02: Native Fidelity/Schwab Preamble Lot CSV Auto-Match & Cockpit Drawer UX', _testT190_UxIter02NativeCustodianLotCsvPreambleAndCockpitDrawer),
-      _runIsolatedTest('T191', 'UX-ITER-03: onOpen(e) AuthMode.NONE & Throwing Sheet-Read Menu Resilience', _testT191_UxIter03OnOpenAuthModeNoneMenuResilience)
+      _runIsolatedTest('T191', 'UX-ITER-03: onOpen(e) AuthMode.NONE & Throwing Sheet-Read Menu Resilience', _testT191_UxIter03OnOpenAuthModeNoneMenuResilience),
+      _runIsolatedTest('T192', 'UX-ITER-04: Tax-Exempt Qualified Sales Auto-Heal, Blocker Scoping & 1-Click Sale Resolver', _testT192_UxIter04QualifiedSalesExemptAndCockpitOneClickSaleResolver)
     ];
   } finally {
     __POS_UNIT_TEST_ISOLATION__ = false;
@@ -25792,7 +25929,7 @@ function _testT191_UxIter03OnOpenAuthModeNoneMenuResilience() {
       Array.isArray(spec.topLevelActions) &&
       spec.topLevelActions.length === 2 &&
       runCoreItem &&
-      String(runCoreItem.label || '').includes('T1-T191')
+      /T1-T\d+/.test(String(runCoreItem.label || ''))
     );
 
     let currentAdds = 0;
@@ -25836,6 +25973,115 @@ function _testT191_UxIter03OnOpenAuthModeNoneMenuResilience() {
     passed,
     expected: 'SpecOk=true, AuthNoneAdded=true (>20 items), ThrowingSheetAdded=true (>20 items)',
     actual: `SpecOk=${specOk}, AuthNone=${addedAuthNone}(${leafCountAuthNone}), Throwing=${addedThrowing}(${leafCountThrowing})`
+  };
+}
+
+function _testT192_UxIter04QualifiedSalesExemptAndCockpitOneClickSaleResolver() {
+  const accounts = [
+    { accountId: 'ACCT-TAX-02', accountName: 'Fidelity Taxable', custodian: 'Fidelity', taxBucket: 'Taxable', phase0Cleared: true },
+    { accountId: 'ACCT-ROTH-01', accountName: 'Fidelity Roth IRA', custodian: 'Fidelity', taxBucket: 'Tax-Free', phase0Cleared: true },
+    { accountId: 'ACCT-TIRA-01', accountName: 'Schwab Rollover IRA', custodian: 'Schwab', taxBucket: 'Tax-Deferred', phase0Cleared: true }
+  ];
+
+  // 1. SimpleFIN sale classification inside Roth IRA & Trad IRA -> SELL_QUALIFIED (never SELL_UNRECONCILED)
+  const clsRothAvuv = _classifySimpleFinTransaction('YOU SOLD AVANTIS US SMALL CAP VALUE ETF (AVUV)', 2500, { shares: 25 }, accounts[1], []);
+  const clsRothItot = _classifySimpleFinTransaction('YOU SOLD ISHARES CORE S&P TOTAL US STOCK MKT (ITOT)', 3200, { shares: 25 }, accounts[1], []);
+  const clsTiraFndc = _classifySimpleFinTransaction('YOU SOLD SCHWAB FUNDAMENTAL INTL SMALL CO (FNDC)', 1800, { shares: 40 }, accounts[2], []);
+  const clsTiraVwoDet = _resolveSaleGainOrLossDetails('YOU SOLD VWO', 1500, 'VWO', 30, {}, accounts[2], []);
+  const qualClsOk = clsRothAvuv.txnType === 'SELL_QUALIFIED' &&
+    clsRothItot.txnType === 'SELL_QUALIFIED' &&
+    clsTiraFndc.txnType === 'SELL_QUALIFIED' &&
+    clsTiraVwoDet.txnType === 'SELL_QUALIFIED';
+
+  // 2. Historical Tab 04 self-healing rewrites Qualified SELL_UNRECONCILED rows -> SELL_QUALIFIED, keeping Taxable VTI
+  const recentDt = new Date(Date.now() - 5 * 86400000).toISOString().slice(0, 10);
+  const txSheet = _mkFullMockSheet([
+    ['Txn_ID', 'Date', 'Acct', 'Bucket', 'Type', 'Ticker', 'Group', 'Amt', 'Days', 'Win', 'DL', 'Sh', 'GL', 'Acq'],
+    ['H2'], ['H3'],
+    ['ACCT-ROTH-01_9001', recentDt, 'ACCT-ROTH-01', 'Tax-Free', 'SELL_UNRECONCILED', 'AVUV', 'US_SCV_AVANTIS_DFA_TWIN', 2500, 5, true, '', '', '', ''],
+    ['ACCT-TIRA-01_9002', recentDt, 'ACCT-TIRA-01', 'Tax-Deferred', 'SELL_UNRECONCILED', 'FNDC', 'RAFI_FUNDAMENTAL_INTL_SC', 1800, 5, true, '', '', '', ''],
+    ['ACCT-TAX-02_1732849102', recentDt, 'ACCT-TAX-02', 'Taxable', 'SELL_UNRECONCILED', 'VTI', 'CRSP_OR_SP_TMI_TWIN', 3400, 5, true, '', 10, '', '']
+  ]);
+  const govSheet = _mkFullMockSheet([['Log_ID', 'Date', 'Type', 'Summary', 'Val', 'Contrib', 'Who'], ['H2'], ['H3']]);
+  const healRes = healNonTaxableUnreconciledSales(txSheet, accounts);
+  const pendingSheet = getUnreconciledSales(txSheet, 30, accounts);
+  const healOk = healRes.healedCount === 2 &&
+    txSheet._arr[3][4] === 'SELL_QUALIFIED' &&
+    txSheet._arr[4][4] === 'SELL_QUALIFIED' &&
+    txSheet._arr[5][4] === 'SELL_UNRECONCILED' &&
+    pendingSheet.length === 1 &&
+    pendingSheet[0].ticker === 'VTI' &&
+    /^SK_[A-Z]+$/.test(pendingSheet[0].saleKey);
+
+  // 3. Qualified SELL_UNRECONCILED / SELL_QUALIFIED never triggers false wash locks in validatePreTradeSafety or evaluateWashSaleAndTlh
+  const holdingsForWash = [
+    Object.assign(_mockHolding('ACCT-TAX-02', 'Taxable', 'VTI', 'EQ_US_CORE', 50000, 60000, 400), { unrealizedPct: -0.16 }),
+    Object.assign(_mockHolding('ACCT-TAX-02', 'Taxable', 'AVUV', 'EQ_US_SCV', 20000, 24000, 400), { unrealizedPct: -0.16 })
+  ];
+  const qualOnlyTxns = [
+    { txnId: 'Q1', accountId: 'ACCT-ROTH-01', taxBucket: 'Tax-Free', type: 'SELL_UNRECONCILED', ticker: 'ITOT', daysSinceTrade: 5, tradeDate: recentDt },
+    { txnId: 'Q2', accountId: 'ACCT-ROTH-01', taxBucket: 'Tax-Free', type: 'SELL_QUALIFIED', ticker: 'AVUV', daysSinceTrade: 5, tradeDate: recentDt }
+  ];
+  const safetyRes = validateTradeTicketBundle({
+    orders: [
+      { accountId: 'ACCT-ROTH-01', taxBucket: 'Tax-Free', action: 'BUY', ticker: 'AVUV', estDollars: 2000, price: CONFIG.REFERENCE_PRICES.AVUV || 95 },
+      { accountId: 'ACCT-ROTH-01', taxBucket: 'Tax-Free', action: 'BUY', ticker: 'ITOT', estDollars: 2000, price: CONFIG.REFERENCE_PRICES.ITOT || 130 }
+    ],
+    accounts,
+    holdings: holdingsForWash,
+    txns: qualOnlyTxns
+  });
+  const tlhRows = evaluateWashSaleAndTlh(holdingsForWash, qualOnlyTxns, { isPhase4Active: false });
+  const noFalseWashOk = safetyRes.passed && (safetyRes.violations || []).length === 0 && tlhRows.every(r => !String(r[6] || '').includes('LOCKED'));
+
+  // 4. Legacy non-active-buy Taxable sale (FNDC / VWO) does NOT force RESOLVE_BLOCKER_FIRST
+  const condLegacyOnly = evaluateOperatorNextSteps({
+    accounts,
+    holdings: [_mockHolding('ACCT-TAX-02', 'Taxable', 'CASH_CONTRIB', 'CASH_CONTRIB', 1200)],
+    txns: [{ txnId: 'ACCT-TAX-02_777', accountId: 'ACCT-TAX-02', taxBucket: 'Taxable', type: 'SELL_UNRECONCILED', ticker: 'FNDC', daysSinceTrade: 5, tradeDate: recentDt }],
+    prices: CONFIG.REFERENCE_PRICES,
+    isPhase4Active: false,
+    skipAutoRecon: true,
+    skipSpecIdCheck: true
+  });
+  const legacyNonBlockingOk = condLegacyOnly && condLegacyOnly.state !== 'RESOLVE_BLOCKER_FIRST';
+
+  // 5. Active Taxable VTI <= 30d renders Quick-Fix Sale Drawer cleanly (Zero-PII) with suppressExecutionCards=false, and 1-click resolver flips to SELL_GAIN
+  const activeTaxTxn = [{ txnId: 'ACCT-TAX-02_1732849102', accountId: 'ACCT-TAX-02', taxBucket: 'Taxable', type: 'SELL_UNRECONCILED', ticker: 'VTI', amount: 3400, daysSinceTrade: 5, tradeDate: recentDt }];
+  const cockpit = buildActionCockpitHtml({
+    accounts,
+    holdings: [_mockHolding('ACCT-TAX-02', 'Taxable', 'CASH_CONTRIB', 'CASH_CONTRIB', 1200)],
+    txns: activeTaxTxn,
+    prices: CONFIG.REFERENCE_PRICES,
+    isPhase4Active: false,
+    health: { status: 'OK', bannerBadge: 'GREEN', checks: [] },
+    recon: { reconBlockActive: false, affectedPositions: [] }
+  });
+  const batchRes = quickResolveUnreconciledSalesBatch({
+    txnsSheet: txSheet,
+    govSheet,
+    accounts,
+    saleKey: pendingSheet[0].saleKey,
+    outcome: 'GAIN',
+    useScriptProps: false
+  });
+  const cockpitAndResolveOk = Boolean(
+    cockpit && cockpit.zeroPiiClean &&
+    cockpit.conductor && cockpit.conductor.state === 'RESOLVE_BLOCKER_FIRST' &&
+    cockpit.conductor.suppressExecutionCards === false &&
+    cockpit.html.includes('Quick Fix: Confirm Recent Taxable Sale(s)') &&
+    !cockpit.html.includes('1732849102') &&
+    batchRes && batchRes.ok && batchRes.resolvedCount === 1 &&
+    txSheet._arr[5][4] === 'SELL_GAIN'
+  );
+
+  const passed = qualClsOk && healOk && noFalseWashOk && legacyNonBlockingOk && cockpitAndResolveOk;
+  return {
+    id: 'T192',
+    name: 'UX-ITER-04: Tax-Exempt Qualified Sales Auto-Heal, Blocker Scoping & 1-Click Sale Resolver',
+    passed,
+    expected: 'QualCls=true, Heal=2->1Taxable, NoFalseWash=true, LegacyNonBlock=true, Cockpit+1ClickResolve=true',
+    actual: `Qual=${qualClsOk}, Heal=${healOk}(${healRes.healedCount}), NoWash=${noFalseWashOk}, LegacyOk=${legacyNonBlockingOk}(${condLegacyOnly.state}), QuickFix=${cockpitAndResolveOk}(${batchRes.summary})`
   };
 }
 
@@ -25949,6 +26195,11 @@ function runSimpleFinSync(mockPayload) {
 
     // 5. Continuous Share-Count Integrity Check on Taxable accounts
     const mismatchTickers = verifyTaxableShareTotals(holdingsSheet, matchedSfAccounts, dashboardSheet);
+
+    // 5a. UX-ITER-04: Self-heal any historical Qualified/IRA/HSA sales misclassified as SELL_UNRECONCILED
+    try {
+      healNonTaxableUnreconciledSales(txnsSheet, Object.values(accountLookup.byAccountId || {}));
+    } catch (e) { }
 
     // 5b. M9: Reconcile live § 1091(d) basis step-ups (Tab 03 Cols U:W) & Rev. Rul. 2008-5 forfeitures (Tab 08)
     if (typeof reconcileLiveWashSaleColumnsAndForfeitures === 'function' && holdingsSheet && txnsSheet) {
@@ -26451,6 +26702,9 @@ function _resolveSaleGainOrLossType(upperDesc, grossProceeds, ticker, sharesSold
 }
 
 function _resolveSaleGainOrLossDetails(upperDesc, grossProceeds, ticker, sharesSold, rawTx, accountMeta, holdingsForBasis) {
+  if (accountMeta && !isTaxableSaleRow({ taxBucket: accountMeta.taxBucket, accountId: accountMeta.accountId }, [accountMeta])) {
+    return { txnType: 'SELL_QUALIFIED', realizedGL: 0, acquisitionDate: '', isLongTerm: null };
+  }
   if (/\bLOSS\b/.test(upperDesc) && !/\bGAIN\b/.test(upperDesc)) {
     return { txnType: 'SELL_LOSS', realizedGL: null, acquisitionDate: '', isLongTerm: null };
   }
@@ -27905,20 +28159,46 @@ function applyEtfSplitAdjustment(lots, ticker, splitRatio, effectiveDate) {
 // ============================================================================
 
 /**
- * FIX-09-7: Lists SELL_UNRECONCILED rows from 04_Transactions_61d sheet or a normalized txn array.
+ * UX-ITER-04: Self-heals any historical IRA, Roth, 401(k), or HSA sale rows on Tab 04
+ * that were misclassified as SELL_UNRECONCILED / SELL_LOSS / SELL_GAIN by rewriting Type -> SELL_QUALIFIED.
  */
-function getUnreconciledSales(txnsSheetOrList, maxDays) {
+function healNonTaxableUnreconciledSales(txnsSheet, accounts) {
+  if (!txnsSheet || typeof txnsSheet.getLastRow !== 'function' || txnsSheet.getLastRow() < 4) {
+    return { healedCount: 0 };
+  }
+  const data = txnsSheet.getDataRange().getValues();
+  let healedCount = 0;
+  for (let r = 3; r < data.length; r++) {
+    const txnId = String(data[r][0] || '').trim();
+    const tType = String(data[r][4] || '').trim();
+    if (!txnId) continue;
+    if (tType !== 'SELL_UNRECONCILED' && tType !== 'SELL_LOSS' && tType !== 'SELL_GAIN') continue;
+    if (!isTaxableSaleRow({ taxBucket: data[r][3], accountId: data[r][2] }, accounts)) {
+      txnsSheet.getRange(r + 1, 5).setValue('SELL_QUALIFIED');
+      healedCount++;
+    }
+  }
+  return { healedCount };
+}
+
+/**
+ * FIX-09-7: Lists Taxable SELL_UNRECONCILED rows from 04_Transactions_61d sheet or a normalized txn array.
+ */
+function getUnreconciledSales(txnsSheetOrList, maxDays, accounts) {
   const out = [];
   const capDays = (maxDays !== undefined && maxDays !== null) ? parseFloat(maxDays) : Infinity;
 
   if (Array.isArray(txnsSheetOrList)) {
     for (const t of txnsSheetOrList) {
       if (!t || t.type !== 'SELL_UNRECONCILED') continue;
+      if (!isTaxableSaleRow(t, accounts)) continue;
       const dSince = t.daysSinceTrade !== undefined ? parseFloat(t.daysSinceTrade) : 0;
       if (Math.abs(dSince) > capDays) continue;
       const dtStr = t.tradeDate instanceof Date ? t.tradeDate.toISOString().slice(0, 10) : String(t.tradeDate || '').slice(0, 10);
+      const rawId = String(t.txnId || `${t.accountId || ''}|${dtStr}|${t.ticker || ''}|${out.length}`);
       out.push({
         txnId: String(t.txnId || ''),
+        saleKey: typeof encodeSafeSaleKey === 'function' ? encodeSafeSaleKey(rawId) : '',
         rowNum: 0,
         tradeDate: dtStr,
         accountId: String(t.accountId || ''),
@@ -27936,12 +28216,14 @@ function getUnreconciledSales(txnsSheetOrList, maxDays) {
 
   const sheet = txnsSheetOrList;
   if (!sheet || sheet.getLastRow() < 4) return out;
+  try { healNonTaxableUnreconciledSales(sheet, accounts); } catch (e) { }
   const data = sheet.getDataRange().getValues();
   const nowMs = Date.now();
   for (let r = 3; r < data.length; r++) {
     const txnId = String(data[r][0] || '').trim();
     const tType = String(data[r][4] || '').trim();
     if (!txnId || tType !== 'SELL_UNRECONCILED') continue;
+    if (!isTaxableSaleRow({ taxBucket: data[r][3], accountId: data[r][2] }, accounts)) continue;
     const rawDt = data[r][1];
     const dtObj = rawDt instanceof Date ? rawDt : new Date(String(rawDt || '').slice(0, 10) + 'T12:00:00Z');
     const dtStr = (rawDt instanceof Date && !isNaN(rawDt.getTime())) ? rawDt.toISOString().slice(0, 10) : String(rawDt || '').slice(0, 10);
@@ -27949,6 +28231,7 @@ function getUnreconciledSales(txnsSheetOrList, maxDays) {
     if (Math.abs(dSince) > capDays) continue;
     out.push({
       txnId,
+      saleKey: typeof encodeSafeSaleKey === 'function' ? encodeSafeSaleKey(txnId) : '',
       rowNum: r + 1,
       tradeDate: dtStr,
       accountId: String(data[r][2] || '').trim(),
@@ -28073,6 +28356,75 @@ function reconcileTransactionSaleGainLoss(params) {
     shares: updShares > 0 ? updShares : 0,
     acquisitionDate: updAcq || '',
     isLongTerm
+  };
+}
+
+/**
+ * UX-ITER-04: 1-Click single or bulk Taxable sale reconciler invoked from ⚡ Cockpit.
+ */
+function quickResolveUnreconciledSalesBatch(params) {
+  const p = params || {};
+  const ss = p.ss || (!__POS_UNIT_TEST_ISOLATION__ && typeof SpreadsheetApp !== 'undefined' && SpreadsheetApp.getActiveSpreadsheet ? SpreadsheetApp.getActiveSpreadsheet() : null);
+  const txnsSheet = p.txnsSheet || (ss ? ss.getSheetByName(CONFIG.TABS.TRANSACTIONS_61D) : null);
+  const govSheet = p.govSheet || (ss ? ss.getSheetByName(CONFIG.TABS.GOVERNANCE_DECISION_LOG) : null);
+  let accounts = Array.isArray(p.accounts) ? p.accounts : [];
+  if (!accounts.length && ss && typeof _getRegisteredAccounts === 'function') {
+    try {
+      const aSh = ss.getSheetByName(CONFIG.TABS.ACCOUNTS_MASTER);
+      if (aSh) accounts = _getRegisteredAccounts(aSh);
+    } catch (e) { }
+  }
+  if (!txnsSheet) {
+    return { ok: false, resolvedCount: 0, healedCount: 0, error: '04_Transactions_61d sheet not found.' };
+  }
+
+  const healRes = healNonTaxableUnreconciledSales(txnsSheet, accounts);
+  const pending = getUnreconciledSales(txnsSheet, p.maxDays !== undefined ? p.maxDays : Infinity, accounts);
+  const targets = p.resolveAll
+    ? pending
+    : pending.filter(item => (p.txnId && item.txnId === p.txnId) || (p.saleKey && item.saleKey === p.saleKey));
+
+  let resolvedGL = String(p.outcome || 'GAIN').toUpperCase() === 'LOSS' ? -0.01 : 0;
+  if (p.realizedGL !== undefined && p.realizedGL !== null && String(p.realizedGL).trim() !== '') {
+    const parsedGl = parseFloat(String(p.realizedGL).replace(/[$,\s]/g, ''));
+    if (!isNaN(parsedGl)) resolvedGL = parsedGl;
+  }
+
+  let resolvedCount = 0;
+  const reconciledTickers = [];
+  for (const item of targets) {
+    const res = reconcileTransactionSaleGainLoss({
+      ss,
+      txnsSheet,
+      govSheet,
+      txnId: item.txnId,
+      realizedGL: resolvedGL,
+      notes: 'Confirmed via Cockpit Quick-Fix',
+      useScriptProps: p.useScriptProps
+    });
+    if (res && res.ok) {
+      resolvedCount++;
+      if (res.ticker) reconciledTickers.push(res.ticker);
+    }
+  }
+
+  if (!__POS_UNIT_TEST_ISOLATION__ && ss && (resolvedCount > 0 || healRes.healedCount > 0) && typeof runWashSaleScan === 'function') {
+    try { runWashSaleScan(); } catch (e) { }
+  }
+
+  const targetType = resolvedGL < -0.005 ? 'SELL_LOSS' : 'SELL_GAIN';
+  const rawSummary = resolvedCount > 0
+    ? `[RESOLVED] Updated ${resolvedCount} Taxable sale(s) (${reconciledTickers.join(', ')}) to ${targetType}${healRes.healedCount > 0 ? ` and auto-cleared ${healRes.healedCount} tax-exempt Qualified sale(s)` : ''}.`
+    : (healRes.healedCount > 0
+      ? `[RESOLVED] Auto-cleared ${healRes.healedCount} tax-exempt Qualified sale(s) (0 Taxable sales remaining).`
+      : 'No matching unreconciled Taxable sales found.');
+  const summary = typeof scrubRawAccountNumbersInText === 'function' ? scrubRawAccountNumbersInText(rawSummary) : rawSummary;
+
+  return {
+    ok: resolvedCount > 0 || healRes.healedCount > 0,
+    resolvedCount,
+    healedCount: healRes.healedCount,
+    summary
   };
 }
 
@@ -30801,10 +31153,10 @@ function computeStagedWaveExecutionPlan(params) {
   let safeModeBlocked = false;
 
   const unreconciledSales30d = (txns || []).filter(t =>
-    t && t.type === 'SELL_UNRECONCILED' && Math.abs(parseFloat(t.daysSinceTrade !== undefined ? t.daysSinceTrade : 0)) <= 30
+    t && isTaxableSaleRow(t, accounts) && t.type === 'SELL_UNRECONCILED' && Math.abs(parseFloat(t.daysSinceTrade !== undefined ? t.daysSinceTrade : 0)) <= 30
   );
   const unreconciledNotice = unreconciledSales30d.length > 0
-    ? `⚠️ ${unreconciledSales30d.length} SELL_UNRECONCILED sale(s) in <=30d window treated as potential loss — run Menu #18 to reconcile!`
+    ? `⚠️ ${unreconciledSales30d.length} SELL_UNRECONCILED sale(s) in <=30d window treated as potential loss — confirm Gain vs. Loss in ⚡ Cockpit!`
     : '';
 
   if (renderState === 'COMPLETED_RECAP') {
@@ -30816,7 +31168,7 @@ function computeStagedWaveExecutionPlan(params) {
     washSaleStatus = 'SAFE_MODE ACTIVE — Multi-wave staging paused for successor autopilot';
     windowStatus = {
       code: 'SAFE_MODE_PAUSED',
-      label: 'SAFE_MODE ACTIVE — Multi-wave staging paused; run Monthly Contribution (Menu #2) for primary-ticker autopilot only.',
+      label: 'SAFE_MODE ACTIVE — Multi-wave staging paused; run Monthly Contribution (Record a deposit) for primary-ticker autopilot only.',
       bg: '#fce5cd',
       fg: '#7f6000'
     };
@@ -31123,6 +31475,7 @@ function _buildSingleWaveTickets(waveNum, holdings, accounts, txns, explicitPric
     // C1: Check 30-day Wash-Sale Window across ALL waves (1-8) BEFORE emitting Qualified or Taxable buy tickets!
     const idSet = typeof _getSubstantiallyIdenticalSet === 'function' ? _getSubstantiallyIdenticalSet(tkr) : [tkr];
     const washHit = (txns || []).find(t =>
+      isTaxableSaleRow(t, accounts) &&
       idSet.includes(String(t.ticker || '').toUpperCase()) &&
       (t.type === 'SELL_LOSS' || t.type === 'SELL_UNRECONCILED') &&
       Math.abs(parseFloat(t.daysSinceTrade !== undefined ? t.daysSinceTrade : 0)) <= 30
@@ -35500,7 +35853,7 @@ function evaluateOperatorNextSteps(params) {
       code: 'T1_WRONG_LOT_ALERT',
       severity: 'CRITICAL',
       title: 'T+1 Wrong-Lot Sale Detected (Pre-Settlement Urgency)',
-      fixWhere: 'Custodian Portal + Menu #21',
+      fixWhere: 'Custodian Portal + ⚙️ Settings & help -> System health, reconciliation & backup',
       steps: [
         'Call or log into your brokerage BEFORE T+1 settlement (Treas. Reg. § 1.1012-1(c)(1)) to reassign the sold share lot to the intended SpecID acquisition date.',
         'Re-drop the updated Custodian Lot CSV via the Action Cockpit Paste-CSV drawer to verify 0 mismatches.'
@@ -35540,17 +35893,33 @@ function evaluateOperatorNextSteps(params) {
     });
   }
 
-  const unreconciledSales = txns.filter(t => t && t.type === 'SELL_UNRECONCILED');
-  if (unreconciledSales.length > 0) {
-    const recLbl = typeof getMenuLabel === 'function' ? getMenuLabel('RECONCILE_SALE', "Record a sale's gain/loss") : "Record a sale's gain/loss";
+  const unreconciledTaxableAll = txns.filter(t =>
+    t && t.type === 'SELL_UNRECONCILED' &&
+    (typeof isTaxableSaleRow === 'function' ? isTaxableSaleRow(t, accounts) : true)
+  );
+  const unreconciledTaxable30d = unreconciledTaxableAll.filter(t => {
+    const d = (t.daysSinceTrade !== undefined && t.daysSinceTrade !== null && t.daysSinceTrade !== '') ? Math.abs(parseFloat(t.daysSinceTrade)) : 0;
+    return isNaN(d) || d <= 30;
+  });
+  const eqClassFn = typeof getIndexEquivalenceClass === 'function' ? getIndexEquivalenceClass : (sym => sym);
+  const activeBuyEquivClasses = new Set(
+    ['VTI', 'ITOT', 'SCHB', 'SPTM', 'VXUS', 'IXUS', 'SPDW', 'SPEM', 'AVLV', 'DFLV', 'AVUV', 'DFSV', 'AVDV', 'DISV', 'SCHR', 'SCHP', 'BND', 'SGOV']
+      .map(sym => eqClassFn(sym))
+  );
+  const blockingTaxableSales30d = unreconciledTaxable30d.filter(s => {
+    const sym = String(s.ticker || '').toUpperCase();
+    return sym && activeBuyEquivClasses.has(eqClassFn(sym));
+  });
+  if (blockingTaxableSales30d.length > 0) {
+    const uniqSaleTickers = Array.from(new Set(blockingTaxableSales30d.map(s => s.ticker).filter(Boolean)));
     blockers.push({
       code: 'SELL_UNRECONCILED',
       severity: 'HIGH',
-      title: `${unreconciledSales.length} Unreconciled Sale(s) on Tab 04 (${unreconciledSales.map(s => s.ticker).join(', ')})`,
-      fixWhere: `Portfolio OS -> All tools -> [${recLbl}]`,
+      title: `${blockingTaxableSales30d.length} Recent Taxable Sale(s) — Confirm Gain vs. Loss (${uniqSaleTickers.join(', ')})`,
+      fixWhere: '⚡ Cockpit -> Quick Fix: Confirm Recent Taxable Sales (below)',
       steps: [
-        `Run [${recLbl}] to record cost basis / realized G/L so false wash-sale locks clear.`,
-        `If closed lot came from Fidelity Closed Positions CSV, paste or drop via [${typeof getMenuLabel === 'function' ? getMenuLabel('PROCESS_LOT_CSVS', 'Import dropped brokerage lot CSVs') : 'Import dropped brokerage lot CSVs'}].`
+        'Why SimpleFIN asks: SimpleFIN syncs cash proceeds from sales, not tax cost basis (IRA, Roth, 401k & HSA sales are tax-exempt and auto-cleared).',
+        'In "Quick Fix: Confirm Recent Taxable Sales" below, click [Gain / Break-Even] or [Loss (30d Shield)] in 1 click so Portfolio OS knows whether to hold a 30-day IRS wash-sale shield.'
       ]
     });
   }
@@ -35585,6 +35954,14 @@ function evaluateOperatorNextSteps(params) {
   if (taxPackStatus && taxPackStatus.carryForward) {
     warnings.push({ code: 'TAX_PACK_CARRY_FORWARD_ACTIVE', severity: 'AMBER', message: taxPackStatus.bannerWarning });
   }
+  if (unreconciledTaxableAll.length > blockingTaxableSales30d.length) {
+    const skippedCnt = unreconciledTaxableAll.length - blockingTaxableSales30d.length;
+    warnings.push({
+      code: 'INFO_NON_BLOCKING_UNRECONCILED_SALES',
+      severity: 'INFO',
+      message: `${skippedCnt} older (>30d) or non-active-ring Taxable sale(s) already carry an automatic 30d wash-sale shield; confirm Gain vs. Loss anytime in ⚡ Cockpit or via year-end 1099-B.`
+    });
+  }
   if (taxPackStatus && taxPackStatus.paused) {
     blockers.push({
       code: 'TAX_PACK_MISSING_FOR_YEAR',
@@ -35609,7 +35986,7 @@ function evaluateOperatorNextSteps(params) {
       headline: `🔴 STEP 1 FIRST: ${primary.title}`,
       whereToGoFirst: primary.fixWhere,
       estimatedMinutes: 3,
-      suppressExecutionCards: true,
+      suppressExecutionCards: primary.code !== 'SELL_UNRECONCILED',
       blockers,
       actionableItems: [],
       nextMilestone: null,
@@ -36118,10 +36495,10 @@ function computeWeeklyActionList(params) {
     const blk = conductor.blockers[i];
     const mLabel = blk.code === 'SPECID_90D_OVERDUE'
       ? menuLbl('CONFIRM_SPECID', 'Confirm brokerage SpecID settings')
-      : (blk.code === 'SELL_UNRECONCILED' ? menuLbl('RECONCILE_SALE', "Record a sale's gain/loss") : menuLbl('COCKPIT', '⚡ Cockpit'));
-    const blkHandler = blk.code === 'SHARE_OR_CASH_MISMATCH'
+      : menuLbl('COCKPIT', '⚡ Cockpit');
+    const blkHandler = blk.code === 'SHARE_OR_CASH_MISMATCH' || blk.code === 'SELL_UNRECONCILED'
       ? 'menuOpenActionCockpit'
-      : (blk.code === 'SPECID_90D_OVERDUE' ? 'menuConfirmSpecIdAudit' : (blk.code === 'SELL_UNRECONCILED' ? 'menuReconcileUnreconciledSale' : ''));
+      : (blk.code === 'SPECID_90D_OVERDUE' ? 'menuConfirmSpecIdAudit' : '');
     const tgtKey = targetByCode[blk.code] || 'STATUS_BANNER';
     items.push({
       stepId: 'BLOCKER_' + String(blk.code || (i + 1)),

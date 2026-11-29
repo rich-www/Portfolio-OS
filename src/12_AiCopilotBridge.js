@@ -85,7 +85,7 @@ function evaluateOperatorNextSteps(params) {
       code: 'T1_WRONG_LOT_ALERT',
       severity: 'CRITICAL',
       title: 'T+1 Wrong-Lot Sale Detected (Pre-Settlement Urgency)',
-      fixWhere: 'Custodian Portal + Menu #21',
+      fixWhere: 'Custodian Portal + ⚙️ Settings & help -> System health, reconciliation & backup',
       steps: [
         'Call or log into your brokerage BEFORE T+1 settlement (Treas. Reg. § 1.1012-1(c)(1)) to reassign the sold share lot to the intended SpecID acquisition date.',
         'Re-drop the updated Custodian Lot CSV via the Action Cockpit Paste-CSV drawer to verify 0 mismatches.'
@@ -125,17 +125,33 @@ function evaluateOperatorNextSteps(params) {
     });
   }
 
-  const unreconciledSales = txns.filter(t => t && t.type === 'SELL_UNRECONCILED');
-  if (unreconciledSales.length > 0) {
-    const recLbl = typeof getMenuLabel === 'function' ? getMenuLabel('RECONCILE_SALE', "Record a sale's gain/loss") : "Record a sale's gain/loss";
+  const unreconciledTaxableAll = txns.filter(t =>
+    t && t.type === 'SELL_UNRECONCILED' &&
+    (typeof isTaxableSaleRow === 'function' ? isTaxableSaleRow(t, accounts) : true)
+  );
+  const unreconciledTaxable30d = unreconciledTaxableAll.filter(t => {
+    const d = (t.daysSinceTrade !== undefined && t.daysSinceTrade !== null && t.daysSinceTrade !== '') ? Math.abs(parseFloat(t.daysSinceTrade)) : 0;
+    return isNaN(d) || d <= 30;
+  });
+  const eqClassFn = typeof getIndexEquivalenceClass === 'function' ? getIndexEquivalenceClass : (sym => sym);
+  const activeBuyEquivClasses = new Set(
+    ['VTI', 'ITOT', 'SCHB', 'SPTM', 'VXUS', 'IXUS', 'SPDW', 'SPEM', 'AVLV', 'DFLV', 'AVUV', 'DFSV', 'AVDV', 'DISV', 'SCHR', 'SCHP', 'BND', 'SGOV']
+      .map(sym => eqClassFn(sym))
+  );
+  const blockingTaxableSales30d = unreconciledTaxable30d.filter(s => {
+    const sym = String(s.ticker || '').toUpperCase();
+    return sym && activeBuyEquivClasses.has(eqClassFn(sym));
+  });
+  if (blockingTaxableSales30d.length > 0) {
+    const uniqSaleTickers = Array.from(new Set(blockingTaxableSales30d.map(s => s.ticker).filter(Boolean)));
     blockers.push({
       code: 'SELL_UNRECONCILED',
       severity: 'HIGH',
-      title: `${unreconciledSales.length} Unreconciled Sale(s) on Tab 04 (${unreconciledSales.map(s => s.ticker).join(', ')})`,
-      fixWhere: `Portfolio OS -> All tools -> [${recLbl}]`,
+      title: `${blockingTaxableSales30d.length} Recent Taxable Sale(s) — Confirm Gain vs. Loss (${uniqSaleTickers.join(', ')})`,
+      fixWhere: '⚡ Cockpit -> Quick Fix: Confirm Recent Taxable Sales (below)',
       steps: [
-        `Run [${recLbl}] to record cost basis / realized G/L so false wash-sale locks clear.`,
-        `If closed lot came from Fidelity Closed Positions CSV, paste or drop via [${typeof getMenuLabel === 'function' ? getMenuLabel('PROCESS_LOT_CSVS', 'Import dropped brokerage lot CSVs') : 'Import dropped brokerage lot CSVs'}].`
+        'Why SimpleFIN asks: SimpleFIN syncs cash proceeds from sales, not tax cost basis (IRA, Roth, 401k & HSA sales are tax-exempt and auto-cleared).',
+        'In "Quick Fix: Confirm Recent Taxable Sales" below, click [Gain / Break-Even] or [Loss (30d Shield)] in 1 click so Portfolio OS knows whether to hold a 30-day IRS wash-sale shield.'
       ]
     });
   }
@@ -170,6 +186,14 @@ function evaluateOperatorNextSteps(params) {
   if (taxPackStatus && taxPackStatus.carryForward) {
     warnings.push({ code: 'TAX_PACK_CARRY_FORWARD_ACTIVE', severity: 'AMBER', message: taxPackStatus.bannerWarning });
   }
+  if (unreconciledTaxableAll.length > blockingTaxableSales30d.length) {
+    const skippedCnt = unreconciledTaxableAll.length - blockingTaxableSales30d.length;
+    warnings.push({
+      code: 'INFO_NON_BLOCKING_UNRECONCILED_SALES',
+      severity: 'INFO',
+      message: `${skippedCnt} older (>30d) or non-active-ring Taxable sale(s) already carry an automatic 30d wash-sale shield; confirm Gain vs. Loss anytime in ⚡ Cockpit or via year-end 1099-B.`
+    });
+  }
   if (taxPackStatus && taxPackStatus.paused) {
     blockers.push({
       code: 'TAX_PACK_MISSING_FOR_YEAR',
@@ -194,7 +218,7 @@ function evaluateOperatorNextSteps(params) {
       headline: `🔴 STEP 1 FIRST: ${primary.title}`,
       whereToGoFirst: primary.fixWhere,
       estimatedMinutes: 3,
-      suppressExecutionCards: true,
+      suppressExecutionCards: primary.code !== 'SELL_UNRECONCILED',
       blockers,
       actionableItems: [],
       nextMilestone: null,
@@ -703,10 +727,10 @@ function computeWeeklyActionList(params) {
     const blk = conductor.blockers[i];
     const mLabel = blk.code === 'SPECID_90D_OVERDUE'
       ? menuLbl('CONFIRM_SPECID', 'Confirm brokerage SpecID settings')
-      : (blk.code === 'SELL_UNRECONCILED' ? menuLbl('RECONCILE_SALE', "Record a sale's gain/loss") : menuLbl('COCKPIT', '⚡ Cockpit'));
-    const blkHandler = blk.code === 'SHARE_OR_CASH_MISMATCH'
+      : menuLbl('COCKPIT', '⚡ Cockpit');
+    const blkHandler = blk.code === 'SHARE_OR_CASH_MISMATCH' || blk.code === 'SELL_UNRECONCILED'
       ? 'menuOpenActionCockpit'
-      : (blk.code === 'SPECID_90D_OVERDUE' ? 'menuConfirmSpecIdAudit' : (blk.code === 'SELL_UNRECONCILED' ? 'menuReconcileUnreconciledSale' : ''));
+      : (blk.code === 'SPECID_90D_OVERDUE' ? 'menuConfirmSpecIdAudit' : '');
     const tgtKey = targetByCode[blk.code] || 'STATUS_BANNER';
     items.push({
       stepId: 'BLOCKER_' + String(blk.code || (i + 1)),

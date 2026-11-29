@@ -327,7 +327,7 @@ function _selectHarvestPartner(slot, soldTicker, txns, holdings, options) {
     if (ticker === 'SPDW+SPEM') {
       const spdwSet = _getSubstantiallyIdenticalSet('SPDW');
       const spemSet = _getSubstantiallyIdenticalSet('SPEM');
-      return (txns || []).some(t => (spdwSet.includes((t.ticker || '').toUpperCase()) || spemSet.includes((t.ticker || '').toUpperCase())) && (t.type === 'SELL_LOSS' || t.type === 'SELL_UNRECONCILED') && Math.abs(t.daysSinceTrade) <= 30);
+      return (txns || []).some(t => isTaxableSaleRow(t) && (spdwSet.includes((t.ticker || '').toUpperCase()) || spemSet.includes((t.ticker || '').toUpperCase())) && (t.type === 'SELL_LOSS' || t.type === 'SELL_UNRECONCILED') && Math.abs(t.daysSinceTrade) <= 30);
     }
     if (ticker === 'FNDC' && Array.isArray(holdings)) {
       const qualFndc = holdings.some(h => h.ticker === 'FNDC' && h.shares > 0 && ['Tax-Deferred', 'Tax-Free'].includes(normalizeTaxBucket(h.taxBucket)));
@@ -339,7 +339,7 @@ function _selectHarvestPartner(slot, soldTicker, txns, holdings, options) {
       const heldInQual = holdings.some(h => idSet.includes((h.ticker || '').toUpperCase()) && h.shares > 0 && ['Tax-Deferred', 'Tax-Free'].includes(normalizeTaxBucket(h.taxBucket)));
       if (heldInQual && ticker !== orig) return true;
     }
-    return (txns || []).some(t => idSet.includes((t.ticker || '').toUpperCase()) && (t.type === 'SELL_LOSS' || t.type === 'SELL_UNRECONCILED') && Math.abs(t.daysSinceTrade) <= 30);
+    return (txns || []).some(t => isTaxableSaleRow(t) && idSet.includes((t.ticker || '').toUpperCase()) && (t.type === 'SELL_LOSS' || t.type === 'SELL_UNRECONCILED') && Math.abs(t.daysSinceTrade) <= 30);
   };
 
   const formatCandidate = (cand, idx) => {
@@ -828,6 +828,7 @@ function reconcileLiveWashSaleColumnsAndForfeitures(holdingsSheet, txnsSheet, go
       if (!txnId) continue;
       const tType = String(tData[r][4] || '').trim();
       if (tType !== 'SELL_LOSS') continue;
+      if (!isTaxableSaleRow({ taxBucket: tData[r][3], accountId: tData[r][2] })) continue;
 
       const rawDt = tData[r][1];
       const dtStr = rawDt instanceof Date ? rawDt.toISOString().slice(0, 10) : String(rawDt || '').slice(0, 10);
@@ -1187,7 +1188,7 @@ function reconcile1099BWithOsLedger(params) {
         code: 'UNRECONCILED_OS_SALE',
         ticker: u.ticker,
         soldDate: toIso(u.tradeDate),
-        detail: `${u.txnId || u.ticker} ($${(parseFloat(u.amount) || 0).toFixed(2)}) is still SELL_UNRECONCILED in OS ledger — reconcile via Menu #18.`
+        detail: `${u.txnId || u.ticker} ($${(parseFloat(u.amount) || 0).toFixed(2)}) is still SELL_UNRECONCILED in OS ledger — reconcile via ⚡ Cockpit or Record a sale's gain/loss.`
       });
     }
   }

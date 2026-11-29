@@ -99,7 +99,7 @@ function getPortfolioOsMenuSpec(options) {
         { label: lbl('PREVIEW_UPGRADE_DIFF', 'Preview upgrade impact (shadow diff)'), handler: 'menuPreviewShadowUpgradeDiff' },
         { label: lbl('LOAD_DEMO_HOUSEHOLD', 'Load 5-min synthetic demo household'), handler: 'menuLoadSyntheticDemoHousehold' },
         { label: lbl('SANITIZE_PUBLIC_COPY', 'Sanitize copy as public template'), handler: 'menuSanitizeCopyAsPublicTemplate' },
-        { label: lbl('RUN_CORE_TESTS', 'Run core acceptance suite (T1-T191)'), handler: 'menuRunAcceptanceTests' },
+        { label: lbl('RUN_CORE_TESTS', 'Run core acceptance suite (T1-T192)'), handler: 'menuRunAcceptanceTests' },
         { label: lbl('RUN_INGESTION_TESTS', 'Run ingestion acceptance tests (I-1 to I-12)'), handler: 'menuRunIngestionTests' },
         { label: lbl('BUILD_RESET_WORKBOOK', 'Build / reset workbook structure'), handler: 'buildWorkbookStructure' }
       ]
@@ -172,6 +172,12 @@ function onOpen(e) {
 function menuDoMyRoutine() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const ui = SpreadsheetApp.getUi();
+  try {
+    const aSh = ss ? ss.getSheetByName(CONFIG.TABS.ACCOUNTS_MASTER) : null;
+    const tSh = ss ? ss.getSheetByName(CONFIG.TABS.TRANSACTIONS_61D) : null;
+    const accts = aSh && typeof _getRegisteredAccounts === 'function' ? _getRegisteredAccounts(aSh) : [];
+    if (tSh && typeof healNonTaxableUnreconciledSales === 'function') healNonTaxableUnreconciledSales(tSh, accts);
+  } catch (e) { }
   const res = buildGuidedRoutineSidebarHtml({ ss });
   ui.showSidebar(HtmlService.createHtmlOutput(res.html).setTitle('Portfolio OS Guided Routine'));
 }
@@ -949,6 +955,20 @@ function buildActionCockpitHtml(params) {
     if (a && a.accountId) acctNameMap[a.accountId] = a.accountName || a.accountId;
   }
 
+  let txnsList = Array.isArray(p.txns) ? p.txns : null;
+  if (!txnsList && ss) {
+    try {
+      const tSh = ss.getSheetByName(CONFIG.TABS.TRANSACTIONS_61D);
+      if (tSh && typeof healNonTaxableUnreconciledSales === 'function') {
+        healNonTaxableUnreconciledSales(tSh, accountsList);
+      }
+      if (tSh && typeof _getRecentTransactions === 'function') {
+        txnsList = _getRecentTransactions(tSh);
+      }
+    } catch (e) { }
+  }
+  if (!Array.isArray(txnsList)) txnsList = [];
+
   let derivedPortfolioVal = 0;
   if (p.portfolioValue !== undefined && p.portfolioValue !== null) {
     derivedPortfolioVal = Math.max(0, parseFloat(p.portfolioValue) || 0);
@@ -964,23 +984,23 @@ function buildActionCockpitHtml(params) {
   }
 
   const health = p.health || (typeof evaluateSystemHealthStatus === 'function' ? evaluateSystemHealthStatus({ ss, props: p.props, accountsData: p.accountsData }) : { status: 'OK', bannerBadge: 'GREEN', summary: 'OK' });
-  const queue = p.queue || (typeof buildUnifiedInflowQueue === 'function' ? buildUnifiedInflowQueue({ ss, accounts: p.accounts, holdings: p.holdings, txns: p.txns, prices: p.prices, persistState: false }) : { queueItems: [], totalDeployableUsd: 0 });
+  const queue = p.queue || (typeof buildUnifiedInflowQueue === 'function' ? buildUnifiedInflowQueue({ ss, accounts: p.accounts, holdings: p.holdings, txns: txnsList, prices: p.prices, persistState: false }) : { queueItems: [], totalDeployableUsd: 0 });
   const scorecard = p.scorecard || (typeof computeRoboFeeAndValueScorecard === 'function'
-    ? computeRoboFeeAndValueScorecard({ ss, portfolioValue: derivedPortfolioVal, txns: p.txns || [] })
+    ? computeRoboFeeAndValueScorecard({ ss, portfolioValue: derivedPortfolioVal, txns: txnsList })
     : { annualFeeAvoided: Math.round(derivedPortfolioVal * 0.0025), feeBps: 25, realizedTlhAlpha: 0 });
   const annualFeeAvoidedDisplay = derivedPortfolioVal > 0
     ? `$${Math.round(scorecard.annualFeeAvoided || 0).toLocaleString()}/yr`
     : '$0/yr (add holdings in Setup Wizard)';
-  const wrongLot = p.wrongLot || (typeof detectPreSettlementWrongLotExecution === 'function' ? detectPreSettlementWrongLotExecution({ ss, txns: p.txns || [], propsStore: p.props }) : { hasWrongLotAlert: false, alerts: [] });
+  const wrongLot = p.wrongLot || (typeof detectPreSettlementWrongLotExecution === 'function' ? detectPreSettlementWrongLotExecution({ ss, txns: txnsList, propsStore: p.props }) : { hasWrongLotAlert: false, alerts: [] });
   const cashDrag = p.cashDrag || (typeof evaluateCashDragAndOpportunityCost === 'function'
-    ? evaluateCashDragAndOpportunityCost({ ss, holdings: p.holdings, txns: p.txns, isPhase4Active: p.isPhase4Active })
+    ? evaluateCashDragAndOpportunityCost({ ss, holdings: p.holdings, txns: txnsList, isPhase4Active: p.isPhase4Active })
     : { status: 'OPTIMAL_ZERO_DRAG', totalIdleDeployableUsd: 0, overdueCashUsd: 0, annualizedDragUsd: 0, maxAgeDays: 0, summary: 'Cash Drag: $0 idle' });
   const conductor = p.conductor || (typeof evaluateOperatorNextSteps === 'function'
     ? evaluateOperatorNextSteps({
       ss,
       accounts: p.accounts,
       holdings: p.holdings,
-      txns: p.txns,
+      txns: txnsList,
       prices: p.prices,
       health,
       wrongLot,
@@ -1025,6 +1045,42 @@ function buildActionCockpitHtml(params) {
     `;
   }).join('') || '<div style="font-size:12px; color:#6b7280;">All cash deployed ($0 waiting). You are all caught up!</div>';
 
+  const pendingTaxableSales30d = typeof getUnreconciledSales === 'function'
+    ? getUnreconciledSales(txnsList, 30, accountsList)
+    : [];
+  const saleRowsHtml = pendingTaxableSales30d.slice(0, 10).map(s => {
+    const safeKey = esc(s.saleKey || '');
+    const safeDate = esc(scrubRawAccountNumbersInText(String(s.tradeDate || '')));
+    const safeAcct = esc(scrubRawAccountNumbersInText(String(s.accountId || '')));
+    const safeTkr = esc(scrubRawAccountNumbersInText(String(s.ticker || '')));
+    const proceedsStr = Number(s.grossProceeds || 0).toFixed(2);
+    return `
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:4px; border-top:1px solid #fecaca; padding:4px 0; font-size:10.5px;">
+        <div style="flex:1; min-width:0;"><strong>${safeTkr}</strong> &bull; ${safeAcct} (${safeDate}) &bull; $${proceedsStr}</div>
+        <input id="gl_${safeKey}" type="text" placeholder="$ G/L (opt)" style="width:66px; font-size:10px; padding:2px;" />
+        <button onclick="quickResolveSale('${safeKey}','GAIN')" style="font-size:10px; padding:2px 6px; background:#15803d; color:#fff; border:none; border-radius:3px; cursor:pointer;">Gain &check;</button>
+        <button onclick="quickResolveSale('${safeKey}','LOSS')" style="font-size:10px; padding:2px 6px; background:#b45309; color:#fff; border:none; border-radius:3px; cursor:pointer;">Loss &#128737;</button>
+      </div>`;
+  }).join('');
+  const bulkSaleBtnsHtml = pendingTaxableSales30d.length >= 2
+    ? `<div style="display:flex; gap:5px; margin:5px 0;">
+         <button onclick="quickResolveAllSales('GAIN')" style="flex:1; font-size:10.5px; padding:4px 6px; background:#15803d; color:#fff; border:none; border-radius:3px; cursor:pointer;">All Gain / Break-Even &check;</button>
+         <button onclick="quickResolveAllSales('LOSS')" style="flex:1; font-size:10.5px; padding:4px 6px; background:#b45309; color:#fff; border:none; border-radius:3px; cursor:pointer;">All Loss (30d Shield) &#128737;</button>
+       </div>`
+    : '';
+  const unreconciledSalesDrawerHtml = pendingTaxableSales30d.length > 0
+    ? `
+      <details open style="margin:8px 0; border:1px solid #dc2626; border-radius:4px; padding:6px; background:#fef2f2;">
+        <summary style="font-weight:bold; color:#991b1b; cursor:pointer; font-size:11.5px;">🧾 Quick Fix: Confirm Recent Taxable Sale(s) (${pendingTaxableSales30d.length})</summary>
+        <div style="font-size:10.5px; color:#4b5563; margin:4px 0;">
+          SimpleFIN syncs cash proceeds from sales, not tax cost basis (IRA, Roth, 401(k) &amp; HSA sales are tax-exempt and auto-cleared). Confirm Gain vs. Loss in 1 click so Portfolio OS knows whether to hold a 30-day IRS wash-sale shield:
+        </div>
+        ${bulkSaleBtnsHtml}
+        ${saleRowsHtml}
+        <div id="saleReconOut" style="font-size:10.5px; margin-top:4px; color:#1f2937;"></div>
+      </details>`
+    : '';
+
   const csvDrawerOpen = Array.isArray(conductor.blockers) && conductor.blockers.some(b => b && b.code === 'SHARE_OR_CASH_MISMATCH');
   const taxableCsvAccounts = accountsList.filter(a => a && a.accountId && (typeof normalizeTaxBucket !== 'function' || normalizeTaxBucket(a.taxBucket || 'Taxable') === 'Taxable'));
   const csvAcctOptionsHtml = (taxableCsvAccounts.length > 0 ? taxableCsvAccounts : accountsList)
@@ -1063,7 +1119,7 @@ function buildActionCockpitHtml(params) {
       ${queueCardsHtml}
       <div id="beginnerCardOut" style="display:none; margin:6px 0;"></div>
       <pre id="ticketOut" style="display:none; white-space:pre-wrap; font-size:10.5px; background:#f8fafc; border:1px solid #cbd5e1; padding:7px; border-radius:4px; margin:6px 0;"></pre>
-
+      ${unreconciledSalesDrawerHtml}
       <details${csvDrawerOpen ? ' open' : ''} style="margin:8px 0; border:1px solid ${csvDrawerOpen ? '#dc2626' : '#e5e7eb'}; border-radius:4px; padding:6px; background:#f8fafc;">
         <summary style="font-weight:bold; color:#1b365d; cursor:pointer; font-size:11.5px;">🧩 Quick Fix: Paste Custodian Lot CSV</summary>
         <div style="font-size:10.5px; color:#4b5563; margin:4px 0;">
@@ -1143,6 +1199,28 @@ function buildActionCockpitHtml(params) {
       function openStagedWavePlan() {
         google.script.run.menuGenerateStagedWaveTickets();
       }
+      function quickResolveSale(saleKey, outcome) {
+        var outEl = document.getElementById('saleReconOut');
+        var glEl = document.getElementById('gl_' + saleKey);
+        var glVal = glEl ? glEl.value : '';
+        if (outEl) outEl.innerText = 'Updating sale & clearing false locks...';
+        google.script.run.withSuccessHandler(function(msg){
+          if (outEl) outEl.innerText = msg;
+          if (String(msg || '').indexOf('[RESOLVED') === 0) {
+            setTimeout(function(){ google.script.run.menuOpenActionCockpit(); }, 500);
+          }
+        }).cockpitQuickResolveSale(saleKey, outcome, glVal);
+      }
+      function quickResolveAllSales(outcome) {
+        var outEl = document.getElementById('saleReconOut');
+        if (outEl) outEl.innerText = 'Updating all recent Taxable sales...';
+        google.script.run.withSuccessHandler(function(msg){
+          if (outEl) outEl.innerText = msg;
+          if (String(msg || '').indexOf('[RESOLVED') === 0) {
+            setTimeout(function(){ google.script.run.menuOpenActionCockpit(); }, 500);
+          }
+        }).cockpitQuickResolveAllSales(outcome);
+      }
       function previewCsv() {
         var csv = document.getElementById('csvPasteBox').value || '';
         var acct = (document.getElementById('csvAcctOverride') && document.getElementById('csvAcctOverride').value) || '';
@@ -1219,6 +1297,16 @@ function cockpitApplyLotCsv(csvText, accountIdOverride, tickerOverride) {
   return res.ok ? res.summary : (res.error || 'Could not apply CSV.');
 }
 
+function cockpitQuickResolveSale(saleKey, outcome, optionalGl) {
+  const res = quickResolveUnreconciledSalesBatch({ saleKey, outcome, realizedGL: optionalGl, maxDays: 30 });
+  return res.ok ? res.summary : (res.error || res.summary || 'Could not update sale.');
+}
+
+function cockpitQuickResolveAllSales(outcome) {
+  const res = quickResolveUnreconciledSalesBatch({ resolveAll: true, outcome, maxDays: 30 });
+  return res.ok ? res.summary : (res.error || res.summary || 'Could not update sales.');
+}
+
 function cockpitGenerateAiPrompt(mode, privacyMode) {
   const res = buildAiCopilotPromptPack({ mode, privacyMode });
   return res.promptText;
@@ -1249,6 +1337,12 @@ function menuOpenAiCopilotModal() {
 function menuOpenActionCockpit() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const ui = SpreadsheetApp.getUi();
+  try {
+    const aSh = ss ? ss.getSheetByName(CONFIG.TABS.ACCOUNTS_MASTER) : null;
+    const tSh = ss ? ss.getSheetByName(CONFIG.TABS.TRANSACTIONS_61D) : null;
+    const accts = aSh && typeof _getRegisteredAccounts === 'function' ? _getRegisteredAccounts(aSh) : [];
+    if (tSh && typeof healNonTaxableUnreconciledSales === 'function') healNonTaxableUnreconciledSales(tSh, accts);
+  } catch (e) { }
   const res = buildActionCockpitHtml({ ss });
   ui.showSidebar(HtmlService.createHtmlOutput(res.html).setTitle('Portfolio OS Action Cockpit'));
 }

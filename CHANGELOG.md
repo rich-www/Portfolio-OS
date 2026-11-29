@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.13.3] - 2026-11-29
+
+### Fixed (`UX-ITER-04`: Tax-Exempt Qualified Sales, Auto-Heal & 1-Click Taxable Sale Confirmation)
+- **Qualified Sales Never Trigger `SELL_UNRECONCILED` or Wash-Sale Locks (`00_Config.js`, `02_MonthlyEngine.js`, `03_WashSaleEngine.js`, `04_RebalanceEngine.js`, `05_SpecializedPlanners.js`, `08_IngestionEngine.js`, `10_StagedDeploymentEngine.js`):** Added `isTaxableSaleRow()` and updated `_resolveSaleGainOrLossDetails()` so sales inside Traditional IRA, Roth IRA, 401(k), and HSA accounts classify as `SELL_QUALIFIED` (`realizedGL = 0`) and never trigger IRS § 1091 30-day wash-sale locks or 1099-B/G&L blockers.
+- **Automatic Historical Self-Healing (`08_IngestionEngine.js`, `06_CustomMenu.js`):** Added `healNonTaxableUnreconciledSales()` to automatically rewrite any prior Qualified/IRA/HSA `SELL_UNRECONCILED` rows on `04_Transactions_61d` to `SELL_QUALIFIED` during SimpleFIN sync and Cockpit / Guided Routine open.
+- **Plain-English Blocker Scoping & 1-Click Cockpit Drawer (`12_AiCopilotBridge.js`, `06_CustomMenu.js`, `08_IngestionEngine.js`):** Scoped Conductor `SELL_UNRECONCILED` blocker alerts to `<= 30d` Taxable sales in active buy/partner equivalence classes (keeping unaffected buy order cards clickable), added `encodeSafeSaleKey()` (digit-free SHA key), and added the auto-open `🧾 Quick Fix: Confirm Recent Taxable Sale(s)` drawer in `⚡ Cockpit` with single-row and bulk 1-click `[Gain / Break-Even]` / `[Loss (30d Shield)]` buttons via `quickResolveUnreconciledSalesBatch()`.
+- **Tests:** Added `T192` (`192` Core + `12` Ingestion = `204` total tests).
+
+---
+
 ## [3.13.2] - 2026-11-29
 
 ### Fixed (`UX-ITER-03`: `onOpen(e)` `AuthMode.NONE` Menu Resilience & Bundle Paste Guard)

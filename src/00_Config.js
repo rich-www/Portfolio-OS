@@ -12,7 +12,7 @@
 var __POS_UNIT_TEST_ISOLATION__ = false;
 
 const CONFIG = {
-  VERSION: '3.13.2',
+  VERSION: '3.13.3',
   SCHEMA_VERSION: 3,
   POLICY_VERSION: '1.4.8',
   LAST_UPDATED: '2026-11-29',
@@ -73,7 +73,7 @@ const CONFIG = {
     TAXABLE_REBALANCE_SOLVER: 'Tax-budgeted taxable rebalance solver',
     SURVIVOR_AND_SS_OPTIMIZER: 'Survivor & Social Security optimizer',
     CONCENTRATED_UNWIND_PLANNER: 'Concentrated position multi-year unwind',
-    RUN_CORE_TESTS: 'Run core acceptance suite (T1-T191)',
+    RUN_CORE_TESTS: 'Run core acceptance suite (T1-T192)',
     RUN_INGESTION_TESTS: 'Run ingestion acceptance tests (I-1 to I-12)',
     BUILD_RESET_WORKBOOK: 'Build / reset workbook structure'
   },
@@ -1182,6 +1182,45 @@ function normalizeTaxBucket(bucket) {
   throw new Error(`Unrecognized taxBucket "${bucket}". Expected Taxable, Tax-Deferred, Tax-Free, Emergency_Reserve, Excluded_Hobby, or Excluded_Satellite.`);
 }
 CONFIG.normalizeBucket = normalizeTaxBucket;
+
+/**
+ * UX-ITER-04: Returns true only when a transaction row belongs to a Taxable account.
+ * IRA, Roth IRA, 401(k), and HSA sales are tax-exempt and never trigger 1099-B gain/loss
+ * reconciliation or 30-day § 1091 wash-sale shields.
+ */
+function isTaxableSaleRow(txn, accounts) {
+  if (!txn) return false;
+  const rawBucket = String(txn.taxBucket !== undefined && txn.taxBucket !== null ? txn.taxBucket : '').trim();
+  if (rawBucket) {
+    try { return normalizeTaxBucket(rawBucket) === 'Taxable'; } catch (e) { return false; }
+  }
+  const acctId = String(txn.accountId || '').trim();
+  if (acctId) {
+    if (Array.isArray(accounts) && accounts.length > 0) {
+      const found = accounts.find(a => a && String(a.accountId || '').trim().toUpperCase() === acctId.toUpperCase());
+      if (found && found.taxBucket) {
+        try { return normalizeTaxBucket(found.taxBucket) === 'Taxable'; } catch (e) { return false; }
+      }
+    }
+    if (/\b(ROTH|TIRA|RIRA|IRA|401K|HSA|EMERG)\b/i.test(acctId) || /(^|[-_])(ROTH|TIRA|RIRA|IRA|401K|HSA|EMERG)([-_]|$)/i.test(acctId)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Digit-free deterministic UI handle for transaction rows so HTML callbacks never embed raw txnId digits.
+ */
+function encodeSafeSaleKey(txnId) {
+  const hex = computeAuditSha256({ saleKey: String(txnId || '') }).slice(0, 16).toLowerCase();
+  let alpha = 'SK_';
+  for (let i = 0; i < hex.length; i++) {
+    const n = parseInt(hex[i], 16);
+    alpha += String.fromCharCode(65 + (isNaN(n) ? 0 : n));
+  }
+  return alpha;
+}
 
 // M6: Per-Partner Prospectus & Index-Independence Verification Registry
 // IPS Sec 9: Secondary / unverified partners default to false until prospectus & index independence
@@ -2899,6 +2938,7 @@ function validateTradeTicketBundle(params) {
           .filter(([, cls]) => cls === getIndexEquivalenceClass(tkr))
           .map(([sym]) => sym);
         const washHit = txns.find(t =>
+          isTaxableSaleRow(t) &&
           idSet.includes(String(t.ticker || '').toUpperCase()) &&
           (t.type === 'SELL_LOSS' || t.type === 'SELL_UNRECONCILED') &&
           Math.abs(parseFloat(t.daysSinceTrade !== undefined ? t.daysSinceTrade : 0)) <= 30

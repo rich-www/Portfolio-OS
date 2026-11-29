@@ -518,10 +518,10 @@ function computeStagedWaveExecutionPlan(params) {
   let safeModeBlocked = false;
 
   const unreconciledSales30d = (txns || []).filter(t =>
-    t && t.type === 'SELL_UNRECONCILED' && Math.abs(parseFloat(t.daysSinceTrade !== undefined ? t.daysSinceTrade : 0)) <= 30
+    t && isTaxableSaleRow(t, accounts) && t.type === 'SELL_UNRECONCILED' && Math.abs(parseFloat(t.daysSinceTrade !== undefined ? t.daysSinceTrade : 0)) <= 30
   );
   const unreconciledNotice = unreconciledSales30d.length > 0
-    ? `⚠️ ${unreconciledSales30d.length} SELL_UNRECONCILED sale(s) in <=30d window treated as potential loss — run Menu #18 to reconcile!`
+    ? `⚠️ ${unreconciledSales30d.length} SELL_UNRECONCILED sale(s) in <=30d window treated as potential loss — confirm Gain vs. Loss in ⚡ Cockpit!`
     : '';
 
   if (renderState === 'COMPLETED_RECAP') {
@@ -533,7 +533,7 @@ function computeStagedWaveExecutionPlan(params) {
     washSaleStatus = 'SAFE_MODE ACTIVE — Multi-wave staging paused for successor autopilot';
     windowStatus = {
       code: 'SAFE_MODE_PAUSED',
-      label: 'SAFE_MODE ACTIVE — Multi-wave staging paused; run Monthly Contribution (Menu #2) for primary-ticker autopilot only.',
+      label: 'SAFE_MODE ACTIVE — Multi-wave staging paused; run Monthly Contribution (Record a deposit) for primary-ticker autopilot only.',
       bg: '#fce5cd',
       fg: '#7f6000'
     };
@@ -840,6 +840,7 @@ function _buildSingleWaveTickets(waveNum, holdings, accounts, txns, explicitPric
     // C1: Check 30-day Wash-Sale Window across ALL waves (1-8) BEFORE emitting Qualified or Taxable buy tickets!
     const idSet = typeof _getSubstantiallyIdenticalSet === 'function' ? _getSubstantiallyIdenticalSet(tkr) : [tkr];
     const washHit = (txns || []).find(t =>
+      isTaxableSaleRow(t, accounts) &&
       idSet.includes(String(t.ticker || '').toUpperCase()) &&
       (t.type === 'SELL_LOSS' || t.type === 'SELL_UNRECONCILED') &&
       Math.abs(parseFloat(t.daysSinceTrade !== undefined ? t.daysSinceTrade : 0)) <= 30
