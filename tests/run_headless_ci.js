@@ -184,8 +184,26 @@ try {
     const icsFuzzResp = mcp({ jsonrpc: '2.0', id: 11, method: 'tools/call', params: { name: 'pos_export_deadlines_ics_and_fuzz_check', arguments: { asOfDate: '2026-12-01', seedCount: 8 } } });
     const pkgD1Resp = mcp({ jsonrpc: '2.0', id: 12, method: 'tools/call', params: { name: 'pos_check_estate_hsa_and_survivor', arguments: { asOfDate: '2026-11-29' } } });
     const pkgD2Resp = mcp({ jsonrpc: '2.0', id: 13, method: 'tools/call', params: { name: 'pos_optimize_ss_taxable_rebal_and_unwind', arguments: { asOfDate: '2026-11-29', capGainsBudgetDollars: 5000 } } });
-    if (!initResp || !initResp.result || !initResp.result.serverInfo || initResp.result.serverInfo.version !== engineVersion || !listResp || !listResp.result || (listResp.result.tools || []).length < 15 || !callResp || !callResp.result || !radarResp || !radarResp.result || !archResp || !archResp.result || !taxGuardEmptyResp || !taxGuardEmptyResp.result || !taxGuardResp || !taxGuardResp.result || !eligResp || !eligResp.result || !routineResp || !routineResp.result || !fillRoboResp || !fillRoboResp.result || !icsFuzzResp || !icsFuzzResp.result || !pkgD1Resp || !pkgD1Resp.result || !pkgD2Resp || !pkgD2Resp.result) {
-      runtimeError = new Error('MCP server smoke check failed');
+    const namedCalls = [
+      ['pos_get_next_steps', callResp],
+      ['pos_get_distribution_and_dust_radar', radarResp],
+      ['pos_list_portfolio_archetypes', archResp],
+      ['pos_check_backdoor_roth_and_est_tax_empty', taxGuardEmptyResp],
+      ['pos_check_backdoor_roth_and_est_tax_full', taxGuardResp],
+      ['pos_check_contribution_eligibility', eligResp],
+      ['pos_get_guided_routine_and_glossary', routineResp],
+      ['pos_check_fill_attribution_and_robo_exit', fillRoboResp],
+      ['pos_export_deadlines_ics_and_fuzz_check', icsFuzzResp],
+      ['pos_check_estate_hsa_and_survivor', pkgD1Resp],
+      ['pos_optimize_ss_taxable_rebal_and_unwind', pkgD2Resp]
+    ];
+    const failedCalls = namedCalls.filter(([, resp]) => !resp || !resp.result || resp.error);
+    if (!initResp || !initResp.result || !initResp.result.serverInfo || initResp.result.serverInfo.version !== engineVersion || !listResp || !listResp.result || (listResp.result.tools || []).length < 15 || failedCalls.length > 0) {
+      const detail = failedCalls.map(([n, r]) => `${n}: ${r && r.error ? r.error.message : 'missing result'}`).join('; ');
+      runtimeError = new Error(`MCP server smoke check failed${detail ? ' (' + detail + ')' : ''}`);
+    } else {
+      JSON.parse(fillRoboResp.result.content[0].text);
+      JSON.parse(pkgD2Resp.result.content[0].text);
     }
     const emptyTaxParsed = JSON.parse(taxGuardEmptyResp.result.content[0].text);
     if (!emptyTaxParsed.quarterlyEstTaxSafeHarbor || emptyTaxParsed.quarterlyEstTaxSafeHarbor.status !== 'NEEDS_INPUT' || /\$\d/.test(emptyTaxParsed.quarterlyEstTaxSafeHarbor.summary || '')) {

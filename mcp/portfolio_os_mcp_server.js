@@ -525,7 +525,11 @@ function createPortfolioOsMcpHandler(opts) {
       throw new Error(`Unknown MCP tool: ${name}`);
     }
 
-    const txt = sandbox.scrubRawAccountNumbersInText(JSON.stringify(result, null, 2));
+    const txt = JSON.stringify(
+      result,
+      (k, v) => (typeof v === 'string' ? sandbox.scrubRawAccountNumbersInText(v) : v),
+      2
+    );
     const pii = sandbox.scanForPiiLeaks(txt);
     const sfx = sandbox.scanForNonSyntheticAccountSuffixes(txt);
     if (!pii.clean || !sfx.clean) {

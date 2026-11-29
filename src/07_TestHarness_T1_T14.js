@@ -2436,13 +2436,28 @@ function _testT63_Fix09AccountMaskingZeroLeaks() {
   const sheetJson = JSON.stringify(sheet._arr);
   const piiScan = scanForPiiLeaks(planJson + '\n' + email.htmlBody + '\n' + sheetJson, ['Z12345678']);
 
+  const numericJsonSample = JSON.stringify({ keepInKindUsd: 1567045, totalUsd: 12500000, cashTxt: '$2500000', rawAcct: 'Z12345678' }, null, 2);
+  const scrubbedNumericJson = scrubRawAccountNumbersInText(numericJsonSample);
+  let parsedNumericJson = null;
+  try { parsedNumericJson = JSON.parse(scrubbedNumericJson); } catch (e) { parsedNumericJson = null; }
+  const numericPiiClean = scanForPiiLeaks(JSON.stringify({ keepInKindUsd: 1567045, totalUsd: 12500000 })).clean === true;
+  const numericPreserved = Boolean(
+    parsedNumericJson &&
+    parsedNumericJson.keepInKindUsd === 1567045 &&
+    parsedNumericJson.totalUsd === 12500000 &&
+    parsedNumericJson.cashTxt === '$2500000' &&
+    parsedNumericJson.rawAcct === '\u20265678' &&
+    numericPiiClean
+  );
+
   const passed = masked1 === '\u20265678' &&
     masked2 === '\u20260006' &&
     scrubbed.includes('\u20265678') && !scrubbed.includes('Z12345678') &&
     email.htmlBody.includes('\u20265678') &&
     !email.htmlBody.includes('Z12345678') &&
     !sheetJson.includes('Z12345678') &&
-    piiScan.clean === true;
+    piiScan.clean === true &&
+    numericPreserved === true;
 
   return {
     id: 'T63',

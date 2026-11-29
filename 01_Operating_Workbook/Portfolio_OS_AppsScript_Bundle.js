@@ -2183,7 +2183,10 @@ function scanForPiiLeaks(serializedText, knownSensitiveTokens) {
 
   const scanTxtRawAcct = txt
     .replace(/VALUE=DATE:(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\b/g, 'VALUE=DATE:ICSDATE')
-    .replace(/(\d)\.\d{7,20}\b/g, '$1.00');
+    .replace(/(\d)\.\d{7,20}\b/g, '$1.00')
+    .replace(/\b\d+\.\d+\b/g, '1.00')
+    .replace(/\$\d+\b/g, '$100')
+    .replace(/(":\s*-?)\d+(?=\s*[,\x7d\]\r\n])/g, '$10');
   for (const p of patterns) {
     const targetTxt = p.type === 'RAW_ACCT_NUMBER' ? scanTxtRawAcct : txt;
     const matches = targetTxt.match(p.re);
@@ -2631,6 +2634,13 @@ function scrubRawAccountNumbersInText(text) {
       }
       if (/VALUE=DATE:$/.test(fullStr.slice(Math.max(0, offset - 11), offset)) && /^(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])$/.test(m)) {
         return m;
+      }
+      if (/^\d+$/.test(m)) {
+        const after = fullStr.slice(offset + m.length);
+        const before = fullStr.slice(Math.max(0, offset - 6), offset);
+        if (/^\.\d/.test(after)) return m;
+        if (/\$\s*-?$|-\s*\$$/.test(before)) return m;
+        if (/":\s*-?$/.test(before) && /^(?:\.\d+)?\s*[,\x7d\]\r\n]/.test(after)) return m;
       }
       return '\u2026' + m.slice(-4);
     })
@@ -20083,13 +20093,28 @@ function _testT63_Fix09AccountMaskingZeroLeaks() {
   const sheetJson = JSON.stringify(sheet._arr);
   const piiScan = scanForPiiLeaks(planJson + '\n' + email.htmlBody + '\n' + sheetJson, ['Z12345678']);
 
+  const numericJsonSample = JSON.stringify({ keepInKindUsd: 1567045, totalUsd: 12500000, cashTxt: '$2500000', rawAcct: 'Z12345678' }, null, 2);
+  const scrubbedNumericJson = scrubRawAccountNumbersInText(numericJsonSample);
+  let parsedNumericJson = null;
+  try { parsedNumericJson = JSON.parse(scrubbedNumericJson); } catch (e) { parsedNumericJson = null; }
+  const numericPiiClean = scanForPiiLeaks(JSON.stringify({ keepInKindUsd: 1567045, totalUsd: 12500000 })).clean === true;
+  const numericPreserved = Boolean(
+    parsedNumericJson &&
+    parsedNumericJson.keepInKindUsd === 1567045 &&
+    parsedNumericJson.totalUsd === 12500000 &&
+    parsedNumericJson.cashTxt === '$2500000' &&
+    parsedNumericJson.rawAcct === '\u20265678' &&
+    numericPiiClean
+  );
+
   const passed = masked1 === '\u20265678' &&
     masked2 === '\u20260006' &&
     scrubbed.includes('\u20265678') && !scrubbed.includes('Z12345678') &&
     email.htmlBody.includes('\u20265678') &&
     !email.htmlBody.includes('Z12345678') &&
     !sheetJson.includes('Z12345678') &&
-    piiScan.clean === true;
+    piiScan.clean === true &&
+    numericPreserved === true;
 
   return {
     id: 'T63',
