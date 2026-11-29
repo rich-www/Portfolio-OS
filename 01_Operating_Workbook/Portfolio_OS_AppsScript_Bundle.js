@@ -2530,7 +2530,7 @@ const OSS_GOLDEN_FIXTURES = {
     householdConfig: {
       taxYear: '2026',
       filingStatus: 'mfj',
-      stateOfResidence: 'TX',
+      stateOfResidence: 'FL',
       employmentRegime: 'SELF_EMPLOYED',
       projectedMagi: 250000,
       monthlyInflow: 3500,
@@ -2564,7 +2564,7 @@ const OSS_GOLDEN_FIXTURES = {
     householdConfig: {
       taxYear: '2026',
       filingStatus: 'mfj',
-      stateOfResidence: 'TX',
+      stateOfResidence: 'FL',
       employmentRegime: 'RETIRED_ACA',
       projectedMagi: 72000,
       monthlyInflow: 0,
@@ -20968,7 +20968,12 @@ function _testT82_EnhC2B5TlhLedgerAndRoboScorecard() {
     { tradeDate: '2026-11-16', taxBucket: 'Taxable', type: 'SELL_LOSS', ticker: 'VTI', realizedGL: -7500, isLongTerm: false },
     { tradeDate: '2026-11-20', taxBucket: 'Taxable', type: 'SELL_GAIN', ticker: 'AVUV', realizedGL: 1000, isLongTerm: true }
   ];
-  const ledger = computeAnnualTlhAndTaxAlphaLedger({ taxYear: 2026, txns, priorCarryforwardLoss: 0 });
+  const ledger = computeAnnualTlhAndTaxAlphaLedger({
+    taxYear: 2026,
+    txns,
+    priorCarryforwardLoss: 0,
+    householdCfg: { stateOfResidence: 'TX', filingStatus: 'mfj', projectedMagi: 350000, projectedTaxableIncome: 300000 }
+  });
   const scorecard = computeRoboFeeAndValueScorecard({ portfolioValue: 1584000, tlhLedger: ledger, policyParams: { ROBO_BENCHMARK_FEE_BPS: 25 } });
 
   const passed = ledger.netRealizedGL === -6500 &&
@@ -21290,8 +21295,9 @@ function _testT94_EnhC5CharitableStandardDedAnd35Cap() {
   const stdFiler = evaluateCharitableDafLotOptimizer({
     targetGiftDollars: 15000,
     taxableHoldings: holdings,
-    agi: 460000,
-    otherItemizedDeductions: 0
+    agi: 350000,
+    otherItemizedDeductions: 0,
+    householdCfg: { stateOfResidence: 'TX', filingStatus: 'mfj', projectedMagi: 350000, projectedTaxableIncome: 300000 }
   });
   // 2. Top-37% bracket itemized filer ($60k other itemized -> 35% statutory benefit cap applies instead of 37%!)
   const topFiler = evaluateCharitableDafLotOptimizer({
@@ -21506,7 +21512,8 @@ function _testT102_AuditFixesCrossBucketTlhAndTaxPack() {
     txns: [
       { tradeDate: '2026-11-10', taxBucket: 'Taxable', type: 'SELL_GAIN', ticker: 'VTI', realizedGL: 2000, isLongTerm: false },
       { tradeDate: '2026-11-20', taxBucket: 'Taxable', type: 'SELL_LOSS', ticker: 'VXUS', realizedGL: -8000, isLongTerm: true }
-    ]
+    ],
+    householdCfg: { stateOfResidence: 'TX', filingStatus: 'mfj', projectedMagi: 350000, projectedTaxableIncome: 300000 }
   });
   // AUD-03: generateAnnualTaxPackReport must respect explicit policyParams LTCG_ANNUAL_BUDGET via corrected positional signature
   const pack = generateAnnualTaxPackReport({

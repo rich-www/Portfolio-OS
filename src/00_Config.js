@@ -2529,7 +2529,7 @@ const OSS_GOLDEN_FIXTURES = {
     householdConfig: {
       taxYear: '2026',
       filingStatus: 'mfj',
-      stateOfResidence: 'TX',
+      stateOfResidence: 'FL',
       employmentRegime: 'SELF_EMPLOYED',
       projectedMagi: 250000,
       monthlyInflow: 3500,
@@ -2563,7 +2563,7 @@ const OSS_GOLDEN_FIXTURES = {
     householdConfig: {
       taxYear: '2026',
       filingStatus: 'mfj',
-      stateOfResidence: 'TX',
+      stateOfResidence: 'FL',
       employmentRegime: 'RETIRED_ACA',
       projectedMagi: 72000,
       monthlyInflow: 0,

@@ -9,6 +9,7 @@ param(
   [string]$DestinationPath = (Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'Portfolio-OS-Public-Release'),
   [switch]$Force,
   [switch]$PushPublicRemote,
+  [switch]$UpdateTag,
   [string]$PublicRemoteUrl = 'https://github.com/rich-www/Portfolio-OS.git'
 )
 
@@ -78,7 +79,7 @@ if (Test-Path $pubCfgPath) {
   $pubCfg = $pubCfg -replace "birthYearMonth:\s*'1974-06'", "birthYearMonth: '1980-06'"
   $pubCfg = $pubCfg -replace "birthYearMonth:\s*'1977-06'", "birthYearMonth: '1982-06'"
   $pubCfg = $pubCfg -replace "birthYearMonth:\s*'1977-08'", "birthYearMonth: '1982-08'"
-  $pubCfg = $pubCfg -replace "stateOfResidence:\s*'FL'", "stateOfResidence: 'TX'"
+  $pubCfg = [regex]::Replace($pubCfg, "(HOUSEHOLD_CONFIG:\s*\{[^}]*?)stateOfResidence:\s*'FL'", '${1}stateOfResidence: ''TX''')
   $pubCfg = $pubCfg -replace 'projectedMagi:\s*460000', 'projectedMagi: 250000'
   $pubCfg = $pubCfg -replace 'projectedTaxableIncome:\s*400000', 'projectedTaxableIncome: 210000'
   $pubCfg = $pubCfg -replace '\|\|\s*460000\b', '|| 250000'
@@ -146,7 +147,8 @@ if ($PushPublicRemote) {
   $existingOrigin = git remote get-url origin 2>$null
   if ($existingOrigin) {
     git remote set-url origin $PublicRemoteUrl | Out-Null
-  } else {
+  }
+  else {
     git remote add origin $PublicRemoteUrl | Out-Null
   }
 
@@ -160,7 +162,8 @@ if ($PushPublicRemote) {
     try {
       git rev-parse --verify origin/main 2>$null | Out-Null
       if ($LASTEXITCODE -eq 0) { $hasOriginMain = $true }
-    } catch { $hasOriginMain = $false }
+    }
+    catch { $hasOriginMain = $false }
 
     if ($hasOriginMain) {
       git reset --soft origin/main | Out-Null
@@ -173,10 +176,24 @@ if ($PushPublicRemote) {
 
     git -c credential.interactive=never push -u origin main
     if ($LASTEXITCODE -ne 0) { throw "Failed to push main to $PublicRemoteUrl (authenticate GitHub credentials once interactively and re-run)." }
-    git -c credential.interactive=never push origin $tagName
-    if ($LASTEXITCODE -ne 0) { throw "Failed to push tag $tagName to $PublicRemoteUrl." }
+
+    $remoteTag = git -c credential.interactive=never ls-remote --tags origin "refs/tags/$tagName" 2>$null
+    if ($remoteTag -and $UpdateTag) {
+      git -c credential.interactive=never push origin ":refs/tags/$tagName"
+      if ($LASTEXITCODE -ne 0) { throw "Failed to delete existing tag $tagName on $PublicRemoteUrl before updating." }
+      git -c credential.interactive=never push origin $tagName
+      if ($LASTEXITCODE -ne 0) { throw "Failed to push updated tag $tagName to $PublicRemoteUrl." }
+    }
+    elseif (-not $remoteTag) {
+      git -c credential.interactive=never push origin $tagName
+      if ($LASTEXITCODE -ne 0) { throw "Failed to push tag $tagName to $PublicRemoteUrl." }
+    }
+    else {
+      Write-Host "  (Tag $tagName already exists on origin; pass -UpdateTag to move it to the new commit.)" -ForegroundColor Yellow
+    }
     Write-Host "[PASS] Uploaded $tagName (main + tag) to $PublicRemoteUrl cleanly." -ForegroundColor Green
-  } finally {
+  }
+  finally {
     $env:GIT_TERMINAL_PROMPT = $prevPrompt
     $env:GCM_INTERACTIVE = $prevGcm
   }
