@@ -1102,7 +1102,7 @@ function verifyTaxableShareTotals(holdingsSheet, matchedSfAccounts, dashboardShe
         .setFontColor('#7f6000');
     } else if (specIdAudit.isBlocked) {
       bannerRange
-        .setValue(`TLH BLOCKED: ${specIdAudit.reason}\nCONFIRM FID/SCHW SPECID SETTINGS\nVIA MENU #14`)
+        .setValue(`TLH BLOCKED: ${specIdAudit.reason}\nCONFIRM FID/SCHW SPECID SETTINGS\nVIA ⚙️ Settings & help -> Confirm brokerage SpecID settings`)
         .setBackground(CONFIG.COLORS.ALERT_AMBER)
         .setFontColor('#7f6000');
     } else {
@@ -1290,7 +1290,8 @@ function processCustodianLotDrops() {
       }
 
       const csvText = file.getBlob().getDataAsString();
-      const parsed = parseCustodianLotCsv(csvText, fileName);
+      const accountsList = Object.values(accountLookup.byAccountId || {});
+      const parsed = parseCustodianLotCsv(csvText, fileName, { accounts: accountsList });
       if (!parsed || parsed.lots.length === 0) continue;
 
       // Group lots by (Account_ID, Ticker) and perform scoped replace
@@ -1344,20 +1345,23 @@ function processCustodianLotDrops() {
 }
 
 /**
- * Parses Schwab or Fidelity Lot Details CSV (supports real Fidelity Basket CSV + standard Schwab/Fidelity exports)
+ * Parses Schwab or Fidelity Lot Details CSV/TSV (supports native multi-line Fidelity/Schwab preambles,
+ * browser table tab-pasting, disclaimers/timestamps, and standard template exports).
  */
-function parseCustodianLotCsv(csvText, fileName) {
-  const lines = csvText.split(/\r?\n/).filter(l => l.trim().length > 0);
+function parseCustodianLotCsv(csvText, fileName, options) {
+  const opts = options || {};
+  const cleanedText = String(csvText || '').replace(/^\uFEFF/, '');
+  const lines = cleanedText.split(/\r?\n/).filter(l => l.trim().length > 0);
   if (lines.length < 2) return null;
 
   let headerIdx = -1;
   let format = '';
 
-  for (let i = 0; i < Math.min(lines.length, 10); i++) {
-    const cols = _parseCsvLine(lines[i]).map(c => c.trim());
+  for (let i = 0; i < Math.min(lines.length, 12); i++) {
+    const cols = _parseCsvOrTsvLine(lines[i]).map(c => c.replace(/^\uFEFF/, '').trim());
     const joined = cols.join('|').toLowerCase();
 
-    if (joined.includes('acquired') && joined.includes('cost basis total') && joined.includes('quantity')) {
+    if (joined.includes('acquired') && joined.includes('quantity') && (joined.includes('cost basis total') || joined.includes('average cost basis'))) {
       headerIdx = i;
       format = 'FIDELITY';
       break;
@@ -1372,16 +1376,23 @@ function parseCustodianLotCsv(csvText, fileName) {
       format = 'SCHWAB_TEMPLATE';
       break;
     }
+    if (joined.includes('date acquired') && joined.includes('quantity') && joined.includes('cost basis')) {
+      headerIdx = i;
+      format = 'GENERIC';
+      break;
+    }
   }
 
   if (headerIdx < 0) return null;
 
-  const headers = _parseCsvLine(lines[headerIdx]).map(h => h.trim().toLowerCase());
+  const preambleMeta = _extractLotCsvPreambleMeta(lines.slice(0, headerIdx));
+  const headers = _parseCsvOrTsvLine(lines[headerIdx]).map(h => h.replace(/^\uFEFF/, '').trim().toLowerCase());
   const fileMeta = _extractAccountAndTickerFromFilename(fileName);
+  const hasAccountPool = Array.isArray(opts.accounts) && opts.accounts.length > 0;
   const lots = [];
 
   for (let r = headerIdx + 1; r < lines.length; r++) {
-    const row = _parseCsvLine(lines[r]);
+    const row = _parseCsvOrTsvLine(lines[r]);
     if (row.length < 3) continue;
 
     const getCol = (names) => {
@@ -1393,26 +1404,46 @@ function parseCustodianLotCsv(csvText, fileName) {
     };
 
     const rawAccount = getCol(['account', 'account number']);
-    const accountId = _normalizeAccountId(rawAccount || fileMeta.accountId);
-    const ticker = (getCol(['symbol', 'ticker']) || fileMeta.ticker || '').toUpperCase();
+    const ticker = String(opts.tickerOverride || getCol(['symbol', 'ticker']) || preambleMeta.ticker || fileMeta.ticker || '').trim().toUpperCase();
     const rawDate = getCol(['acquired', 'date acquired', 'open date', 'acquisition date']);
-    const rawShares = getCol(['quantity', 'shares']);
-    const rawBasis = getCol(['cost basis total', 'total cost basis', 'cost basis']);
+    const acqDate = _normalizeCsvDate(rawDate);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(acqDate)) continue;
 
-    if (!accountId || !ticker || !rawShares || !isCorePolicyTicker(ticker)) continue;
+    const rawShares = getCol(['quantity', 'shares']);
     const shares = _parseNumeric(rawShares);
     if (isNaN(shares) || shares <= 0) continue;
+
+    if (!ticker || !isCorePolicyTicker(ticker)) continue;
+
+    const accountId = hasAccountPool
+      ? _resolveLotCsvTargetAccount(opts.accounts, {
+        accountIdOverride: opts.accountIdOverride,
+        rowAccount: rawAccount,
+        preambleAccountToken: preambleMeta.rawAccountToken,
+        fileAccountId: fileMeta.accountId,
+        format,
+        ticker,
+        holdings: opts.holdings
+      })
+      : _normalizeAccountId(opts.accountIdOverride || rawAccount || fileMeta.accountId);
+    if (!accountId) continue;
+
+    const rawBasis = getCol(['cost basis total', 'total cost basis', 'cost basis']);
+    const avgBasis = getCol(['average cost basis', 'cost/share', 'cost basis per share']);
+    const costBasisTotal = rawBasis
+      ? _parseNumeric(rawBasis)
+      : (avgBasis ? fromCents(toCents(shares * _parseNumeric(avgBasis))) : 0);
 
     lots.push({
       accountId: accountId,
       ticker: ticker,
-      acquisitionDate: _normalizeCsvDate(rawDate),
+      acquisitionDate: acqDate,
       shares: shares,
-      costBasisTotal: _parseNumeric(rawBasis)
+      costBasisTotal: costBasisTotal
     });
   }
 
-  return { format, lots };
+  return { format, preambleMeta, lots };
 }
 
 /**
@@ -1739,6 +1770,116 @@ function _getLedgerShareTotalsByAccount(holdingsSheet, accountId) {
   return totals;
 }
 
+function _parseCsvOrTsvLine(line) {
+  const str = String(line || '');
+  if (str.includes('\t') && !str.includes(',')) {
+    return str.split('\t').map(v => v.trim());
+  }
+  return _parseCsvLine(str);
+}
+
+function _extractLotCsvPreambleMeta(preambleLines) {
+  const res = { ticker: '', rawAccountToken: '', accountLabel: '', custodianHint: '' };
+  if (!Array.isArray(preambleLines)) return res;
+  for (const rawLine of preambleLines) {
+    const clean = String(rawLine || '').replace(/^\uFEFF/, '').trim().replace(/^["']|["']$/g, '').trim();
+    if (!clean) continue;
+    const tkrMatch = clean.match(/^([A-Z]{2,6})\s*\(([^)]+)\)/);
+    if (tkrMatch && typeof isCorePolicyTicker === 'function' && isCorePolicyTicker(tkrMatch[1])) {
+      if (!res.ticker) res.ticker = tkrMatch[1].toUpperCase();
+      continue;
+    }
+    const schwMatch = clean.match(/^([A-Z]{2,6})\s+Lot\s+Details(?:\s+for\s+([^\s,]+))?/i);
+    if (schwMatch && typeof isCorePolicyTicker === 'function' && isCorePolicyTicker(schwMatch[1])) {
+      if (!res.ticker) res.ticker = schwMatch[1].toUpperCase();
+      if (schwMatch[2] && !res.rawAccountToken) res.rawAccountToken = schwMatch[2].trim();
+      if (!res.custodianHint) res.custodianHint = 'Schwab';
+      continue;
+    }
+    const fidAcctMatch = clean.match(/^([A-Za-z0-9*.-]{4,24})\s*\(([^)]+)\)/);
+    if (fidAcctMatch && /\d{2,}/.test(fidAcctMatch[1])) {
+      if (!res.rawAccountToken) res.rawAccountToken = fidAcctMatch[1].trim();
+      if (!res.accountLabel) res.accountLabel = fidAcctMatch[2].trim();
+      if (!res.custodianHint) res.custodianHint = 'Fidelity';
+      continue;
+    }
+    const sfxMatch = clean.match(/(?:\.\.\.|…)(\d{4})\b/);
+    if (sfxMatch && !res.rawAccountToken) {
+      res.rawAccountToken = `...${sfxMatch[1]}`;
+    }
+  }
+  return res;
+}
+
+function _resolveLotCsvTargetAccount(accounts, hints) {
+  const h = hints || {};
+  const list = Array.isArray(accounts) ? accounts.filter(Boolean) : [];
+  if (h.accountIdOverride && String(h.accountIdOverride).trim() && String(h.accountIdOverride).trim().toUpperCase() !== 'AUTO') {
+    return String(h.accountIdOverride).trim();
+  }
+  const directCandidate = _normalizeAccountId(h.rowAccount || h.fileAccountId || '');
+  if (directCandidate) {
+    const exact = list.find(a => a.accountId && a.accountId.toUpperCase() === directCandidate.toUpperCase());
+    if (exact) return exact.accountId;
+    if (!h.rowAccount && h.fileAccountId && list.length === 0) return directCandidate;
+  }
+  const expectedCustodian = h.format === 'FIDELITY' ? 'Fidelity' : (h.format === 'SCHWAB' || h.format === 'SCHWAB_TEMPLATE' ? 'Schwab' : '');
+  const taxableList = list.filter(a => typeof normalizeTaxBucket === 'function' ? normalizeTaxBucket(a.taxBucket) === 'Taxable' : String(a.taxBucket || '').toLowerCase() === 'taxable');
+  const pool = taxableList.length > 0 ? taxableList : list;
+
+  const rawTok = String(h.rowAccount || h.preambleAccountToken || '').trim();
+  const digits = rawTok.replace(/\D/g, '');
+  if (digits.length >= 2) {
+    const custFiltered = expectedCustodian ? pool.filter(a => String(a.custodian || '').toLowerCase() === expectedCustodian.toLowerCase()) : pool;
+    const searchPool = custFiltered.length > 0 ? custFiltered : pool;
+    if (digits.length >= 4) {
+      const last4 = digits.slice(-4);
+      const m4 = searchPool.filter(a => {
+        const acctDigits = String(a.accountNumber || '').replace(/\D/g, '');
+        return acctDigits.length >= 4 && acctDigits.slice(-4) === last4;
+      });
+      if (m4.length === 1) return m4[0].accountId;
+    }
+    const last2 = digits.slice(-2);
+    const m2 = searchPool.filter(a => {
+      const acctDigits = String(a.accountNumber || '').replace(/\D/g, '');
+      const idUp = String(a.accountId || '').toUpperCase();
+      return (acctDigits.length >= 2 && acctDigits.slice(-2) === last2) || idUp.endsWith(`-${last2}`) || idUp.endsWith(`_${last2}`);
+    });
+    if (m2.length === 1) return m2[0].accountId;
+  }
+
+  const targetTicker = String(h.ticker || '').trim().toUpperCase();
+  if (targetTicker && Array.isArray(h.holdings) && h.holdings.length > 0) {
+    const flaggedAcctIds = Array.from(new Set(
+      h.holdings
+        .filter(l => l && String(l.ticker || '').trim().toUpperCase() === targetTicker && l.reconciliationStatus === 'SHARE_MISMATCH_ALERT')
+        .map(l => l.accountId)
+        .filter(Boolean)
+    ));
+    const flaggedPool = expectedCustodian
+      ? flaggedAcctIds.filter(id => {
+        const meta = pool.find(a => a.accountId === id);
+        return meta && String(meta.custodian || '').toLowerCase() === expectedCustodian.toLowerCase();
+      })
+      : flaggedAcctIds;
+    if (flaggedPool.length === 1) return flaggedPool[0];
+    if (flaggedAcctIds.length === 1 && flaggedPool.length === 0) return flaggedAcctIds[0];
+  }
+
+  if (expectedCustodian) {
+    const custTax = pool.filter(a => String(a.custodian || '').toLowerCase() === expectedCustodian.toLowerCase());
+    if (custTax.length === 1) return custTax[0].accountId;
+  }
+
+  if (directCandidate) return directCandidate;
+  if (typeof resolveHouseholdAccountRoles === 'function' && list.length > 0) {
+    const roles = resolveHouseholdAccountRoles(list);
+    return expectedCustodian === 'Schwab' ? (roles.taxPrimaryP4 || 'ACCT-TAX-01') : (roles.taxDcaFrac || 'ACCT-TAX-02');
+  }
+  return expectedCustodian === 'Schwab' ? 'ACCT-TAX-01' : 'ACCT-TAX-02';
+}
+
 function _parseCsvLine(line) {
   const result = [];
   let current = '';
@@ -2056,7 +2197,7 @@ function reconcileTransactionSaleGainLoss(params) {
       `[SALE-RECON:${txnId}] Reconciled ${ticker} (${tradeDateStr}) from ${prevType} -> ${newType} (Realized G/L: ${signedGL}${updAcq ? ', Acq: ' + updAcq : ''})${p.notes ? ' — ' + p.notes : ''}`,
       '',
       '',
-      'Sale Reconciler (Menu #18)'
+      "Sale Reconciler (Record a sale's gain/loss)"
     ]]);
   }
 
@@ -2185,7 +2326,7 @@ function evaluateSystemHealthStatus(params) {
     name: '90d SpecID Disposal Verification',
     status: specStatus,
     metric: `${specLabel} (${specId.daysSinceAudit !== null ? specId.daysSinceAudit + 'd elapsed; last ' + (specId.lastAuditDate || 'NEVER') : 'never audited'})`,
-    target: '<= 90d cadence (Menu #14)'
+    target: '<= 90d (Confirm brokerage SpecID settings)'
   });
 
   // 3. Cash & Share Reconciliation Integrity (ENH-B2)
@@ -2217,7 +2358,7 @@ function evaluateSystemHealthStatus(params) {
     reconMetric = `DISCREPANCY BLOCK (${dCount} position(s)${posNote})`;
   } else if (reconAgeDays === null || reconAgeDays > 35) {
     reconStatus = 'WARN';
-    reconMetric = reconAgeDays === null ? 'No audit logged (Run Menu #21)' : `Due (${reconAgeDays.toFixed(0)}d > 35d)`;
+    reconMetric = reconAgeDays === null ? 'No audit logged (System health & backup)' : `Due (${reconAgeDays.toFixed(0)}d > 35d)`;
   } else {
     reconMetric = `PASS (${reconAgeDays.toFixed(1)}d ago)`;
   }
@@ -2240,7 +2381,7 @@ function evaluateSystemHealthStatus(params) {
     backupMetric = 'Folder ID not set (DRIVE_BACKUP_FOLDER_ID)';
   } else if (backupAgeDays === null || backupAgeDays > 10) {
     backupStatus = 'WARN';
-    backupMetric = backupAgeDays === null ? 'No backup recorded (Run Menu #21)' : `Overdue (${backupAgeDays.toFixed(1)}d > 10d)`;
+    backupMetric = backupAgeDays === null ? 'No backup recorded (System health & backup)' : `Overdue (${backupAgeDays.toFixed(1)}d > 10d)`;
   }
   checks.push({ id: 'HLTH-04', name: 'Weekly Zero-PII JSON Backup', status: backupStatus, metric: backupMetric, target: '<= 7d Sunday 05:00 ET' });
 
@@ -2264,7 +2405,7 @@ function evaluateSystemHealthStatus(params) {
       trigMetric = `Missing ${missing.length}: ${missing.join(', ')}`;
     }
   }
-  checks.push({ id: 'HLTH-05', name: 'Scheduled Trigger Watchdog', status: trigStatus, metric: trigMetric, target: '4/4 Installed (Menu #10)' });
+  checks.push({ id: 'HLTH-05', name: 'Scheduled Trigger Watchdog', status: trigStatus, metric: trigMetric, target: '4/4 Installed (Settings -> Install triggers)' });
 
   let overallStatus = 'OK';
   if (checks.some(c => c.status === 'CRITICAL')) overallStatus = 'CRITICAL';
@@ -2562,7 +2703,7 @@ function runIndependentReconciliation(params) {
         `[RECON:${status}] ${summary}`,
         '',
         '',
-        'Reconciliation Engine (Menu #21)'
+        'Reconciliation Engine (System health & backup)'
       ]]);
     }
   }
@@ -3210,7 +3351,7 @@ function evaluateAndDispatchHealthAlertEmail(params) {
  */
 function previewAndApplyPastedCustodianLotCsv(params) {
   const p = params || {};
-  const csvText = String(p.csvText || '').trim();
+  const csvText = String(p.csvText || '').replace(/^\uFEFF/, '').trim();
   const dryRun = p.dryRun !== false;
   if (!csvText) {
     return { ok: false, dryRun, error: 'Paste custodian Lot Details CSV content first.', groups: [] };
@@ -3279,43 +3420,29 @@ function previewAndApplyPastedCustodianLotCsv(params) {
   for (const a of accounts) {
     if (a && a.accountId) acctLookup[a.accountId] = a;
   }
-  const roles = typeof resolveHouseholdAccountRoles === 'function' ? resolveHouseholdAccountRoles(accounts) : {};
 
-  // Infer fallback ticker & account from pasted CSV content when omitted
-  let fallbackTicker = String(p.tickerOverride || '').trim().toUpperCase();
-  if (!fallbackTicker) {
-    const headerLines = csvText.split(/\r?\n/).slice(0, 5).join(' ').toUpperCase();
-    const mTkr = headerLines.match(/\b(VTI|ITOT|SCHB|SPTM|VXUS|IXUS|SPDW|SPEM|AVLV|DFLV|AVUV|DFSV|AVDV|DISV|FNDC|SCHR|SCHP)\b/);
-    if (mTkr) fallbackTicker = mTkr[1];
-  }
-  let fallbackAcct = String(p.accountIdOverride || '').trim();
-  if (!fallbackAcct) {
-    const lowerHead = csvText.split(/\r?\n/).slice(0, 8).join('|').toLowerCase();
-    if (lowerHead.includes('open date')) {
-      fallbackAcct = roles.taxPrimaryP4 || 'ACCT-TAX-01';
-    } else if (lowerHead.includes('acquired')) {
-      fallbackAcct = roles.taxDcaFrac || 'ACCT-TAX-02';
-    } else {
-      fallbackAcct = roles.taxDcaFrac || 'ACCT-TAX-02';
-    }
-  }
-  const hintFileName = `${fallbackAcct.replace(/-/g, '_')}_Lots_${fallbackTicker || 'VTI'}.csv`;
-  const parsed = parseCustodianLotCsv(csvText, p.fileName || hintFileName);
+  const parsed = parseCustodianLotCsv(csvText, p.fileName || '', {
+    accounts,
+    holdings,
+    accountIdOverride: p.accountIdOverride,
+    tickerOverride: p.tickerOverride
+  });
   if (!parsed || !Array.isArray(parsed.lots) || parsed.lots.length === 0) {
+    const errTxt = 'Could not find valid lot rows (paste your full Fidelity "Acquired + Quantity + Cost Basis Total" or Schwab "Open Date + Quantity + Cost Basis" export, including its header rows; if pasting rows only, choose the Account and Ticker above).';
     return {
       ok: false,
       dryRun,
       format: parsed ? parsed.format : 'UNRECOGNIZED',
-      error: 'Could not find valid lot rows (need Fidelity "Acquired + Quantity + Cost Basis Total" or Schwab "Open Date + Quantity + Cost Basis").',
+      error: typeof scrubRawAccountNumbersInText === 'function' ? scrubRawAccountNumbersInText(errTxt) : errTxt,
       groups: []
     };
   }
 
-  // Group lots cleanly with explicit overrides applied
+  // Group resolved lots cleanly by (accountId, ticker)
   const grouped = {};
   for (const lot of parsed.lots) {
-    const acctId = String(p.accountIdOverride || lot.accountId || fallbackAcct).trim();
-    const tkr = String(p.tickerOverride || lot.ticker || fallbackTicker).trim().toUpperCase();
+    const acctId = String(lot.accountId || '').trim();
+    const tkr = String(lot.ticker || '').trim().toUpperCase();
     const normalizedLot = Object.assign({}, lot, { accountId: acctId, ticker: tkr });
     const gk = `${acctId}::${tkr}`;
     if (!grouped[gk]) grouped[gk] = { accountId: acctId, ticker: tkr, lots: [] };
@@ -3408,19 +3535,21 @@ function previewAndApplyPastedCustodianLotCsv(params) {
     } catch (e) { }
   }
 
-  const summary = groups.map(g =>
+  const summaryRaw = groups.map(g =>
     `${g.accountId} ${g.ticker}: ${g.priorLotCount} lots (${g.priorShares} sh) -> ${g.csvLotCount} lots (${g.csvShares} sh, Delta ${g.shareDelta >= 0 ? '+' : ''}${g.shareDelta} sh)${g.preserved1091dCount > 0 ? ` [Preserved ${g.preserved1091dCount} §1091(d) lot(s)]` : ''}${g.fifoAnomaly ? ' [⚠️ FIFO ANOMALY DETECTED]' : ''}`
   ).join(' | ');
+  const fullSummaryRaw = `[${dryRun ? 'DRY-RUN PREVIEW' : 'APPLIED'} | ${parsed.format}] ${summaryRaw}`;
 
   return {
     ok: groups.length > 0,
     dryRun,
     format: parsed.format,
+    preambleMeta: parsed.preambleMeta || null,
     groups,
     totalCsvLots,
     preserved1091dCount: totalPreserved1091d,
     reconPostApply,
-    summary: `[${dryRun ? 'DRY-RUN PREVIEW' : 'APPLIED'} | ${parsed.format}] ${summary}`
+    summary: typeof scrubRawAccountNumbersInText === 'function' ? scrubRawAccountNumbersInText(fullSummaryRaw) : fullSummaryRaw
   };
 }
 

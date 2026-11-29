@@ -1,4 +1,4 @@
-# 02 — Operator Playbook & Standard Operating Procedures (SOPs) (`v3.13.0`)
+# 02 — Operator Playbook & Standard Operating Procedures (SOPs) (`v3.13.1`)
 
 **Purpose:** Plain-English, step-by-step checklists for running Portfolio OS day-to-day. Most weeks require **0–5 minutes** total.
 

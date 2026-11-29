@@ -116,10 +116,10 @@ function evaluateOperatorNextSteps(params) {
       code: 'SHARE_OR_CASH_MISMATCH',
       severity: 'CRITICAL',
       title: `Reconciliation Mismatch on ${posList.join(', ')}`,
-      fixWhere: 'Action Cockpit -> Paste Custodian Lot CSV Drawer (or Menu #7)',
+      fixWhere: '⚡ Cockpit -> Quick Fix: Paste Custodian Lot CSV',
       steps: [
-        `Download fresh Lot Details CSV from your brokerage for ${posList.join(', ')}.`,
-        'Paste the CSV directly into "Quick Fix: Paste Custodian Lot CSV" in the Action Cockpit -> click Preview -> Apply CSV.',
+        `Download fresh Lot Details CSV from your brokerage for ${posList.join(', ')} (Fidelity: Positions -> click ticker -> Purchase History -> Download | Schwab: Positions -> Lot Details -> Export).`,
+        'Paste the full exported CSV directly into ⚡ Cockpit -> "Quick Fix: Paste Custodian Lot CSV" (or use All tools -> Sync, CSVs & Backups -> Import dropped brokerage lot CSVs), then click Preview Diff -> Apply CSV.',
         'Verify the Dashboard banner flips green (0 mismatches).'
       ]
     });
@@ -240,7 +240,7 @@ function evaluateOperatorNextSteps(params) {
           taxPackStatus: taxPackStatus.status,
           warnings,
           headline: `🟠 ${dueWaveItem.waveTitle || dueWaveItem.targetTicker} PAST DUE (${dueWaveItem.tradeDate || 'Scheduled Date'}) — verify fills on Tab 09 Fill Recap before placing anything ($${remUsd} remaining)`,
-          whereToGoFirst: '09_Staged_Deployment_Plan -> Fill Recap (or Menu #6 / #7 Sync)',
+          whereToGoFirst: '09_Staged_Deployment_Plan -> Fill Recap (or Sync brokerage balances now / Import dropped CSVs)',
           estimatedMinutes: 5,
           suppressExecutionCards: false,
           blockers: [],
@@ -249,7 +249,7 @@ function evaluateOperatorNextSteps(params) {
           nextFutureWave,
           steps: [
             'Check Tab 09_Staged_Deployment_Plan Fill Recap and Tab 03_Holdings_&_Lots BEFORE placing any duplicate orders.',
-            'If trades were already placed at your brokerage, run SimpleFIN Sync (Menu #6) or Paste Custodian Lot CSV so Tab 03 reflects settled fills and auto-completes the wave.',
+            'If trades were already placed at your brokerage, run "Sync brokerage balances now" or paste your Custodian Lot CSV in ⚡ Cockpit so Tab 03 reflects settled fills and auto-completes the wave.',
             `Only if remaining cash ($${remUsd}) is confirmed uninvested, regenerate fresh Staged Wave Tickets between 10:00–11:30 AM ET.`
           ],
           summary: `STATE=ACTION_DUE_TODAY (OVERDUE_VERIFY_FILLS) -> Verify Tab 09 Fill Recap ($${remUsd} remaining)`
@@ -704,6 +704,9 @@ function computeWeeklyActionList(params) {
     const mLabel = blk.code === 'SPECID_90D_OVERDUE'
       ? menuLbl('CONFIRM_SPECID', 'Confirm brokerage SpecID settings')
       : (blk.code === 'SELL_UNRECONCILED' ? menuLbl('RECONCILE_SALE', "Record a sale's gain/loss") : menuLbl('COCKPIT', '⚡ Cockpit'));
+    const blkHandler = blk.code === 'SHARE_OR_CASH_MISMATCH'
+      ? 'menuOpenActionCockpit'
+      : (blk.code === 'SPECID_90D_OVERDUE' ? 'menuConfirmSpecIdAudit' : (blk.code === 'SELL_UNRECONCILED' ? 'menuReconcileUnreconciledSale' : ''));
     const tgtKey = targetByCode[blk.code] || 'STATUS_BANNER';
     items.push({
       stepId: 'BLOCKER_' + String(blk.code || (i + 1)),
@@ -717,7 +720,7 @@ function computeWeeklyActionList(params) {
       timeEstimateMin: 3,
       targetKey: tgtKey,
       targetLabel: (CONFIG.NAMED_TARGETS && CONFIG.NAMED_TARGETS[tgtKey] && CONFIG.NAMED_TARGETS[tgtKey].label) || 'Status Check',
-      actionHandler: '',
+      actionHandler: blkHandler,
       friendlyAccountName: String(blk.fixWhere || 'Account Safety'),
       item: null
     });

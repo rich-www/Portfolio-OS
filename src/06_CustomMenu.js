@@ -94,7 +94,7 @@ function getPortfolioOsMenuSpec(options) {
         { label: lbl('PREVIEW_UPGRADE_DIFF', 'Preview upgrade impact (shadow diff)'), handler: 'menuPreviewShadowUpgradeDiff' },
         { label: lbl('LOAD_DEMO_HOUSEHOLD', 'Load 5-min synthetic demo household'), handler: 'menuLoadSyntheticDemoHousehold' },
         { label: lbl('SANITIZE_PUBLIC_COPY', 'Sanitize copy as public template'), handler: 'menuSanitizeCopyAsPublicTemplate' },
-        { label: lbl('RUN_CORE_TESTS', 'Run core acceptance suite (T1-T189)'), handler: 'menuRunAcceptanceTests' },
+        { label: lbl('RUN_CORE_TESTS', 'Run core acceptance suite (T1-T190)'), handler: 'menuRunAcceptanceTests' },
         { label: lbl('RUN_INGESTION_TESTS', 'Run ingestion acceptance tests (I-1 to I-12)'), handler: 'menuRunIngestionTests' },
         { label: lbl('BUILD_RESET_WORKBOOK', 'Build / reset workbook structure'), handler: 'buildWorkbookStructure' }
       ]
@@ -1009,6 +1009,15 @@ function buildActionCockpitHtml(params) {
     `;
   }).join('') || '<div style="font-size:12px; color:#6b7280;">All cash deployed ($0 waiting). You are all caught up!</div>';
 
+  const csvDrawerOpen = Array.isArray(conductor.blockers) && conductor.blockers.some(b => b && b.code === 'SHARE_OR_CASH_MISMATCH');
+  const taxableCsvAccounts = accountsList.filter(a => a && a.accountId && (typeof normalizeTaxBucket !== 'function' || normalizeTaxBucket(a.taxBucket || 'Taxable') === 'Taxable'));
+  const csvAcctOptionsHtml = (taxableCsvAccounts.length > 0 ? taxableCsvAccounts : accountsList)
+    .filter(a => a && a.accountId)
+    .map(a => {
+      const safeId = scrubRawAccountNumbersInText(String(a.accountId));
+      const safeName = scrubRawAccountNumbersInText(String(a.accountName || a.accountId));
+      return `<option value="${esc(safeId)}">${esc(safeId)} (${esc(safeName)})</option>`;
+    }).join('');
   const wrongLotHtml = wrongLot.hasWrongLotAlert
     ? `<div style="background:#f4cccc; color:#990000; padding:8px; border-radius:4px; font-size:11.5px; margin-bottom:10px; font-weight:bold;">🚨 ${esc(wrongLot.summary)}</div>`
     : '';
@@ -1039,10 +1048,19 @@ function buildActionCockpitHtml(params) {
       <div id="beginnerCardOut" style="display:none; margin:6px 0;"></div>
       <pre id="ticketOut" style="display:none; white-space:pre-wrap; font-size:10.5px; background:#f8fafc; border:1px solid #cbd5e1; padding:7px; border-radius:4px; margin:6px 0;"></pre>
 
-      <details style="margin:8px 0; border:1px solid #e5e7eb; border-radius:4px; padding:6px; background:#f8fafc;">
+      <details${csvDrawerOpen ? ' open' : ''} style="margin:8px 0; border:1px solid ${csvDrawerOpen ? '#dc2626' : '#e5e7eb'}; border-radius:4px; padding:6px; background:#f8fafc;">
         <summary style="font-weight:bold; color:#1b365d; cursor:pointer; font-size:11.5px;">🧩 Quick Fix: Paste Custodian Lot CSV</summary>
-        <div style="font-size:10.5px; color:#4b5563; margin:4px 0;">Paste Fidelity or Schwab Lot Details CSV below to fix a share mismatch in 20 seconds (§ 1091(d) preserved).</div>
-        <textarea id="csvPasteBox" rows="4" placeholder="Account,Symbol,Date Acquired,Quantity,Cost Basis Total..." style="width:100%; box-sizing:border-box; font-size:10.5px; padding:4px;"></textarea>
+        <div style="font-size:10.5px; color:#4b5563; margin:4px 0;">
+          <strong>How to download:</strong> Fidelity (Positions &rarr; click ticker &rarr; Purchase History &rarr; Download) &bull; Schwab (Positions &rarr; Lot Details &rarr; Export). Paste the full file as-is &mdash; preamble headers, disclaimers &amp; &sect; 1091(d) tax basis adjustments are handled automatically.
+        </div>
+        <div style="display:flex; gap:4px; margin:4px 0;">
+          <select id="csvAcctOverride" style="flex:1; font-size:10.5px; padding:3px;">
+            <option value="">Account: Auto-detect from CSV</option>
+            ${csvAcctOptionsHtml}
+          </select>
+          <input id="csvTickerOverride" type="text" placeholder="Ticker: Auto" style="width:76px; font-size:10.5px; padding:3px; text-transform:uppercase;" />
+        </div>
+        <textarea id="csvPasteBox" rows="4" placeholder='VTI (VANGUARD TOTAL STOCK MARKET ETF)&#10;"Acquired","Term","Basket","$ Total gain/loss","% Total gain/loss","Current value","Quantity","Average cost basis","Cost basis total"' style="width:100%; box-sizing:border-box; font-size:10.5px; padding:4px;"></textarea>
         <div style="display:flex; gap:6px; margin-top:4px;">
           <button onclick="previewCsv()" style="font-size:11px; padding:3px 8px; background:#334e68; color:#fff; border:none; border-radius:3px; cursor:pointer;">Preview Diff</button>
           <button onclick="applyCsv()" style="font-size:11px; padding:3px 8px; background:#15803d; color:#fff; border:none; border-radius:3px; cursor:pointer;">Apply CSV</button>
@@ -1111,11 +1129,23 @@ function buildActionCockpitHtml(params) {
       }
       function previewCsv() {
         var csv = document.getElementById('csvPasteBox').value || '';
-        google.script.run.withSuccessHandler(function(msg){ document.getElementById('csvOut').innerText = msg; }).cockpitPreviewLotCsv(csv);
+        var acct = (document.getElementById('csvAcctOverride') && document.getElementById('csvAcctOverride').value) || '';
+        var tkr = (document.getElementById('csvTickerOverride') && document.getElementById('csvTickerOverride').value) || '';
+        google.script.run.withSuccessHandler(function(msg){ document.getElementById('csvOut').innerText = msg; }).cockpitPreviewLotCsv(csv, acct, tkr);
       }
       function applyCsv() {
         var csv = document.getElementById('csvPasteBox').value || '';
-        google.script.run.withSuccessHandler(function(msg){ document.getElementById('csvOut').innerText = msg; }).cockpitApplyLotCsv(csv);
+        var acct = (document.getElementById('csvAcctOverride') && document.getElementById('csvAcctOverride').value) || '';
+        var tkr = (document.getElementById('csvTickerOverride') && document.getElementById('csvTickerOverride').value) || '';
+        google.script.run.withSuccessHandler(function(msg){
+          var outEl = document.getElementById('csvOut');
+          if (String(msg || '').indexOf('[APPLIED') === 0) {
+            outEl.innerText = msg + ' — Refreshing Cockpit...';
+            setTimeout(function(){ google.script.run.menuOpenActionCockpit(); }, 600);
+          } else {
+            outEl.innerText = msg;
+          }
+        }).cockpitApplyLotCsv(csv, acct, tkr);
       }
       function runDivDustRadar() {
         document.getElementById('radarOut').innerText = 'Scanning 35d ETF calendar & account dust...';
@@ -1163,13 +1193,13 @@ function cockpitPreviewBeginnerOrderCard(accountId, deployableCash) {
   return (res && res.beginnerCard && res.beginnerCard.html) ? res.beginnerCard.html : res.copyPasteTicketText;
 }
 
-function cockpitPreviewLotCsv(csvText) {
-  const res = previewAndApplyPastedCustodianLotCsv({ csvText, dryRun: true });
+function cockpitPreviewLotCsv(csvText, accountIdOverride, tickerOverride) {
+  const res = previewAndApplyPastedCustodianLotCsv({ csvText, accountIdOverride, tickerOverride, dryRun: true });
   return res.ok ? res.summary : (res.error || 'Could not parse CSV.');
 }
 
-function cockpitApplyLotCsv(csvText) {
-  const res = previewAndApplyPastedCustodianLotCsv({ csvText, dryRun: false });
+function cockpitApplyLotCsv(csvText, accountIdOverride, tickerOverride) {
+  const res = previewAndApplyPastedCustodianLotCsv({ csvText, accountIdOverride, tickerOverride, dryRun: false });
   return res.ok ? res.summary : (res.error || 'Could not apply CSV.');
 }
 

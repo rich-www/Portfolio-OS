@@ -10,7 +10,7 @@
 var __POS_UNIT_TEST_ISOLATION__ = false;
 
 const CONFIG = {
-  VERSION: '3.13.0',
+  VERSION: '3.13.1',
   SCHEMA_VERSION: 3,
   POLICY_VERSION: '1.4.8',
   LAST_UPDATED: '2026-11-29',
@@ -16410,7 +16410,7 @@ function getPortfolioOsMenuSpec(options) {
         { label: lbl('PREVIEW_UPGRADE_DIFF', 'Preview upgrade impact (shadow diff)'), handler: 'menuPreviewShadowUpgradeDiff' },
         { label: lbl('LOAD_DEMO_HOUSEHOLD', 'Load 5-min synthetic demo household'), handler: 'menuLoadSyntheticDemoHousehold' },
         { label: lbl('SANITIZE_PUBLIC_COPY', 'Sanitize copy as public template'), handler: 'menuSanitizeCopyAsPublicTemplate' },
-        { label: lbl('RUN_CORE_TESTS', 'Run core acceptance suite (T1-T189)'), handler: 'menuRunAcceptanceTests' },
+        { label: lbl('RUN_CORE_TESTS', 'Run core acceptance suite (T1-T190)'), handler: 'menuRunAcceptanceTests' },
         { label: lbl('RUN_INGESTION_TESTS', 'Run ingestion acceptance tests (I-1 to I-12)'), handler: 'menuRunIngestionTests' },
         { label: lbl('BUILD_RESET_WORKBOOK', 'Build / reset workbook structure'), handler: 'buildWorkbookStructure' }
       ]
@@ -17325,6 +17325,15 @@ function buildActionCockpitHtml(params) {
     `;
   }).join('') || '<div style="font-size:12px; color:#6b7280;">All cash deployed ($0 waiting). You are all caught up!</div>';
 
+  const csvDrawerOpen = Array.isArray(conductor.blockers) && conductor.blockers.some(b => b && b.code === 'SHARE_OR_CASH_MISMATCH');
+  const taxableCsvAccounts = accountsList.filter(a => a && a.accountId && (typeof normalizeTaxBucket !== 'function' || normalizeTaxBucket(a.taxBucket || 'Taxable') === 'Taxable'));
+  const csvAcctOptionsHtml = (taxableCsvAccounts.length > 0 ? taxableCsvAccounts : accountsList)
+    .filter(a => a && a.accountId)
+    .map(a => {
+      const safeId = scrubRawAccountNumbersInText(String(a.accountId));
+      const safeName = scrubRawAccountNumbersInText(String(a.accountName || a.accountId));
+      return `<option value="${esc(safeId)}">${esc(safeId)} (${esc(safeName)})</option>`;
+    }).join('');
   const wrongLotHtml = wrongLot.hasWrongLotAlert
     ? `<div style="background:#f4cccc; color:#990000; padding:8px; border-radius:4px; font-size:11.5px; margin-bottom:10px; font-weight:bold;">🚨 ${esc(wrongLot.summary)}</div>`
     : '';
@@ -17355,10 +17364,19 @@ function buildActionCockpitHtml(params) {
       <div id="beginnerCardOut" style="display:none; margin:6px 0;"></div>
       <pre id="ticketOut" style="display:none; white-space:pre-wrap; font-size:10.5px; background:#f8fafc; border:1px solid #cbd5e1; padding:7px; border-radius:4px; margin:6px 0;"></pre>
 
-      <details style="margin:8px 0; border:1px solid #e5e7eb; border-radius:4px; padding:6px; background:#f8fafc;">
+      <details${csvDrawerOpen ? ' open' : ''} style="margin:8px 0; border:1px solid ${csvDrawerOpen ? '#dc2626' : '#e5e7eb'}; border-radius:4px; padding:6px; background:#f8fafc;">
         <summary style="font-weight:bold; color:#1b365d; cursor:pointer; font-size:11.5px;">🧩 Quick Fix: Paste Custodian Lot CSV</summary>
-        <div style="font-size:10.5px; color:#4b5563; margin:4px 0;">Paste Fidelity or Schwab Lot Details CSV below to fix a share mismatch in 20 seconds (§ 1091(d) preserved).</div>
-        <textarea id="csvPasteBox" rows="4" placeholder="Account,Symbol,Date Acquired,Quantity,Cost Basis Total..." style="width:100%; box-sizing:border-box; font-size:10.5px; padding:4px;"></textarea>
+        <div style="font-size:10.5px; color:#4b5563; margin:4px 0;">
+          <strong>How to download:</strong> Fidelity (Positions &rarr; click ticker &rarr; Purchase History &rarr; Download) &bull; Schwab (Positions &rarr; Lot Details &rarr; Export). Paste the full file as-is &mdash; preamble headers, disclaimers &amp; &sect; 1091(d) tax basis adjustments are handled automatically.
+        </div>
+        <div style="display:flex; gap:4px; margin:4px 0;">
+          <select id="csvAcctOverride" style="flex:1; font-size:10.5px; padding:3px;">
+            <option value="">Account: Auto-detect from CSV</option>
+            ${csvAcctOptionsHtml}
+          </select>
+          <input id="csvTickerOverride" type="text" placeholder="Ticker: Auto" style="width:76px; font-size:10.5px; padding:3px; text-transform:uppercase;" />
+        </div>
+        <textarea id="csvPasteBox" rows="4" placeholder='VTI (VANGUARD TOTAL STOCK MARKET ETF)&#10;"Acquired","Term","Basket","$ Total gain/loss","% Total gain/loss","Current value","Quantity","Average cost basis","Cost basis total"' style="width:100%; box-sizing:border-box; font-size:10.5px; padding:4px;"></textarea>
         <div style="display:flex; gap:6px; margin-top:4px;">
           <button onclick="previewCsv()" style="font-size:11px; padding:3px 8px; background:#334e68; color:#fff; border:none; border-radius:3px; cursor:pointer;">Preview Diff</button>
           <button onclick="applyCsv()" style="font-size:11px; padding:3px 8px; background:#15803d; color:#fff; border:none; border-radius:3px; cursor:pointer;">Apply CSV</button>
@@ -17427,11 +17445,23 @@ function buildActionCockpitHtml(params) {
       }
       function previewCsv() {
         var csv = document.getElementById('csvPasteBox').value || '';
-        google.script.run.withSuccessHandler(function(msg){ document.getElementById('csvOut').innerText = msg; }).cockpitPreviewLotCsv(csv);
+        var acct = (document.getElementById('csvAcctOverride') && document.getElementById('csvAcctOverride').value) || '';
+        var tkr = (document.getElementById('csvTickerOverride') && document.getElementById('csvTickerOverride').value) || '';
+        google.script.run.withSuccessHandler(function(msg){ document.getElementById('csvOut').innerText = msg; }).cockpitPreviewLotCsv(csv, acct, tkr);
       }
       function applyCsv() {
         var csv = document.getElementById('csvPasteBox').value || '';
-        google.script.run.withSuccessHandler(function(msg){ document.getElementById('csvOut').innerText = msg; }).cockpitApplyLotCsv(csv);
+        var acct = (document.getElementById('csvAcctOverride') && document.getElementById('csvAcctOverride').value) || '';
+        var tkr = (document.getElementById('csvTickerOverride') && document.getElementById('csvTickerOverride').value) || '';
+        google.script.run.withSuccessHandler(function(msg){
+          var outEl = document.getElementById('csvOut');
+          if (String(msg || '').indexOf('[APPLIED') === 0) {
+            outEl.innerText = msg + ' — Refreshing Cockpit...';
+            setTimeout(function(){ google.script.run.menuOpenActionCockpit(); }, 600);
+          } else {
+            outEl.innerText = msg;
+          }
+        }).cockpitApplyLotCsv(csv, acct, tkr);
       }
       function runDivDustRadar() {
         document.getElementById('radarOut').innerText = 'Scanning 35d ETF calendar & account dust...';
@@ -17479,13 +17509,13 @@ function cockpitPreviewBeginnerOrderCard(accountId, deployableCash) {
   return (res && res.beginnerCard && res.beginnerCard.html) ? res.beginnerCard.html : res.copyPasteTicketText;
 }
 
-function cockpitPreviewLotCsv(csvText) {
-  const res = previewAndApplyPastedCustodianLotCsv({ csvText, dryRun: true });
+function cockpitPreviewLotCsv(csvText, accountIdOverride, tickerOverride) {
+  const res = previewAndApplyPastedCustodianLotCsv({ csvText, accountIdOverride, tickerOverride, dryRun: true });
   return res.ok ? res.summary : (res.error || 'Could not parse CSV.');
 }
 
-function cockpitApplyLotCsv(csvText) {
-  const res = previewAndApplyPastedCustodianLotCsv({ csvText, dryRun: false });
+function cockpitApplyLotCsv(csvText, accountIdOverride, tickerOverride) {
+  const res = previewAndApplyPastedCustodianLotCsv({ csvText, accountIdOverride, tickerOverride, dryRun: false });
   return res.ok ? res.summary : (res.error || 'Could not apply CSV.');
 }
 
@@ -18363,7 +18393,8 @@ function runAllAcceptanceTests(headless) {
       _runIsolatedTest('T186', 'R312-06: Archetype Slot Enforcement (BOGLEHEAD_3_FUND Never Emits AVDV)', _testT186_R31206ArchetypeSlotEnforcementNoAvdv),
       _runIsolatedTest('T187', 'R312-07: Neutral Source Defaults & Local Household Override Isolation', _testT187_R31207NeutralDefaultsAndLocalOverride),
       _runIsolatedTest('T188', 'R312-08: Mobile Web App Fail-Closed Auth (Token/Blank Email/Mismatch/Const-Time)', _testT188_R31208MobileWebAppFailClosedAuth),
-      _runIsolatedTest('T189', 'R312-09: FEAT-22 ST/LT Netting & 2026 Bronze/Catastrophic Exchange HSA Rule', _testT189_R31209StLtNettingAnd2026BronzeExchangeHsa)
+      _runIsolatedTest('T189', 'R312-09: FEAT-22 ST/LT Netting & 2026 Bronze/Catastrophic Exchange HSA Rule', _testT189_R31209StLtNettingAnd2026BronzeExchangeHsa),
+      _runIsolatedTest('T190', 'UX-ITER-02: Native Fidelity/Schwab Preamble Lot CSV Auto-Match & Cockpit Drawer UX', _testT190_UxIter02NativeCustodianLotCsvPreambleAndCockpitDrawer)
     ];
   } finally {
     __POS_UNIT_TEST_ISOLATION__ = false;
@@ -25635,6 +25666,85 @@ function _testT189_R31209StLtNettingAnd2026BronzeExchangeHsa() {
   };
 }
 
+function _testT190_UxIter02NativeCustodianLotCsvPreambleAndCockpitDrawer() {
+  const accounts = [
+    { accountId: 'TAX-BRK-00', accountName: 'Brokerage Joint', custodian: 'Fidelity', accountNumber: '...0000', taxBucket: 'Taxable', fractionalSupported: true, phase0Cleared: true },
+    { accountId: 'ACCT-TAX-01', accountName: 'Schwab Joint', custodian: 'Schwab', accountNumber: '...0003', taxBucket: 'Taxable', fractionalSupported: false, phase0Cleared: true }
+  ];
+  const holdings = [
+    Object.assign(_mockHolding('TAX-BRK-00', 'Taxable', 'VTI', 'EQ_US_CORE', 350, 340, 100), {
+      shares: 1.0,
+      reconciliationStatus: 'SHARE_MISMATCH_ALERT'
+    })
+  ];
+  const fidNativeCsv = [
+    '\uFEFFVTI (VANGUARD INDEX FUNDS VANGUARD MORNINGSTAR TOTAL STOCK MARKET ETF)',
+    'X00000000 (Brokerage Joint)',
+    '',
+    '"Acquired","Term","Basket","$ Total gain/loss","% Total gain/loss","Current value","Quantity","Average cost basis","Cost basis total"',
+    '"11/23/2026","Short","CORE_BASKET","+$2.44","+1.87%","$132.62","0.369","$352.79","$130.18"',
+    '"11/23/2026","Short","CORE_BASKET","+$13.24","+1.88%","$718.80","2","$352.78","$705.56"',
+    '"The data and information in this spreadsheet is provided to you solely for your use."',
+    '"Brokerage services are provided by Fidelity Brokerage Services LLC."',
+    '"Date downloaded Nov-29-2026 2:56 p.m ET"'
+  ].join('\n');
+
+  const parsedFid = parseCustodianLotCsv(fidNativeCsv, 'PositionHistory.csv', { accounts, holdings });
+  const dryFid = previewAndApplyPastedCustodianLotCsv({ csvText: fidNativeCsv, accounts, holdings, dryRun: true });
+
+  const schwNativeCsv = [
+    '"VXUS Lot Details for ...0003 as of 11/29/2026"',
+    '"Open Date","Quantity","Cost Basis"',
+    '"05/01/2025","15","1200.00"',
+    '"Total","","1200.00"'
+  ].join('\n');
+  const parsedSchw = parseCustodianLotCsv(schwNativeCsv, 'SchwabExport.csv', { accounts, holdings });
+
+  const cockpit = buildActionCockpitHtml({
+    accounts,
+    holdings,
+    txns: [],
+    isPhase4Active: false,
+    health: { status: 'CRITICAL', bannerBadge: 'RED', checks: [] },
+    recon: { reconBlockActive: true, affectedPositions: ['TAX-BRK-00 VTI'] }
+  });
+
+  const fidOk = Boolean(
+    parsedFid && parsedFid.format === 'FIDELITY' &&
+    parsedFid.lots.length === 2 &&
+    parsedFid.lots[0].accountId === 'TAX-BRK-00' &&
+    parsedFid.lots[0].ticker === 'VTI' &&
+    parsedFid.lots[0].acquisitionDate === '2026-11-23' &&
+    Math.abs(parsedFid.lots[0].shares - 0.369) < 1e-6 &&
+    dryFid.ok && dryFid.groups[0].accountId === 'TAX-BRK-00' &&
+    dryFid.groups[0].ticker === 'VTI' &&
+    Math.abs(dryFid.groups[0].csvShares - 2.369) < 1e-6 &&
+    !dryFid.summary.includes('X00000000')
+  );
+  const schwOk = Boolean(
+    parsedSchw && parsedSchw.format === 'SCHWAB' &&
+    parsedSchw.lots.length === 1 &&
+    parsedSchw.lots[0].accountId === 'ACCT-TAX-01' &&
+    parsedSchw.lots[0].ticker === 'VXUS'
+  );
+  const uiOk = Boolean(
+    cockpit && cockpit.zeroPiiClean &&
+    cockpit.html.includes('<details open') &&
+    cockpit.html.includes('"Acquired","Term"') &&
+    !cockpit.html.includes('Account,Symbol,Date Acquired') &&
+    !cockpit.html.includes('Menu #')
+  );
+
+  const passed = fidOk && schwOk && uiOk;
+  return {
+    id: 'T190',
+    name: 'UX-ITER-02: Native Fidelity/Schwab Preamble Lot CSV Auto-Match & Cockpit Drawer UX',
+    passed,
+    expected: 'FidNative=TAX-BRK-00 VTI 2 lots (2.369sh), SchwNative=ACCT-TAX-01 VXUS, DrawerOpen=true, NoMenuNum',
+    actual: `FidOk=${fidOk}(${dryFid.groups[0] ? dryFid.groups[0].accountId + ':' + dryFid.groups[0].csvShares : 'ERR'}), SchwOk=${schwOk}, UiOk=${uiOk}`
+  };
+}
+
 function _displayTestResultsModal(results) {
   const ui = SpreadsheetApp.getUi();
   const allPassed = results.every(r => r.passed);
@@ -26757,7 +26867,7 @@ function verifyTaxableShareTotals(holdingsSheet, matchedSfAccounts, dashboardShe
         .setFontColor('#7f6000');
     } else if (specIdAudit.isBlocked) {
       bannerRange
-        .setValue(`TLH BLOCKED: ${specIdAudit.reason}\nCONFIRM FID/SCHW SPECID SETTINGS\nVIA MENU #14`)
+        .setValue(`TLH BLOCKED: ${specIdAudit.reason}\nCONFIRM FID/SCHW SPECID SETTINGS\nVIA ⚙️ Settings & help -> Confirm brokerage SpecID settings`)
         .setBackground(CONFIG.COLORS.ALERT_AMBER)
         .setFontColor('#7f6000');
     } else {
@@ -26945,7 +27055,8 @@ function processCustodianLotDrops() {
       }
 
       const csvText = file.getBlob().getDataAsString();
-      const parsed = parseCustodianLotCsv(csvText, fileName);
+      const accountsList = Object.values(accountLookup.byAccountId || {});
+      const parsed = parseCustodianLotCsv(csvText, fileName, { accounts: accountsList });
       if (!parsed || parsed.lots.length === 0) continue;
 
       // Group lots by (Account_ID, Ticker) and perform scoped replace
@@ -26999,20 +27110,23 @@ function processCustodianLotDrops() {
 }
 
 /**
- * Parses Schwab or Fidelity Lot Details CSV (supports real Fidelity Basket CSV + standard Schwab/Fidelity exports)
+ * Parses Schwab or Fidelity Lot Details CSV/TSV (supports native multi-line Fidelity/Schwab preambles,
+ * browser table tab-pasting, disclaimers/timestamps, and standard template exports).
  */
-function parseCustodianLotCsv(csvText, fileName) {
-  const lines = csvText.split(/\r?\n/).filter(l => l.trim().length > 0);
+function parseCustodianLotCsv(csvText, fileName, options) {
+  const opts = options || {};
+  const cleanedText = String(csvText || '').replace(/^\uFEFF/, '');
+  const lines = cleanedText.split(/\r?\n/).filter(l => l.trim().length > 0);
   if (lines.length < 2) return null;
 
   let headerIdx = -1;
   let format = '';
 
-  for (let i = 0; i < Math.min(lines.length, 10); i++) {
-    const cols = _parseCsvLine(lines[i]).map(c => c.trim());
+  for (let i = 0; i < Math.min(lines.length, 12); i++) {
+    const cols = _parseCsvOrTsvLine(lines[i]).map(c => c.replace(/^\uFEFF/, '').trim());
     const joined = cols.join('|').toLowerCase();
 
-    if (joined.includes('acquired') && joined.includes('cost basis total') && joined.includes('quantity')) {
+    if (joined.includes('acquired') && joined.includes('quantity') && (joined.includes('cost basis total') || joined.includes('average cost basis'))) {
       headerIdx = i;
       format = 'FIDELITY';
       break;
@@ -27027,16 +27141,23 @@ function parseCustodianLotCsv(csvText, fileName) {
       format = 'SCHWAB_TEMPLATE';
       break;
     }
+    if (joined.includes('date acquired') && joined.includes('quantity') && joined.includes('cost basis')) {
+      headerIdx = i;
+      format = 'GENERIC';
+      break;
+    }
   }
 
   if (headerIdx < 0) return null;
 
-  const headers = _parseCsvLine(lines[headerIdx]).map(h => h.trim().toLowerCase());
+  const preambleMeta = _extractLotCsvPreambleMeta(lines.slice(0, headerIdx));
+  const headers = _parseCsvOrTsvLine(lines[headerIdx]).map(h => h.replace(/^\uFEFF/, '').trim().toLowerCase());
   const fileMeta = _extractAccountAndTickerFromFilename(fileName);
+  const hasAccountPool = Array.isArray(opts.accounts) && opts.accounts.length > 0;
   const lots = [];
 
   for (let r = headerIdx + 1; r < lines.length; r++) {
-    const row = _parseCsvLine(lines[r]);
+    const row = _parseCsvOrTsvLine(lines[r]);
     if (row.length < 3) continue;
 
     const getCol = (names) => {
@@ -27048,26 +27169,46 @@ function parseCustodianLotCsv(csvText, fileName) {
     };
 
     const rawAccount = getCol(['account', 'account number']);
-    const accountId = _normalizeAccountId(rawAccount || fileMeta.accountId);
-    const ticker = (getCol(['symbol', 'ticker']) || fileMeta.ticker || '').toUpperCase();
+    const ticker = String(opts.tickerOverride || getCol(['symbol', 'ticker']) || preambleMeta.ticker || fileMeta.ticker || '').trim().toUpperCase();
     const rawDate = getCol(['acquired', 'date acquired', 'open date', 'acquisition date']);
-    const rawShares = getCol(['quantity', 'shares']);
-    const rawBasis = getCol(['cost basis total', 'total cost basis', 'cost basis']);
+    const acqDate = _normalizeCsvDate(rawDate);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(acqDate)) continue;
 
-    if (!accountId || !ticker || !rawShares || !isCorePolicyTicker(ticker)) continue;
+    const rawShares = getCol(['quantity', 'shares']);
     const shares = _parseNumeric(rawShares);
     if (isNaN(shares) || shares <= 0) continue;
+
+    if (!ticker || !isCorePolicyTicker(ticker)) continue;
+
+    const accountId = hasAccountPool
+      ? _resolveLotCsvTargetAccount(opts.accounts, {
+        accountIdOverride: opts.accountIdOverride,
+        rowAccount: rawAccount,
+        preambleAccountToken: preambleMeta.rawAccountToken,
+        fileAccountId: fileMeta.accountId,
+        format,
+        ticker,
+        holdings: opts.holdings
+      })
+      : _normalizeAccountId(opts.accountIdOverride || rawAccount || fileMeta.accountId);
+    if (!accountId) continue;
+
+    const rawBasis = getCol(['cost basis total', 'total cost basis', 'cost basis']);
+    const avgBasis = getCol(['average cost basis', 'cost/share', 'cost basis per share']);
+    const costBasisTotal = rawBasis
+      ? _parseNumeric(rawBasis)
+      : (avgBasis ? fromCents(toCents(shares * _parseNumeric(avgBasis))) : 0);
 
     lots.push({
       accountId: accountId,
       ticker: ticker,
-      acquisitionDate: _normalizeCsvDate(rawDate),
+      acquisitionDate: acqDate,
       shares: shares,
-      costBasisTotal: _parseNumeric(rawBasis)
+      costBasisTotal: costBasisTotal
     });
   }
 
-  return { format, lots };
+  return { format, preambleMeta, lots };
 }
 
 /**
@@ -27394,6 +27535,116 @@ function _getLedgerShareTotalsByAccount(holdingsSheet, accountId) {
   return totals;
 }
 
+function _parseCsvOrTsvLine(line) {
+  const str = String(line || '');
+  if (str.includes('\t') && !str.includes(',')) {
+    return str.split('\t').map(v => v.trim());
+  }
+  return _parseCsvLine(str);
+}
+
+function _extractLotCsvPreambleMeta(preambleLines) {
+  const res = { ticker: '', rawAccountToken: '', accountLabel: '', custodianHint: '' };
+  if (!Array.isArray(preambleLines)) return res;
+  for (const rawLine of preambleLines) {
+    const clean = String(rawLine || '').replace(/^\uFEFF/, '').trim().replace(/^["']|["']$/g, '').trim();
+    if (!clean) continue;
+    const tkrMatch = clean.match(/^([A-Z]{2,6})\s*\(([^)]+)\)/);
+    if (tkrMatch && typeof isCorePolicyTicker === 'function' && isCorePolicyTicker(tkrMatch[1])) {
+      if (!res.ticker) res.ticker = tkrMatch[1].toUpperCase();
+      continue;
+    }
+    const schwMatch = clean.match(/^([A-Z]{2,6})\s+Lot\s+Details(?:\s+for\s+([^\s,]+))?/i);
+    if (schwMatch && typeof isCorePolicyTicker === 'function' && isCorePolicyTicker(schwMatch[1])) {
+      if (!res.ticker) res.ticker = schwMatch[1].toUpperCase();
+      if (schwMatch[2] && !res.rawAccountToken) res.rawAccountToken = schwMatch[2].trim();
+      if (!res.custodianHint) res.custodianHint = 'Schwab';
+      continue;
+    }
+    const fidAcctMatch = clean.match(/^([A-Za-z0-9*.-]{4,24})\s*\(([^)]+)\)/);
+    if (fidAcctMatch && /\d{2,}/.test(fidAcctMatch[1])) {
+      if (!res.rawAccountToken) res.rawAccountToken = fidAcctMatch[1].trim();
+      if (!res.accountLabel) res.accountLabel = fidAcctMatch[2].trim();
+      if (!res.custodianHint) res.custodianHint = 'Fidelity';
+      continue;
+    }
+    const sfxMatch = clean.match(/(?:\.\.\.|…)(\d{4})\b/);
+    if (sfxMatch && !res.rawAccountToken) {
+      res.rawAccountToken = `...${sfxMatch[1]}`;
+    }
+  }
+  return res;
+}
+
+function _resolveLotCsvTargetAccount(accounts, hints) {
+  const h = hints || {};
+  const list = Array.isArray(accounts) ? accounts.filter(Boolean) : [];
+  if (h.accountIdOverride && String(h.accountIdOverride).trim() && String(h.accountIdOverride).trim().toUpperCase() !== 'AUTO') {
+    return String(h.accountIdOverride).trim();
+  }
+  const directCandidate = _normalizeAccountId(h.rowAccount || h.fileAccountId || '');
+  if (directCandidate) {
+    const exact = list.find(a => a.accountId && a.accountId.toUpperCase() === directCandidate.toUpperCase());
+    if (exact) return exact.accountId;
+    if (!h.rowAccount && h.fileAccountId && list.length === 0) return directCandidate;
+  }
+  const expectedCustodian = h.format === 'FIDELITY' ? 'Fidelity' : (h.format === 'SCHWAB' || h.format === 'SCHWAB_TEMPLATE' ? 'Schwab' : '');
+  const taxableList = list.filter(a => typeof normalizeTaxBucket === 'function' ? normalizeTaxBucket(a.taxBucket) === 'Taxable' : String(a.taxBucket || '').toLowerCase() === 'taxable');
+  const pool = taxableList.length > 0 ? taxableList : list;
+
+  const rawTok = String(h.rowAccount || h.preambleAccountToken || '').trim();
+  const digits = rawTok.replace(/\D/g, '');
+  if (digits.length >= 2) {
+    const custFiltered = expectedCustodian ? pool.filter(a => String(a.custodian || '').toLowerCase() === expectedCustodian.toLowerCase()) : pool;
+    const searchPool = custFiltered.length > 0 ? custFiltered : pool;
+    if (digits.length >= 4) {
+      const last4 = digits.slice(-4);
+      const m4 = searchPool.filter(a => {
+        const acctDigits = String(a.accountNumber || '').replace(/\D/g, '');
+        return acctDigits.length >= 4 && acctDigits.slice(-4) === last4;
+      });
+      if (m4.length === 1) return m4[0].accountId;
+    }
+    const last2 = digits.slice(-2);
+    const m2 = searchPool.filter(a => {
+      const acctDigits = String(a.accountNumber || '').replace(/\D/g, '');
+      const idUp = String(a.accountId || '').toUpperCase();
+      return (acctDigits.length >= 2 && acctDigits.slice(-2) === last2) || idUp.endsWith(`-${last2}`) || idUp.endsWith(`_${last2}`);
+    });
+    if (m2.length === 1) return m2[0].accountId;
+  }
+
+  const targetTicker = String(h.ticker || '').trim().toUpperCase();
+  if (targetTicker && Array.isArray(h.holdings) && h.holdings.length > 0) {
+    const flaggedAcctIds = Array.from(new Set(
+      h.holdings
+        .filter(l => l && String(l.ticker || '').trim().toUpperCase() === targetTicker && l.reconciliationStatus === 'SHARE_MISMATCH_ALERT')
+        .map(l => l.accountId)
+        .filter(Boolean)
+    ));
+    const flaggedPool = expectedCustodian
+      ? flaggedAcctIds.filter(id => {
+        const meta = pool.find(a => a.accountId === id);
+        return meta && String(meta.custodian || '').toLowerCase() === expectedCustodian.toLowerCase();
+      })
+      : flaggedAcctIds;
+    if (flaggedPool.length === 1) return flaggedPool[0];
+    if (flaggedAcctIds.length === 1 && flaggedPool.length === 0) return flaggedAcctIds[0];
+  }
+
+  if (expectedCustodian) {
+    const custTax = pool.filter(a => String(a.custodian || '').toLowerCase() === expectedCustodian.toLowerCase());
+    if (custTax.length === 1) return custTax[0].accountId;
+  }
+
+  if (directCandidate) return directCandidate;
+  if (typeof resolveHouseholdAccountRoles === 'function' && list.length > 0) {
+    const roles = resolveHouseholdAccountRoles(list);
+    return expectedCustodian === 'Schwab' ? (roles.taxPrimaryP4 || 'ACCT-TAX-01') : (roles.taxDcaFrac || 'ACCT-TAX-02');
+  }
+  return expectedCustodian === 'Schwab' ? 'ACCT-TAX-01' : 'ACCT-TAX-02';
+}
+
 function _parseCsvLine(line) {
   const result = [];
   let current = '';
@@ -27711,7 +27962,7 @@ function reconcileTransactionSaleGainLoss(params) {
       `[SALE-RECON:${txnId}] Reconciled ${ticker} (${tradeDateStr}) from ${prevType} -> ${newType} (Realized G/L: ${signedGL}${updAcq ? ', Acq: ' + updAcq : ''})${p.notes ? ' — ' + p.notes : ''}`,
       '',
       '',
-      'Sale Reconciler (Menu #18)'
+      "Sale Reconciler (Record a sale's gain/loss)"
     ]]);
   }
 
@@ -27840,7 +28091,7 @@ function evaluateSystemHealthStatus(params) {
     name: '90d SpecID Disposal Verification',
     status: specStatus,
     metric: `${specLabel} (${specId.daysSinceAudit !== null ? specId.daysSinceAudit + 'd elapsed; last ' + (specId.lastAuditDate || 'NEVER') : 'never audited'})`,
-    target: '<= 90d cadence (Menu #14)'
+    target: '<= 90d (Confirm brokerage SpecID settings)'
   });
 
   // 3. Cash & Share Reconciliation Integrity (ENH-B2)
@@ -27872,7 +28123,7 @@ function evaluateSystemHealthStatus(params) {
     reconMetric = `DISCREPANCY BLOCK (${dCount} position(s)${posNote})`;
   } else if (reconAgeDays === null || reconAgeDays > 35) {
     reconStatus = 'WARN';
-    reconMetric = reconAgeDays === null ? 'No audit logged (Run Menu #21)' : `Due (${reconAgeDays.toFixed(0)}d > 35d)`;
+    reconMetric = reconAgeDays === null ? 'No audit logged (System health & backup)' : `Due (${reconAgeDays.toFixed(0)}d > 35d)`;
   } else {
     reconMetric = `PASS (${reconAgeDays.toFixed(1)}d ago)`;
   }
@@ -27895,7 +28146,7 @@ function evaluateSystemHealthStatus(params) {
     backupMetric = 'Folder ID not set (DRIVE_BACKUP_FOLDER_ID)';
   } else if (backupAgeDays === null || backupAgeDays > 10) {
     backupStatus = 'WARN';
-    backupMetric = backupAgeDays === null ? 'No backup recorded (Run Menu #21)' : `Overdue (${backupAgeDays.toFixed(1)}d > 10d)`;
+    backupMetric = backupAgeDays === null ? 'No backup recorded (System health & backup)' : `Overdue (${backupAgeDays.toFixed(1)}d > 10d)`;
   }
   checks.push({ id: 'HLTH-04', name: 'Weekly Zero-PII JSON Backup', status: backupStatus, metric: backupMetric, target: '<= 7d Sunday 05:00 ET' });
 
@@ -27919,7 +28170,7 @@ function evaluateSystemHealthStatus(params) {
       trigMetric = `Missing ${missing.length}: ${missing.join(', ')}`;
     }
   }
-  checks.push({ id: 'HLTH-05', name: 'Scheduled Trigger Watchdog', status: trigStatus, metric: trigMetric, target: '4/4 Installed (Menu #10)' });
+  checks.push({ id: 'HLTH-05', name: 'Scheduled Trigger Watchdog', status: trigStatus, metric: trigMetric, target: '4/4 Installed (Settings -> Install triggers)' });
 
   let overallStatus = 'OK';
   if (checks.some(c => c.status === 'CRITICAL')) overallStatus = 'CRITICAL';
@@ -28217,7 +28468,7 @@ function runIndependentReconciliation(params) {
         `[RECON:${status}] ${summary}`,
         '',
         '',
-        'Reconciliation Engine (Menu #21)'
+        'Reconciliation Engine (System health & backup)'
       ]]);
     }
   }
@@ -28865,7 +29116,7 @@ function evaluateAndDispatchHealthAlertEmail(params) {
  */
 function previewAndApplyPastedCustodianLotCsv(params) {
   const p = params || {};
-  const csvText = String(p.csvText || '').trim();
+  const csvText = String(p.csvText || '').replace(/^\uFEFF/, '').trim();
   const dryRun = p.dryRun !== false;
   if (!csvText) {
     return { ok: false, dryRun, error: 'Paste custodian Lot Details CSV content first.', groups: [] };
@@ -28934,43 +29185,29 @@ function previewAndApplyPastedCustodianLotCsv(params) {
   for (const a of accounts) {
     if (a && a.accountId) acctLookup[a.accountId] = a;
   }
-  const roles = typeof resolveHouseholdAccountRoles === 'function' ? resolveHouseholdAccountRoles(accounts) : {};
 
-  // Infer fallback ticker & account from pasted CSV content when omitted
-  let fallbackTicker = String(p.tickerOverride || '').trim().toUpperCase();
-  if (!fallbackTicker) {
-    const headerLines = csvText.split(/\r?\n/).slice(0, 5).join(' ').toUpperCase();
-    const mTkr = headerLines.match(/\b(VTI|ITOT|SCHB|SPTM|VXUS|IXUS|SPDW|SPEM|AVLV|DFLV|AVUV|DFSV|AVDV|DISV|FNDC|SCHR|SCHP)\b/);
-    if (mTkr) fallbackTicker = mTkr[1];
-  }
-  let fallbackAcct = String(p.accountIdOverride || '').trim();
-  if (!fallbackAcct) {
-    const lowerHead = csvText.split(/\r?\n/).slice(0, 8).join('|').toLowerCase();
-    if (lowerHead.includes('open date')) {
-      fallbackAcct = roles.taxPrimaryP4 || 'ACCT-TAX-01';
-    } else if (lowerHead.includes('acquired')) {
-      fallbackAcct = roles.taxDcaFrac || 'ACCT-TAX-02';
-    } else {
-      fallbackAcct = roles.taxDcaFrac || 'ACCT-TAX-02';
-    }
-  }
-  const hintFileName = `${fallbackAcct.replace(/-/g, '_')}_Lots_${fallbackTicker || 'VTI'}.csv`;
-  const parsed = parseCustodianLotCsv(csvText, p.fileName || hintFileName);
+  const parsed = parseCustodianLotCsv(csvText, p.fileName || '', {
+    accounts,
+    holdings,
+    accountIdOverride: p.accountIdOverride,
+    tickerOverride: p.tickerOverride
+  });
   if (!parsed || !Array.isArray(parsed.lots) || parsed.lots.length === 0) {
+    const errTxt = 'Could not find valid lot rows (paste your full Fidelity "Acquired + Quantity + Cost Basis Total" or Schwab "Open Date + Quantity + Cost Basis" export, including its header rows; if pasting rows only, choose the Account and Ticker above).';
     return {
       ok: false,
       dryRun,
       format: parsed ? parsed.format : 'UNRECOGNIZED',
-      error: 'Could not find valid lot rows (need Fidelity "Acquired + Quantity + Cost Basis Total" or Schwab "Open Date + Quantity + Cost Basis").',
+      error: typeof scrubRawAccountNumbersInText === 'function' ? scrubRawAccountNumbersInText(errTxt) : errTxt,
       groups: []
     };
   }
 
-  // Group lots cleanly with explicit overrides applied
+  // Group resolved lots cleanly by (accountId, ticker)
   const grouped = {};
   for (const lot of parsed.lots) {
-    const acctId = String(p.accountIdOverride || lot.accountId || fallbackAcct).trim();
-    const tkr = String(p.tickerOverride || lot.ticker || fallbackTicker).trim().toUpperCase();
+    const acctId = String(lot.accountId || '').trim();
+    const tkr = String(lot.ticker || '').trim().toUpperCase();
     const normalizedLot = Object.assign({}, lot, { accountId: acctId, ticker: tkr });
     const gk = `${acctId}::${tkr}`;
     if (!grouped[gk]) grouped[gk] = { accountId: acctId, ticker: tkr, lots: [] };
@@ -29063,19 +29300,21 @@ function previewAndApplyPastedCustodianLotCsv(params) {
     } catch (e) { }
   }
 
-  const summary = groups.map(g =>
+  const summaryRaw = groups.map(g =>
     `${g.accountId} ${g.ticker}: ${g.priorLotCount} lots (${g.priorShares} sh) -> ${g.csvLotCount} lots (${g.csvShares} sh, Delta ${g.shareDelta >= 0 ? '+' : ''}${g.shareDelta} sh)${g.preserved1091dCount > 0 ? ` [Preserved ${g.preserved1091dCount} §1091(d) lot(s)]` : ''}${g.fifoAnomaly ? ' [⚠️ FIFO ANOMALY DETECTED]' : ''}`
   ).join(' | ');
+  const fullSummaryRaw = `[${dryRun ? 'DRY-RUN PREVIEW' : 'APPLIED'} | ${parsed.format}] ${summaryRaw}`;
 
   return {
     ok: groups.length > 0,
     dryRun,
     format: parsed.format,
+    preambleMeta: parsed.preambleMeta || null,
     groups,
     totalCsvLots,
     preserved1091dCount: totalPreserved1091d,
     reconPostApply,
-    summary: `[${dryRun ? 'DRY-RUN PREVIEW' : 'APPLIED'} | ${parsed.format}] ${summary}`
+    summary: typeof scrubRawAccountNumbersInText === 'function' ? scrubRawAccountNumbersInText(fullSummaryRaw) : fullSummaryRaw
   };
 }
 
@@ -35198,10 +35437,10 @@ function evaluateOperatorNextSteps(params) {
       code: 'SHARE_OR_CASH_MISMATCH',
       severity: 'CRITICAL',
       title: `Reconciliation Mismatch on ${posList.join(', ')}`,
-      fixWhere: 'Action Cockpit -> Paste Custodian Lot CSV Drawer (or Menu #7)',
+      fixWhere: '⚡ Cockpit -> Quick Fix: Paste Custodian Lot CSV',
       steps: [
-        `Download fresh Lot Details CSV from your brokerage for ${posList.join(', ')}.`,
-        'Paste the CSV directly into "Quick Fix: Paste Custodian Lot CSV" in the Action Cockpit -> click Preview -> Apply CSV.',
+        `Download fresh Lot Details CSV from your brokerage for ${posList.join(', ')} (Fidelity: Positions -> click ticker -> Purchase History -> Download | Schwab: Positions -> Lot Details -> Export).`,
+        'Paste the full exported CSV directly into ⚡ Cockpit -> "Quick Fix: Paste Custodian Lot CSV" (or use All tools -> Sync, CSVs & Backups -> Import dropped brokerage lot CSVs), then click Preview Diff -> Apply CSV.',
         'Verify the Dashboard banner flips green (0 mismatches).'
       ]
     });
@@ -35322,7 +35561,7 @@ function evaluateOperatorNextSteps(params) {
           taxPackStatus: taxPackStatus.status,
           warnings,
           headline: `🟠 ${dueWaveItem.waveTitle || dueWaveItem.targetTicker} PAST DUE (${dueWaveItem.tradeDate || 'Scheduled Date'}) — verify fills on Tab 09 Fill Recap before placing anything ($${remUsd} remaining)`,
-          whereToGoFirst: '09_Staged_Deployment_Plan -> Fill Recap (or Menu #6 / #7 Sync)',
+          whereToGoFirst: '09_Staged_Deployment_Plan -> Fill Recap (or Sync brokerage balances now / Import dropped CSVs)',
           estimatedMinutes: 5,
           suppressExecutionCards: false,
           blockers: [],
@@ -35331,7 +35570,7 @@ function evaluateOperatorNextSteps(params) {
           nextFutureWave,
           steps: [
             'Check Tab 09_Staged_Deployment_Plan Fill Recap and Tab 03_Holdings_&_Lots BEFORE placing any duplicate orders.',
-            'If trades were already placed at your brokerage, run SimpleFIN Sync (Menu #6) or Paste Custodian Lot CSV so Tab 03 reflects settled fills and auto-completes the wave.',
+            'If trades were already placed at your brokerage, run "Sync brokerage balances now" or paste your Custodian Lot CSV in ⚡ Cockpit so Tab 03 reflects settled fills and auto-completes the wave.',
             `Only if remaining cash ($${remUsd}) is confirmed uninvested, regenerate fresh Staged Wave Tickets between 10:00–11:30 AM ET.`
           ],
           summary: `STATE=ACTION_DUE_TODAY (OVERDUE_VERIFY_FILLS) -> Verify Tab 09 Fill Recap ($${remUsd} remaining)`
@@ -35786,6 +36025,9 @@ function computeWeeklyActionList(params) {
     const mLabel = blk.code === 'SPECID_90D_OVERDUE'
       ? menuLbl('CONFIRM_SPECID', 'Confirm brokerage SpecID settings')
       : (blk.code === 'SELL_UNRECONCILED' ? menuLbl('RECONCILE_SALE', "Record a sale's gain/loss") : menuLbl('COCKPIT', '⚡ Cockpit'));
+    const blkHandler = blk.code === 'SHARE_OR_CASH_MISMATCH'
+      ? 'menuOpenActionCockpit'
+      : (blk.code === 'SPECID_90D_OVERDUE' ? 'menuConfirmSpecIdAudit' : (blk.code === 'SELL_UNRECONCILED' ? 'menuReconcileUnreconciledSale' : ''));
     const tgtKey = targetByCode[blk.code] || 'STATUS_BANNER';
     items.push({
       stepId: 'BLOCKER_' + String(blk.code || (i + 1)),
@@ -35799,7 +36041,7 @@ function computeWeeklyActionList(params) {
       timeEstimateMin: 3,
       targetKey: tgtKey,
       targetLabel: (CONFIG.NAMED_TARGETS && CONFIG.NAMED_TARGETS[tgtKey] && CONFIG.NAMED_TARGETS[tgtKey].label) || 'Status Check',
-      actionHandler: '',
+      actionHandler: blkHandler,
       friendlyAccountName: String(blk.fixWhere || 'Account Safety'),
       item: null
     });

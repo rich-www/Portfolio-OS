@@ -213,7 +213,8 @@ function runAllAcceptanceTests(headless) {
       _runIsolatedTest('T186', 'R312-06: Archetype Slot Enforcement (BOGLEHEAD_3_FUND Never Emits AVDV)', _testT186_R31206ArchetypeSlotEnforcementNoAvdv),
       _runIsolatedTest('T187', 'R312-07: Neutral Source Defaults & Local Household Override Isolation', _testT187_R31207NeutralDefaultsAndLocalOverride),
       _runIsolatedTest('T188', 'R312-08: Mobile Web App Fail-Closed Auth (Token/Blank Email/Mismatch/Const-Time)', _testT188_R31208MobileWebAppFailClosedAuth),
-      _runIsolatedTest('T189', 'R312-09: FEAT-22 ST/LT Netting & 2026 Bronze/Catastrophic Exchange HSA Rule', _testT189_R31209StLtNettingAnd2026BronzeExchangeHsa)
+      _runIsolatedTest('T189', 'R312-09: FEAT-22 ST/LT Netting & 2026 Bronze/Catastrophic Exchange HSA Rule', _testT189_R31209StLtNettingAnd2026BronzeExchangeHsa),
+      _runIsolatedTest('T190', 'UX-ITER-02: Native Fidelity/Schwab Preamble Lot CSV Auto-Match & Cockpit Drawer UX', _testT190_UxIter02NativeCustodianLotCsvPreambleAndCockpitDrawer)
     ];
   } finally {
     __POS_UNIT_TEST_ISOLATION__ = false;
@@ -7482,6 +7483,85 @@ function _testT189_R31209StLtNettingAnd2026BronzeExchangeHsa() {
     passed,
     expected: 'NetST<GrossST & Lower Tax, Bronze 2026 On/OffExch-Avail=true vs NonExch/Group/2025=false',
     actual: `NetWorked=${nettingWorked}(ST=${sol.netShortTermGainLossUsd},LT=${sol.netLongTermGainLossUsd},Tax=${sol.estimatedTaxUsd}), HsaBronzeOk=${hsaBronzeOk}`
+  };
+}
+
+function _testT190_UxIter02NativeCustodianLotCsvPreambleAndCockpitDrawer() {
+  const accounts = [
+    { accountId: 'TAX-BRK-00', accountName: 'Brokerage Joint', custodian: 'Fidelity', accountNumber: '...0000', taxBucket: 'Taxable', fractionalSupported: true, phase0Cleared: true },
+    { accountId: 'ACCT-TAX-01', accountName: 'Schwab Joint', custodian: 'Schwab', accountNumber: '...0003', taxBucket: 'Taxable', fractionalSupported: false, phase0Cleared: true }
+  ];
+  const holdings = [
+    Object.assign(_mockHolding('TAX-BRK-00', 'Taxable', 'VTI', 'EQ_US_CORE', 350, 340, 100), {
+      shares: 1.0,
+      reconciliationStatus: 'SHARE_MISMATCH_ALERT'
+    })
+  ];
+  const fidNativeCsv = [
+    '\uFEFFVTI (VANGUARD INDEX FUNDS VANGUARD MORNINGSTAR TOTAL STOCK MARKET ETF)',
+    'X00000000 (Brokerage Joint)',
+    '',
+    '"Acquired","Term","Basket","$ Total gain/loss","% Total gain/loss","Current value","Quantity","Average cost basis","Cost basis total"',
+    '"11/23/2026","Short","CORE_BASKET","+$2.44","+1.87%","$132.62","0.369","$352.79","$130.18"',
+    '"11/23/2026","Short","CORE_BASKET","+$13.24","+1.88%","$718.80","2","$352.78","$705.56"',
+    '"The data and information in this spreadsheet is provided to you solely for your use."',
+    '"Brokerage services are provided by Fidelity Brokerage Services LLC."',
+    '"Date downloaded Nov-29-2026 2:56 p.m ET"'
+  ].join('\n');
+
+  const parsedFid = parseCustodianLotCsv(fidNativeCsv, 'PositionHistory.csv', { accounts, holdings });
+  const dryFid = previewAndApplyPastedCustodianLotCsv({ csvText: fidNativeCsv, accounts, holdings, dryRun: true });
+
+  const schwNativeCsv = [
+    '"VXUS Lot Details for ...0003 as of 11/29/2026"',
+    '"Open Date","Quantity","Cost Basis"',
+    '"05/01/2025","15","1200.00"',
+    '"Total","","1200.00"'
+  ].join('\n');
+  const parsedSchw = parseCustodianLotCsv(schwNativeCsv, 'SchwabExport.csv', { accounts, holdings });
+
+  const cockpit = buildActionCockpitHtml({
+    accounts,
+    holdings,
+    txns: [],
+    isPhase4Active: false,
+    health: { status: 'CRITICAL', bannerBadge: 'RED', checks: [] },
+    recon: { reconBlockActive: true, affectedPositions: ['TAX-BRK-00 VTI'] }
+  });
+
+  const fidOk = Boolean(
+    parsedFid && parsedFid.format === 'FIDELITY' &&
+    parsedFid.lots.length === 2 &&
+    parsedFid.lots[0].accountId === 'TAX-BRK-00' &&
+    parsedFid.lots[0].ticker === 'VTI' &&
+    parsedFid.lots[0].acquisitionDate === '2026-11-23' &&
+    Math.abs(parsedFid.lots[0].shares - 0.369) < 1e-6 &&
+    dryFid.ok && dryFid.groups[0].accountId === 'TAX-BRK-00' &&
+    dryFid.groups[0].ticker === 'VTI' &&
+    Math.abs(dryFid.groups[0].csvShares - 2.369) < 1e-6 &&
+    !dryFid.summary.includes('X00000000')
+  );
+  const schwOk = Boolean(
+    parsedSchw && parsedSchw.format === 'SCHWAB' &&
+    parsedSchw.lots.length === 1 &&
+    parsedSchw.lots[0].accountId === 'ACCT-TAX-01' &&
+    parsedSchw.lots[0].ticker === 'VXUS'
+  );
+  const uiOk = Boolean(
+    cockpit && cockpit.zeroPiiClean &&
+    cockpit.html.includes('<details open') &&
+    cockpit.html.includes('"Acquired","Term"') &&
+    !cockpit.html.includes('Account,Symbol,Date Acquired') &&
+    !cockpit.html.includes('Menu #')
+  );
+
+  const passed = fidOk && schwOk && uiOk;
+  return {
+    id: 'T190',
+    name: 'UX-ITER-02: Native Fidelity/Schwab Preamble Lot CSV Auto-Match & Cockpit Drawer UX',
+    passed,
+    expected: 'FidNative=TAX-BRK-00 VTI 2 lots (2.369sh), SchwNative=ACCT-TAX-01 VXUS, DrawerOpen=true, NoMenuNum',
+    actual: `FidOk=${fidOk}(${dryFid.groups[0] ? dryFid.groups[0].accountId + ':' + dryFid.groups[0].csvShares : 'ERR'}), SchwOk=${schwOk}, UiOk=${uiOk}`
   };
 }
 

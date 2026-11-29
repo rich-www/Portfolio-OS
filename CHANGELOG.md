@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.13.1] - 2026-11-29
+
+### Improved (`UX-ITER-02`: Native Fidelity / Schwab Lot CSV Ingestion & Blocker Quick-Fix UX)
+- **Zero-Friction Native Fidelity & Schwab CSV/TSV Parsing (`08_IngestionEngine.js`):** Added UTF-8 BOM stripping, tab-separated table paste support (`_parseCsvOrTsvLine`), `_extractLotCsvPreambleMeta()` (parsing Fidelity `TICKER (...)` + `ACCT (Label)` 2-line preambles and Schwab `TICKER Lot Details for ...####` headers), and `_resolveLotCsvTargetAccount()` (resolving custom or standard account IDs by last-4/last-2 digits, flagged mismatch holdings, or unique custodian Taxable account), while skipping legal disclaimer and timestamp footer rows cleanly.
+- **Auto-Expanding `⚡ Cockpit` Quick-Fix Drawer & Self-Service Blocker Routing (`06_CustomMenu.js`, `12_AiCopilotBridge.js`, `08_IngestionEngine.js`):** Auto-expanded `Quick Fix: Paste Custodian Lot CSV` whenever `SHARE_OR_CASH_MISMATCH` is active, added Fidelity/Schwab download navigation steps and matching Fidelity native placeholder headers, added optional Account/Ticker selectors with automatic Cockpit refresh on `[APPLIED`, wired `actionHandler: 'menuOpenActionCockpit'` in `▶ Do my routine`, and replaced legacy `Menu #` references with verb-first UI paths.
+- **Tests:** Added `T190` (`190` Core + `12` Ingestion = `202` total tests).
+
+---
+
 ## [3.13.0] - 2026-11-29 *(LIVE-VERIFIED `201 / 201` in Google Sheets V8)*
 
 ### Fixed & Hardened (`R312-04` through `R312-09`)
