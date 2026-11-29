@@ -3108,8 +3108,20 @@ function evaluateQuarterlyEstimatedTaxSafeHarbor(params) {
   const rawWithholding = p.withholdingYtdUsd !== undefined ? p.withholdingYtdUsd : getPolicyParam(policyParams, 'FED_WITHHOLDING_YTD', '');
   const rawEstimates = p.estimatesPaid !== undefined ? p.estimatesPaid : getPolicyParam(policyParams, 'ESTIMATES_PAID_JSON', '');
   const rawSeNet = p.seNetEarningsUsd !== undefined ? p.seNetEarningsUsd : getPolicyParam(policyParams, 'SE_NET_EARNINGS_YTD', '');
+  const rawW2 = p.w2WagesUsd !== undefined
+    ? p.w2WagesUsd
+    : (p.w2Wages !== undefined ? p.w2Wages : getPolicyParam(policyParams, 'W2_WAGES_YTD', ''));
 
   const hasNum = (v) => v !== undefined && v !== null && String(v).trim() !== '' && isFinite(parseFloat(v));
+  const hasPosNum = (v) => hasNum(v) && parseFloat(v) > 0;
+  const currentYearIncomeKnown = Boolean(
+    isDemo ||
+    hasPosNum(rawSeNet) ||
+    hasPosNum(rawW2) ||
+    hasPosNum(p.projectedOrdinaryIncomeUsd) ||
+    hasPosNum(p.currentYearProjectedTaxUsd) ||
+    hasPosNum(p.currentYearTaxPreQ4Usd)
+  );
   const hasEstimatesVal = Array.isArray(rawEstimates) || (rawEstimates !== undefined && rawEstimates !== null && String(rawEstimates).trim() !== '');
   const hasPaymentsProvided = hasNum(rawWithholding) || hasEstimatesVal || hasNum(p.currentYearProjectedTaxUsd) || hasNum(p.currentYearTaxPreQ4Usd);
 
@@ -3181,7 +3193,7 @@ function evaluateQuarterlyEstimatedTaxSafeHarbor(params) {
   const oasdiBase = caps.oasdiWageBase || 184500;
 
   const seNetEarningsUsd = Math.max(0, parseFloat(rawSeNet) || 0);
-  const w2WagesUsd = Math.max(0, parseFloat(p.w2WagesUsd !== undefined ? p.w2WagesUsd : p.w2Wages) || 0);
+  const w2WagesUsd = Math.max(0, parseFloat(rawW2) || 0);
   const baseOrdIncomeUsd = p.projectedOrdinaryIncomeUsd !== undefined
     ? Math.max(0, parseFloat(p.projectedOrdinaryIncomeUsd) || 0)
     : (seNetEarningsUsd > 0 || w2WagesUsd > 0
@@ -3252,16 +3264,28 @@ function evaluateQuarterlyEstimatedTaxSafeHarbor(params) {
     : (baseCurrentYearTaxUsd + (q4LumpyOrdUsd > 0 || q4LumpyLtcgUsd > 0 ? Math.max(0, computeTotalFedDetails(q4LumpyOrdUsd, q4LumpyLtcgUsd).totalFedTax - baseFedDetails.totalFedTax) : 0));
 
   const currentYear90PctUsd = fromCents(toCents(0.90 * currentYearProjectedTaxUsd));
-  const requiredAnnualPaymentUsd = priorYearTotalTaxUsd > 0
-    ? Math.min(currentYear90PctUsd, priorYearSafeHarborUsd)
-    : currentYear90PctUsd;
-  const bindingRule = priorYearTotalTaxUsd > 0 && priorYearSafeHarborUsd <= currentYear90PctUsd
-    ? `PRIOR_YEAR_${Math.round(safeHarborPriorPct * 100)}PCT_SAFE_HARBOR`
-    : 'CURRENT_YEAR_90PCT_SAFE_HARBOR';
+  const usePriorOnlyForUnknownIncome = !currentYearIncomeKnown && priorYearTotalTaxUsd > 0;
+  const usePriorForZeroProjection = currentYearIncomeKnown && currentYearProjectedTaxUsd <= 0 && priorYearTotalTaxUsd > 0;
+  let requiredAnnualPaymentUsd;
+  let bindingRule;
+  if (usePriorOnlyForUnknownIncome || usePriorForZeroProjection) {
+    requiredAnnualPaymentUsd = priorYearSafeHarborUsd;
+    bindingRule = 'PRIOR_YEAR_SAFE_HARBOR_ONLY';
+  } else if (priorYearTotalTaxUsd > 0) {
+    requiredAnnualPaymentUsd = Math.min(currentYear90PctUsd, priorYearSafeHarborUsd);
+    bindingRule = priorYearSafeHarborUsd <= currentYear90PctUsd
+      ? `PRIOR_YEAR_${Math.round(safeHarborPriorPct * 100)}PCT_SAFE_HARBOR`
+      : 'CURRENT_YEAR_90PCT_SAFE_HARBOR';
+  } else {
+    requiredAnnualPaymentUsd = currentYear90PctUsd;
+    bindingRule = 'CURRENT_YEAR_90PCT_SAFE_HARBOR';
+  }
 
-  const baseRequiredAnnualUsd = annualizeIncome && priorYearTotalTaxUsd > 0
-    ? Math.min(fromCents(toCents(0.90 * baseCurrentYearTaxUsd)), priorYearSafeHarborUsd)
-    : requiredAnnualPaymentUsd;
+  const baseRequiredAnnualUsd = (usePriorOnlyForUnknownIncome || usePriorForZeroProjection)
+    ? priorYearSafeHarborUsd
+    : (annualizeIncome && priorYearTotalTaxUsd > 0
+      ? Math.min(fromCents(toCents(0.90 * baseCurrentYearTaxUsd)), priorYearSafeHarborUsd)
+      : requiredAnnualPaymentUsd);
 
   const withholdingYtdUsd = Math.max(0, parseFloat(rawWithholding) || 0);
   let estimatesPaidList = [];
@@ -3313,7 +3337,7 @@ function evaluateQuarterlyEstimatedTaxSafeHarbor(params) {
 
   const q4Row = quarters[3];
   const netTaxRemainingUsd = Math.max(0, fromCents(toCents(currentYearProjectedTaxUsd - totalPaidYtdUsd)));
-  const deMinimisExempt = netTaxRemainingUsd < 1000;
+  const deMinimisExempt = (currentYearIncomeKnown && currentYearProjectedTaxUsd > 0) ? (netTaxRemainingUsd < 1000) : false;
   const q4AmountDueJan15Usd = deMinimisExempt ? 0 : q4Row.shortfallUsd;
   const earlyQuarterShortfallUsd = Math.max(quarters[0].shortfallUsd, quarters[1].shortfallUsd, quarters[2].shortfallUsd);
   const iraWithholdingCatchUpSuggestedUsd = q4AmountDueJan15Usd;
@@ -3322,10 +3346,11 @@ function evaluateQuarterlyEstimatedTaxSafeHarbor(params) {
     : 0;
 
   const badgePrefix = reqCheck.badge ? `[${reqCheck.badge}] ` : '';
+  const curYrNote = !currentYearIncomeKnown ? ' (current-year income not entered, using prior-year safe harbor)' : '';
   const seNote = seTaxUsd > 0 ? ` [Incl. § 1401 SE tax $${Math.round(seTaxUsd).toLocaleString()}${additionalMedicareTaxUsd > 0 ? ', Addl Med $' + Math.round(additionalMedicareTaxUsd).toLocaleString() : ''}${baseFedDetails.qbiDeductionUsd > 0 ? ', § 199A QBI ded $' + Math.round(baseFedDetails.qbiDeductionUsd).toLocaleString() : ''}]` : '';
   const summary = q4AmountDueJan15Usd > 0
-    ? `${badgePrefix}⚠️ Q4 ESTIMATE (due ${q4Row.dueDate}): pay $${Math.round(q4AmountDueJan15Usd).toLocaleString()} federal.${seNote} YTD paid $${Math.round(totalPaidYtdUsd).toLocaleString()} vs safe-harbor $${Math.round(requiredAnnualPaymentUsd).toLocaleString()} (${Math.round(safeHarborPriorPct * 100)}% prior-yr / 90% cur-yr${annualizeIncome ? ', Annualized § 6654(d)(2)' : ''}). Alternative: withhold $${Math.round(iraWithholdingCatchUpSuggestedUsd).toLocaleString()} from Trad IRA before ${taxYear}-12-31 (credited evenly across all 4 quarters, § 6654(g)).`
-    : `${badgePrefix}✅ SAFE HARBOR MET (${taxYear}): YTD paid $${Math.round(totalPaidYtdUsd).toLocaleString()} >= required $${Math.round(requiredAnnualPaymentUsd).toLocaleString()} (${bindingRule}).${seNote} $0 federal due ${q4Row.dueDate}.`;
+    ? `${badgePrefix}⚠️ Q4 ESTIMATE (due ${q4Row.dueDate}): pay $${Math.round(q4AmountDueJan15Usd).toLocaleString()} federal.${curYrNote}${seNote} YTD paid $${Math.round(totalPaidYtdUsd).toLocaleString()} vs safe-harbor $${Math.round(requiredAnnualPaymentUsd).toLocaleString()} (${Math.round(safeHarborPriorPct * 100)}% prior-yr / 90% cur-yr${annualizeIncome ? ', Annualized § 6654(d)(2)' : ''}). Alternative: withhold $${Math.round(iraWithholdingCatchUpSuggestedUsd).toLocaleString()} from Trad IRA before ${taxYear}-12-31 (credited evenly across all 4 quarters, § 6654(g)).`
+    : `${badgePrefix}✅ SAFE HARBOR MET (${taxYear}): YTD paid $${Math.round(totalPaidYtdUsd).toLocaleString()} >= required $${Math.round(requiredAnnualPaymentUsd).toLocaleString()} (${bindingRule}).${curYrNote}${seNote} $0 federal due ${q4Row.dueDate}.`;
 
   const leakCheck = typeof scanForPiiLeaks === 'function' ? scanForPiiLeaks(summary) : { clean: true };
 

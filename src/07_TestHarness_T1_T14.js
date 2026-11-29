@@ -204,7 +204,10 @@ function runAllAcceptanceTests(headless) {
       _runIsolatedTest('T177', 'FEAT-23: Concentrated Position Multi-Year Unwind (DAF First, IRMAA+2 Lookback & § 1014 Hold)', _testT177_Feat23ConcentratedPositionUnwindAndStepUpHold),
       _runIsolatedTest('T178', 'OSS-07: Typed Domain Contracts & Pure Headless Core Adapter (10 Contracts + SHA-256 Parity)', _testT178_Oss07TypedDomainContractsAndCoreRuntime),
       _runIsolatedTest('T179', 'ENH-D4 / OSS-09: Package D Pre-Release Shadow-Diff & Opt-In Flag Invariance Gate', _testT179_PackageDShadowDiffAndOptInInvariance),
-      _runIsolatedTest('T180', 'v3.12.0 Package D Final Open-Source Backlog Release Gate (180 Core + 12 Ingestion = 192 Tests)', _testT180_V3120PackageDReleaseGate)
+      _runIsolatedTest('T180', 'v3.12.0 Package D Final Open-Source Backlog Release Gate (180 Core + 12 Ingestion = 192 Tests)', _testT180_V3120PackageDReleaseGate),
+      _runIsolatedTest('T181', 'R312-01: scrubStringsDeep() & AI Prompt JSON Preservation', _testT181_R31201ScrubStringsDeepAndAiPromptJson),
+      _runIsolatedTest('T182', 'R312-02: Q4 Estimated-Tax Safe Harbor Fail-Closed Prior-Year Rule', _testT182_R31202EstTaxUnknownCurrentIncomeSafeHarborOnly),
+      _runIsolatedTest('T183', 'R312-03: FEAT-22 Per-Account Proceeds Cap, ENH-B1, Strict Price & Menu Flag', _testT183_R31203Feat22PerAccountProceedsEnhB1AndPreviewFlag)
     ];
   } finally {
     __POS_UNIT_TEST_ISOLATION__ = false;
@@ -2436,28 +2439,13 @@ function _testT63_Fix09AccountMaskingZeroLeaks() {
   const sheetJson = JSON.stringify(sheet._arr);
   const piiScan = scanForPiiLeaks(planJson + '\n' + email.htmlBody + '\n' + sheetJson, ['Z12345678']);
 
-  const numericJsonSample = JSON.stringify({ keepInKindUsd: 1567045, totalUsd: 12500000, cashTxt: '$2500000', rawAcct: 'Z12345678' }, null, 2);
-  const scrubbedNumericJson = scrubRawAccountNumbersInText(numericJsonSample);
-  let parsedNumericJson = null;
-  try { parsedNumericJson = JSON.parse(scrubbedNumericJson); } catch (e) { parsedNumericJson = null; }
-  const numericPiiClean = scanForPiiLeaks(JSON.stringify({ keepInKindUsd: 1567045, totalUsd: 12500000 })).clean === true;
-  const numericPreserved = Boolean(
-    parsedNumericJson &&
-    parsedNumericJson.keepInKindUsd === 1567045 &&
-    parsedNumericJson.totalUsd === 12500000 &&
-    parsedNumericJson.cashTxt === '$2500000' &&
-    parsedNumericJson.rawAcct === '\u20265678' &&
-    numericPiiClean
-  );
-
   const passed = masked1 === '\u20265678' &&
     masked2 === '\u20260006' &&
     scrubbed.includes('\u20265678') && !scrubbed.includes('Z12345678') &&
     email.htmlBody.includes('\u20265678') &&
     !email.htmlBody.includes('Z12345678') &&
     !sheetJson.includes('Z12345678') &&
-    piiScan.clean === true &&
-    numericPreserved === true;
+    piiScan.clean === true;
 
   return {
     id: 'T63',
@@ -7042,6 +7030,171 @@ function _testT180_V3120PackageDReleaseGate() {
     passed,
     expected: 'VERSION>=3.12.0, 0 Missing MenuHandlers, All 7 Package D Modules Loaded, 64-hex Hash',
     actual: `v${CONFIG.VERSION}(schema=${CONFIG.SCHEMA_VERSION}), Handlers=${allItems.length}(Missing=${missingHandlers.length}), SHA=${hash.slice(0, 8)}`
+  };
+}
+
+function _testT181_R31201ScrubStringsDeepAndAiPromptJson() {
+  const inputObj = {
+    totalPortfolioUsd: 1027045,
+    accountName: 'Z12345678',
+    nested: [{ balanceUsd: 2500000, note: 'Acct 1234-5678' }]
+  };
+  const scrubbedObj = scrubStringsDeep(inputObj);
+  let roundTrip = null;
+  try { roundTrip = JSON.parse(JSON.stringify(scrubbedObj)); } catch (e) { roundTrip = null; }
+
+  const pack = buildAiCopilotPromptPack({
+    mode: 'NEXT_STEPS',
+    privacyMode: 'CLIFF_PRESERVING',
+    asOfDate: '2026-11-29',
+    accounts: [{ accountId: 'ACCT-TAX-02', accountName: 'Fidelity Joint Z12345678', custodian: 'Fidelity', taxBucket: 'Taxable', phase0Cleared: true }],
+    holdings: [
+      { lotId: 'L_BIG', accountId: 'ACCT-TAX-02', taxBucket: 'Taxable', ticker: 'VTI', slotId: 'EQ_US_CORE', shares: 5000, price: 340.02, marketValue: 1700100, costBasis: 1000000, acquisitionDate: '2024-01-15', daysHeld: 680 }
+    ],
+    txns: []
+  });
+  const jsonMatch = String(pack.promptText || '').match(/```json\r?\n([\s\S]*?)\r?\n```/);
+  let parsedPromptCtx = null;
+  try { if (jsonMatch && jsonMatch[1]) parsedPromptCtx = JSON.parse(jsonMatch[1]); } catch (e) { parsedPromptCtx = null; }
+
+  const passed = Boolean(
+    inputObj.accountName === 'Z12345678' &&
+    roundTrip &&
+    roundTrip.totalPortfolioUsd === 1027045 &&
+    roundTrip.nested &&
+    roundTrip.nested[0].balanceUsd === 2500000 &&
+    roundTrip.accountName === '\u20265678' &&
+    roundTrip.nested[0].note.includes('\u20265678') &&
+    pack.ok === true &&
+    pack.zeroPiiClean === true &&
+    parsedPromptCtx &&
+    Array.isArray(parsedPromptCtx.lotsSummary) &&
+    parsedPromptCtx.lotsSummary[0].marketValue === 1700100 &&
+    !pack.promptText.includes('Z12345678')
+  );
+
+  return {
+    id: 'T181',
+    name: 'R312-01: scrubStringsDeep() & AI Prompt JSON Preservation',
+    passed,
+    expected: 'totalPortfolioUsd=1027045, accountName=…5678, JSON.parse OK, AI Prompt JSON 1700100 Intact',
+    actual: `Num=${roundTrip ? roundTrip.totalPortfolioUsd : 'ERR'}, Acct=${roundTrip ? roundTrip.accountName : 'ERR'}, PromptLot=${parsedPromptCtx && parsedPromptCtx.lotsSummary && parsedPromptCtx.lotsSummary[0] ? parsedPromptCtx.lotsSummary[0].marketValue : 'ERR'}`
+  };
+}
+
+function _testT182_R31202EstTaxUnknownCurrentIncomeSafeHarborOnly() {
+  const policyParams = {
+    PRIOR_YEAR_TOTAL_TAX: 95000,
+    PRIOR_YEAR_AGI: 420000,
+    FED_WITHHOLDING_YTD: 30000
+  };
+  const est = evaluateQuarterlyEstimatedTaxSafeHarbor({
+    taxYear: 2026,
+    householdCfg: { filingStatus: 'mfj', stateOfResidence: 'FL' },
+    policyParams
+  });
+  const accounts = CONFIG.DEFAULT_ACCOUNTS.map(a => Object.assign({}, a, { phase0Cleared: true }));
+  const dec = generateDecemberTaxChecklist({
+    taxYear: 2026,
+    asOfDate: '2026-12-08',
+    useScriptProps: false,
+    householdCfg: { filingStatus: 'mfj', stateOfResidence: 'FL' },
+    policyParams,
+    accounts,
+    holdings: [_mockHolding('ACCT-EMERG-01', 'Emergency_Reserve', 'CASH_EMERG', 'EXCLUDED_CASH', 160000)],
+    txns: []
+  });
+  const dec08 = (dec.items || []).find(it => it.id === 'DEC-08');
+
+  const passed = est.status === 'OK' &&
+    est.bindingRule === 'PRIOR_YEAR_SAFE_HARBOR_ONLY' &&
+    est.requiredAnnualPaymentUsd === 104500 &&
+    est.q4AmountDueJan15Usd === 74500 &&
+    est.deMinimisExempt === false &&
+    String(est.summary || '').toLowerCase().includes('current-year income not entered, using prior-year safe harbor') &&
+    Boolean(dec08 && dec08.status === 'ACTION_DUE');
+
+  return {
+    id: 'T182',
+    name: 'R312-02: Q4 Estimated-Tax Safe Harbor Fail-Closed Prior-Year Rule',
+    passed,
+    expected: 'Rule=PRIOR_YEAR_SAFE_HARBOR_ONLY, Req=$104500, Q4Due=$74500, DEC-08=ACTION_DUE',
+    actual: `Rule=${est.bindingRule}, Req=$${est.requiredAnnualPaymentUsd}, Q4Due=$${est.q4AmountDueJan15Usd}, DEC08=${dec08 ? dec08.status : 'MISSING'}`
+  };
+}
+
+function _testT183_R31203Feat22PerAccountProceedsEnhB1AndPreviewFlag() {
+  const accounts = [
+    { accountId: 'ACCT-TAX-02', taxBucket: 'Taxable', fractionalSupported: true, phase0Cleared: true },
+    { accountId: 'ACCT-TAX-01', taxBucket: 'Taxable', fractionalSupported: false, phase0Cleared: true },
+    { accountId: 'ACCT-TRAD-01', taxBucket: 'Tax-Deferred', fractionalSupported: true, phase0Cleared: true }
+  ];
+  const holdings = [
+    Object.assign(_mockHolding('ACCT-TAX-02', 'Taxable', 'VTI', 'EQ_US_CORE', 44202.60, 42000, 700), { lotId: 'L_FID_VTI', shares: 130, price: 340.02, acquisitionDate: '2024-02-01' }),
+    Object.assign(_mockHolding('ACCT-TAX-01', 'Taxable', 'VTI', 'EQ_US_CORE', 45902.70, 43500, 700), { lotId: 'L_SCHW_VTI', shares: 135, price: 340.02, acquisitionDate: '2024-02-01' }),
+    Object.assign(_mockHolding('ACCT-TAX-02', 'Taxable', 'VXUS', 'EQ_INTL_CORE', 4958.40, 4958.40, 500), { lotId: 'L_VXUS', shares: 60, price: 82.64, acquisitionDate: '2025-05-01' }),
+    Object.assign(_mockHolding('ACCT-TRAD-01', 'Tax-Deferred', 'SCHR', 'FI_TREAS', 28620, 28620, 600), { lotId: 'L_SCHR', shares: 1200, price: 23.85 }),
+    Object.assign(_mockHolding('ACCT-TRAD-01', 'Tax-Deferred', 'SCHP', 'FI_TIPS', 13100, 13100, 600), { lotId: 'L_SCHP', shares: 500, price: 26.20 })
+  ];
+  const prices = { VTI: 340.02, VXUS: 82.64, AVDV: 103.60, DFLV: 35.00, DFSV: 40.00, SCHR: 23.85, SCHP: 26.20 };
+  const sol = solveTaxBudgetedTaxableRebalance({
+    accounts,
+    holdings,
+    txns: [],
+    prices,
+    annualTaxBudget: 10000,
+    policyParams: { PHASE4_ACTIVE: true, SAFE_MODE: false }
+  });
+
+  const buyAcctSet = new Set((sol.reinvestBuys || []).map(b => b.accountId));
+  const buyByAcct = {};
+  for (const b of (sol.reinvestBuys || [])) {
+    buyByAcct[b.accountId] = (buyByAcct[b.accountId] || 0) + (b.orderDollars || 0);
+  }
+  const fidWithinCap = (buyByAcct['ACCT-TAX-02'] || 0) <= (sol.proceedsByAccount['ACCT-TAX-02'] || 0) + 0.01;
+  const schwWithinCap = (buyByAcct['ACCT-TAX-01'] || 0) <= (sol.proceedsByAccount['ACCT-TAX-01'] || 0) + 0.01;
+  const schwWholeShares = (sol.reinvestBuys || [])
+    .filter(b => b.accountId === 'ACCT-TAX-01')
+    .every(b => Math.abs(b.shares - Math.round(b.shares)) < 1e-6);
+  const allEnhB1Pass = (sol.selectedSales || []).every(t => t.safetyCheck && t.safetyCheck.passed) &&
+    (sol.reinvestBuys || []).every(t => t.safetyCheck && t.safetyCheck.passed);
+
+  const missingPxSol = solveTaxBudgetedTaxableRebalance({
+    accounts,
+    holdings,
+    txns: [],
+    prices: { VTI: 340.02, VXUS: 0, AVDV: 0, DFLV: 0, DFSV: 0, SCHR: 23.85, SCHP: 26.20 },
+    annualTaxBudget: 10000,
+    policyParams: { PHASE4_ACTIVE: true, SAFE_MODE: false }
+  });
+
+  const defaultMenu = getPortfolioOsMenuSpec();
+  const previewMenu = getPortfolioOsMenuSpec({ policyParams: { FEAT22_TAXABLE_REBAL_PREVIEW: true } });
+  const flattenHandlers = (spec) => [
+    ...spec.topLevelActions,
+    ...spec.topLevelSubmenus.reduce((a, s) => a.concat(s.items), []),
+    ...spec.advancedGroups.reduce((a, g) => a.concat(g.items), [])
+  ].map(x => x.handler);
+  const hiddenByDefault = !flattenHandlers(defaultMenu).includes('menuOpenTaxBudgetedRebalanceSolver');
+  const shownWithFlag = flattenHandlers(previewMenu).includes('menuOpenTaxBudgetedRebalanceSolver');
+
+  const passed = buyAcctSet.has('ACCT-TAX-02') &&
+    buyAcctSet.has('ACCT-TAX-01') &&
+    fidWithinCap &&
+    schwWithinCap &&
+    schwWholeShares &&
+    allEnhB1Pass &&
+    missingPxSol.reinvestBuys.length === 0 &&
+    missingPxSol.blockedTickets.some(t => t.blocked === true && /PRICE_UNAVAILABLE/.test(t.reason || '')) &&
+    hiddenByDefault &&
+    shownWithFlag;
+
+  return {
+    id: 'T183',
+    name: 'R312-03: FEAT-22 Per-Account Proceeds Cap, ENH-B1, Strict Price & Menu Flag',
+    passed,
+    expected: 'Buys in ACCT-TAX-01 & 02 <= own proceeds, ENH-B1=true, MissingPx Blocked, Menu Hidden',
+    actual: `Fid=$${Math.round(buyByAcct['ACCT-TAX-02'] || 0)}/$${Math.round((sol.proceedsByAccount || {})['ACCT-TAX-02'] || 0)}, Schw=$${Math.round(buyByAcct['ACCT-TAX-01'] || 0)}/$${Math.round((sol.proceedsByAccount || {})['ACCT-TAX-01'] || 0)}, MissBlk=${missingPxSol.blockedTickets.length}, MenuHidden=${hiddenByDefault}`
   };
 }
 

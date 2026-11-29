@@ -174,36 +174,55 @@ try {
     const initResp = mcp({ jsonrpc: '2.0', id: 1, method: 'initialize' });
     const listResp = mcp({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
     const callResp = mcp({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'pos_get_next_steps', arguments: { asOfDate: '2026-11-27' } } });
-    const radarResp = mcp({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'pos_get_distribution_and_dust_radar', arguments: { asOfDate: '2026-12-16' } } });
-    const archResp = mcp({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'pos_list_portfolio_archetypes', arguments: { archetypeId: 'BOGLEHEAD_3_FUND' } } });
-    const taxGuardEmptyResp = mcp({ jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'pos_check_backdoor_roth_and_est_tax', arguments: {} } });
-    const taxGuardResp = mcp({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'pos_check_backdoor_roth_and_est_tax', arguments: { priorYearAgiUsd: 460000, priorYearTotalTaxUsd: 110000, withholdingYtdUsd: 20000 } } });
-    const eligResp = mcp({ jsonrpc: '2.0', id: 8, method: 'tools/call', params: { name: 'pos_check_contribution_eligibility', arguments: { hsaCoverageType: 'NOT_QUALIFIED', coveredByWorkplacePlan: true, projectedMagi: 180000, earnedIncomeUsd: 180000, filingStatus: 'single' } } });
-    const routineResp = mcp({ jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'pos_get_guided_routine_and_glossary', arguments: { asOfDate: '2026-11-27', glossaryQuery: 'wash' } } });
-    const fillRoboResp = mcp({ jsonrpc: '2.0', id: 10, method: 'tools/call', params: { name: 'pos_check_fill_attribution_and_robo_exit', arguments: { asOfDate: '2026-12-17' } } });
-    const icsFuzzResp = mcp({ jsonrpc: '2.0', id: 11, method: 'tools/call', params: { name: 'pos_export_deadlines_ics_and_fuzz_check', arguments: { asOfDate: '2026-12-01', seedCount: 8 } } });
-    const pkgD1Resp = mcp({ jsonrpc: '2.0', id: 12, method: 'tools/call', params: { name: 'pos_check_estate_hsa_and_survivor', arguments: { asOfDate: '2026-11-29' } } });
-    const pkgD2Resp = mcp({ jsonrpc: '2.0', id: 13, method: 'tools/call', params: { name: 'pos_optimize_ss_taxable_rebal_and_unwind', arguments: { asOfDate: '2026-11-29', capGainsBudgetDollars: 5000 } } });
+    const inflowResp = mcp({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'pos_simulate_cash_inflow', arguments: { amountUsd: 3500 } } });
+    const washResp = mcp({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'pos_check_wash_firewall', arguments: { employerTicker: 'FXAIX' } } });
+    const lifecycleResp = mcp({ jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'pos_simulate_tax_lifecycle', arguments: { projectedOrdinaryAgi: 85000, proposedRothConversion: 10000, enrolledInAcaMarketplace: false, targetCharitableGiftUsd: 15000 } } });
+    const stressResp = mcp({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'pos_run_stress_test', arguments: { annualSpendingNeedUsd: 100000 } } });
+    const radarResp = mcp({ jsonrpc: '2.0', id: 8, method: 'tools/call', params: { name: 'pos_get_distribution_and_dust_radar', arguments: { asOfDate: '2026-12-16' } } });
+    const glidepathResp = mcp({ jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'pos_simulate_multi_year_roth_glidepath', arguments: { startAge: 52, retirementAge: 62, annualSpendingNeedUsd: 90000, enrolledInAcaPre65: true } } });
+    const archResp = mcp({ jsonrpc: '2.0', id: 10, method: 'tools/call', params: { name: 'pos_list_portfolio_archetypes', arguments: { archetypeId: 'BOGLEHEAD_3_FUND' } } });
+    const taxGuardEmptyResp = mcp({ jsonrpc: '2.0', id: 11, method: 'tools/call', params: { name: 'pos_check_backdoor_roth_and_est_tax', arguments: {} } });
+    const taxGuardResp = mcp({ jsonrpc: '2.0', id: 12, method: 'tools/call', params: { name: 'pos_check_backdoor_roth_and_est_tax', arguments: { priorYearAgiUsd: 460000, priorYearTotalTaxUsd: 110000, withholdingYtdUsd: 20000 } } });
+    const eligResp = mcp({ jsonrpc: '2.0', id: 13, method: 'tools/call', params: { name: 'pos_check_contribution_eligibility', arguments: { hsaCoverageType: 'NOT_QUALIFIED', coveredByWorkplacePlan: true, projectedMagi: 180000, earnedIncomeUsd: 180000, filingStatus: 'single' } } });
+    const routineResp = mcp({ jsonrpc: '2.0', id: 14, method: 'tools/call', params: { name: 'pos_get_guided_routine_and_glossary', arguments: { asOfDate: '2026-11-27', glossaryQuery: 'wash' } } });
+    const fillRoboResp = mcp({ jsonrpc: '2.0', id: 15, method: 'tools/call', params: { name: 'pos_check_fill_attribution_and_robo_exit', arguments: { asOfDate: '2026-12-17' } } });
+    const icsFuzzResp = mcp({ jsonrpc: '2.0', id: 16, method: 'tools/call', params: { name: 'pos_export_deadlines_ics_and_fuzz_check', arguments: { asOfDate: '2026-12-01', seedCount: 8 } } });
+    const pkgD1Resp = mcp({ jsonrpc: '2.0', id: 17, method: 'tools/call', params: { name: 'pos_check_estate_hsa_and_survivor', arguments: { asOfDate: '2026-11-29' } } });
+    const pkgD2Resp = mcp({ jsonrpc: '2.0', id: 18, method: 'tools/call', params: { name: 'pos_optimize_ss_taxable_rebal_and_unwind', arguments: { asOfDate: '2026-11-29', capGainsBudgetDollars: 5000 } } });
     const namedCalls = [
-      ['pos_get_next_steps', callResp],
-      ['pos_get_distribution_and_dust_radar', radarResp],
-      ['pos_list_portfolio_archetypes', archResp],
-      ['pos_check_backdoor_roth_and_est_tax_empty', taxGuardEmptyResp],
-      ['pos_check_backdoor_roth_and_est_tax_full', taxGuardResp],
-      ['pos_check_contribution_eligibility', eligResp],
-      ['pos_get_guided_routine_and_glossary', routineResp],
-      ['pos_check_fill_attribution_and_robo_exit', fillRoboResp],
-      ['pos_export_deadlines_ics_and_fuzz_check', icsFuzzResp],
-      ['pos_check_estate_hsa_and_survivor', pkgD1Resp],
-      ['pos_optimize_ss_taxable_rebal_and_unwind', pkgD2Resp]
+      ['pos_get_next_steps', callResp, 'pos_get_next_steps'],
+      ['pos_simulate_cash_inflow', inflowResp, 'pos_simulate_cash_inflow'],
+      ['pos_check_wash_firewall', washResp, 'pos_check_wash_firewall'],
+      ['pos_simulate_tax_lifecycle', lifecycleResp, 'pos_simulate_tax_lifecycle'],
+      ['pos_run_stress_test', stressResp, 'pos_run_stress_test'],
+      ['pos_get_distribution_and_dust_radar', radarResp, 'pos_get_distribution_and_dust_radar'],
+      ['pos_simulate_multi_year_roth_glidepath', glidepathResp, 'pos_simulate_multi_year_roth_glidepath'],
+      ['pos_list_portfolio_archetypes', archResp, 'pos_list_portfolio_archetypes'],
+      ['pos_check_backdoor_roth_and_est_tax_empty', taxGuardEmptyResp, 'pos_check_backdoor_roth_and_est_tax'],
+      ['pos_check_backdoor_roth_and_est_tax_full', taxGuardResp, 'pos_check_backdoor_roth_and_est_tax'],
+      ['pos_check_contribution_eligibility', eligResp, 'pos_check_contribution_eligibility'],
+      ['pos_get_guided_routine_and_glossary', routineResp, 'pos_get_guided_routine_and_glossary'],
+      ['pos_check_fill_attribution_and_robo_exit', fillRoboResp, 'pos_check_fill_attribution_and_robo_exit'],
+      ['pos_export_deadlines_ics_and_fuzz_check', icsFuzzResp, 'pos_export_deadlines_ics_and_fuzz_check'],
+      ['pos_check_estate_hsa_and_survivor', pkgD1Resp, 'pos_check_estate_hsa_and_survivor'],
+      ['pos_optimize_ss_taxable_rebal_and_unwind', pkgD2Resp, 'pos_optimize_ss_taxable_rebal_and_unwind']
     ];
+    const listedToolNames = ((listResp && listResp.result && listResp.result.tools) || []).map(t => t.name);
+    const calledToolSet = new Set(namedCalls.map(([, , toolName]) => toolName));
+    const missingToolCalls = listedToolNames.filter(n => !calledToolSet.has(n));
     const failedCalls = namedCalls.filter(([, resp]) => !resp || !resp.result || resp.error);
-    if (!initResp || !initResp.result || !initResp.result.serverInfo || initResp.result.serverInfo.version !== engineVersion || !listResp || !listResp.result || (listResp.result.tools || []).length < 15 || failedCalls.length > 0) {
-      const detail = failedCalls.map(([n, r]) => `${n}: ${r && r.error ? r.error.message : 'missing result'}`).join('; ');
+    if (!initResp || !initResp.result || !initResp.result.serverInfo || initResp.result.serverInfo.version !== engineVersion || !listResp || !listResp.result || listedToolNames.length !== 15 || missingToolCalls.length > 0 || failedCalls.length > 0) {
+      const detail = [
+        missingToolCalls.length > 0 ? `untested=[${missingToolCalls.join(',')}]` : '',
+        failedCalls.map(([n, r]) => `${n}: ${r && r.error ? r.error.message : 'missing result'}`).join('; ')
+      ].filter(Boolean).join(' | ');
       runtimeError = new Error(`MCP server smoke check failed${detail ? ' (' + detail + ')' : ''}`);
     } else {
-      JSON.parse(fillRoboResp.result.content[0].text);
-      JSON.parse(pkgD2Resp.result.content[0].text);
+      for (const [label, resp] of namedCalls) {
+        const txt = resp.result && resp.result.content && resp.result.content[0] ? resp.result.content[0].text : '';
+        if (!txt) throw new Error(`MCP empty payload for ${label}`);
+        JSON.parse(txt);
+      }
     }
     const emptyTaxParsed = JSON.parse(taxGuardEmptyResp.result.content[0].text);
     if (!emptyTaxParsed.quarterlyEstTaxSafeHarbor || emptyTaxParsed.quarterlyEstTaxSafeHarbor.status !== 'NEEDS_INPUT' || /\$\d/.test(emptyTaxParsed.quarterlyEstTaxSafeHarbor.summary || '')) {

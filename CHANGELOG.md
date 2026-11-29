@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.12.1] - 2026-11-29 *(LIVE-VERIFIED `195 / 195` in Google Sheets V8)*
+
+### Fixed
+- **`R312-01` Deep String Scrubbing (`00_Config.js`, `12_AiCopilotBridge.js`, `mcp/portfolio_os_mcp_server.js`, `tests/run_headless_ci.js`, `scripts/release_train.ps1`):** Added `scrubStringsDeep(value)` to walk objects/arrays and mask only string leaves without touching numbers or regex-scrubbing serialized JSON in `buildAiCopilotPromptPack` or MCP responses; expanded headless CI smoke checks across all 15 MCP tools; required `node` in `release_train.ps1` (throwing instead of skipping).
+- **`R312-02` Q4 Estimated-Tax Safe Harbor Fail-Closed Guard (`05_SpecializedPlanners.js`):** In `evaluateQuarterlyEstimatedTaxSafeHarbor()`, when current-year income is not entered (`SE_NET_EARNINGS_YTD`, `W2_WAGES_YTD`/`w2WagesUsd`, `projectedOrdinaryIncomeUsd`, or non-demo projected tax), set `bindingRule = 'PRIOR_YEAR_SAFE_HARBOR_ONLY'`, `requiredAnnualPaymentUsd = priorYearSafeHarborUsd`, disabled `deMinimisExempt`, and noted `"current-year income not entered, using prior-year safe harbor"` so `DEC-08` reports `ACTION_DUE` instead of failing open as `PASS`.
+- **`R312-03` FEAT-22 Per-Account Proceeds & Pre-Trade Safety (`04_RebalanceEngine.js`, `06_CustomMenu.js`, `00_Config.js`):** Updated `solveTaxBudgetedTaxableRebalance()` to track proceeds strictly per `accountId`, cap each account's reinvestment buys by its own proceeds, run `ENH-B1` (`validateTradeTicketBundle`) on every SELL and BUY ticket, fail closed without fallback prices when `resolveTickerPriceStrict()` fails, and gate the menu entry behind `FEAT22_TAXABLE_REBAL_PREVIEW` (default `false`).
+- **Tests:** Added `T181`–`T183` (`183` Core + `12` Ingestion = `195` tests).
+
+---
+
 ## [3.12.0] - 2026-11-29 *(LIVE-VERIFIED `192 / 192` in Google Sheets V8)*
 
 ### Added & Upgraded (Package D: Estate Readiness, HSA Receipt Ledger, Tax-Budgeted Taxable Rebalance, Survivor & Social Security Optimizer, Concentrated Unwind & Typed Pure Core)

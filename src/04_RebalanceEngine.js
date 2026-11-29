@@ -1236,6 +1236,9 @@ function solveTaxBudgetedTaxableRebalance(params) {
       blockedBySafeMode: true,
       selectedSales: [],
       reinvestBuys: [],
+      blockedTickets: [],
+      proceedsByAccount: {},
+      reinvestedByAccount: {},
       skippedNearLtLots: [],
       skippedStepUpLots: [],
       skippedWashLots: [],
@@ -1332,6 +1335,7 @@ function solveTaxBudgetedTaxableRebalance(params) {
   const skippedNearLtLots = [];
   const skippedStepUpLots = [];
   const skippedWashLots = [];
+  const blockedTickets = [];
   const candidates = [];
 
   for (const h of taxHoldings) {
@@ -1340,7 +1344,24 @@ function solveTaxBudgetedTaxableRebalance(params) {
     const tkr = String(h.ticker || '').trim().toUpperCase();
     const mv = Math.max(0, parseFloat(h.marketValue) || 0);
     const shares = Math.max(0, parseFloat(h.shares) || 0);
-    const px = parseFloat(h.price) > 0 ? parseFloat(h.price) : (shares > 0 ? mv / shares : 0);
+    const pxRes = typeof resolveTickerPriceStrict === 'function'
+      ? resolveTickerPriceStrict(tkr, { prices: p.prices, quotes: p.quotes, holdings, ss })
+      : { ok: false, price: 0, source: 'PRICE_UNAVAILABLE' };
+    if (!pxRes || !pxRes.ok || !(pxRes.price > 0)) {
+      blockedTickets.push({
+        accountId: h.accountId,
+        slotId: sId,
+        ticker: tkr,
+        lotId: h.lotId,
+        action: 'SELL',
+        blocked: true,
+        reason: `PRICE_UNAVAILABLE: Missing or non-positive execution price for ${tkr}`,
+        violations: ['PRICE_UNAVAILABLE']
+      });
+      continue;
+    }
+    const px = pxRes.price;
+    const pxSrc = pxRes.source || 'EXPLICIT_PRICE';
     const basis = h.costBasis !== undefined ? parseFloat(h.costBasis) : mv;
     const gl = mv - basis;
     const daysHeld = h.daysHeld !== undefined ? parseFloat(h.daysHeld) : 400;
@@ -1383,6 +1404,7 @@ function solveTaxBudgetedTaxableRebalance(params) {
       slotId: sId,
       shares,
       price: px,
+      priceSource: pxSrc,
       marketValue: mv,
       costBasis: basis,
       unrealizedGL: gl,
@@ -1402,6 +1424,25 @@ function solveTaxBudgetedTaxableRebalance(params) {
     if (aLoss !== bLoss) return aLoss - bLoss;
     return a.taxCostPerDollar - b.taxCostPerDollar;
   });
+
+  const validateSingleOrder = (order, availCashMap) => {
+    if (typeof validateTradeTicketBundle !== 'function') return { passed: true, violations: [] };
+    return validateTradeTicketBundle({
+      sourceEngine: 'TAXABLE_REBALANCE_SOLVER',
+      orders: [order],
+      accounts,
+      holdings,
+      txns,
+      policyParams,
+      safeMode,
+      isPhase4Active: Boolean(getPolicyParam(policyParams, 'PHASE4_ACTIVE', true)),
+      specIdAudit: p.specIdAudit,
+      reconBlockActive: Boolean(p.reconBlockActive),
+      partnerVerification: p.partnerVerification,
+      availCashByAcct: availCashMap,
+      ss
+    });
+  };
 
   const selectedSales = [];
   const soldLotIds = new Set();
@@ -1434,6 +1475,31 @@ function solveTaxBudgetedTaxableRebalance(params) {
 
     if (sellGain > 0 && sellGain > remainingGainBudget + 0.5) continue;
 
+    const sellSafety = validateSingleOrder({
+      accountId: c.accountId,
+      taxBucket: 'Taxable',
+      action: 'SELL',
+      ticker: c.ticker,
+      slotId: c.slotId,
+      shares: sellShares,
+      price: c.price,
+      priceSource: c.priceSource,
+      estProceeds: sellProceeds
+    });
+    if (!sellSafety.passed) {
+      blockedTickets.push({
+        accountId: c.accountId,
+        slotId: c.slotId,
+        ticker: c.ticker,
+        lotId: c.lotId,
+        action: 'SELL',
+        blocked: true,
+        reason: sellSafety.violations.map(v => `${v.code}: ${v.message}`).join('; '),
+        violations: sellSafety.violations.map(v => v.code)
+      });
+      continue;
+    }
+
     soldLotIds.add(c.lotId);
     if (sellGain < 0) soldLossFamilies.add(eqClassOf(c.ticker));
     overweightRem[c.slotId] = Math.max(0, fromCents(toCents(overweightRem[c.slotId] - sellProceeds)));
@@ -1453,10 +1519,12 @@ function solveTaxBudgetedTaxableRebalance(params) {
       holdingPeriod: c.isLongTerm ? 'Long-Term' : 'Short-Term',
       shares: sellShares,
       price: c.price,
+      priceSource: c.priceSource,
       proceedsUsd: sellProceeds,
       realizedGainUsd: sellGain,
       estimatedTaxUsd: sellTax,
       partialSlice: sellShares < c.shares - 0.0001,
+      safetyCheck: sellSafety,
       ticketText: `SELL ${sellShares} ${c.ticker} ${c.accountId} -> SpecID ${c.lot.acquisitionDate || c.lotId} lot (${c.unrealizedGL < 0 ? 'loss' : 'gain'} ${sellGain >= 0 ? '$' : '-$'}${Math.abs(Math.round(sellGain)).toLocaleString()}, ${c.isLongTerm ? 'LT' : 'ST'})`
     });
   }
@@ -1468,58 +1536,187 @@ function solveTaxBudgetedTaxableRebalance(params) {
     if (cur.realizedGainUsd <= 0 || !cur.partialSlice) continue;
     const alt = unselected.find(u => u.gainPerDollar < (cur.realizedGainUsd / Math.max(1, cur.proceedsUsd)) && u.marketValue >= cur.proceedsUsd);
     if (!alt) continue;
+    const newShares = alt.supportsFractional ? Number((cur.proceedsUsd / alt.price).toFixed(4)) : Math.floor(cur.proceedsUsd / alt.price);
+    const newProceeds = fromCents(toCents(newShares * alt.price));
+    if (newShares <= 0 || newProceeds < minTradeUsd) continue;
+    const altSafety = validateSingleOrder({
+      accountId: alt.accountId,
+      taxBucket: 'Taxable',
+      action: 'SELL',
+      ticker: alt.ticker,
+      slotId: alt.slotId,
+      shares: newShares,
+      price: alt.price,
+      priceSource: alt.priceSource,
+      estProceeds: newProceeds
+    });
+    if (!altSafety.passed) continue;
+
     const testMap = Object.assign({}, slotMv);
     testMap[cur.slotId] += cur.proceedsUsd;
-    testMap[alt.slotId] = Math.max(0, testMap[alt.slotId] - cur.proceedsUsd);
+    testMap[alt.slotId] = Math.max(0, testMap[alt.slotId] - newProceeds);
     if (calcL2Drift(testMap) * driftPenaltyLambda < calcL2Drift(slotMv) * driftPenaltyLambda - 1e-6) {
       slotMv[cur.slotId] += cur.proceedsUsd;
-      slotMv[alt.slotId] = Math.max(0, slotMv[alt.slotId] - cur.proceedsUsd);
-      const newShares = alt.supportsFractional ? Number((cur.proceedsUsd / alt.price).toFixed(4)) : Math.floor(cur.proceedsUsd / alt.price);
-      const newGain = fromCents(toCents(newShares * alt.price * alt.gainPerDollar));
+      slotMv[alt.slotId] = Math.max(0, slotMv[alt.slotId] - newProceeds);
+      const newGain = fromCents(toCents(newProceeds * alt.gainPerDollar));
+      const newTax = fromCents(toCents(Math.max(0, newGain) * alt.effRate));
       realizedGainUsd = fromCents(toCents(realizedGainUsd - cur.realizedGainUsd + newGain));
+      estimatedTaxUsd = fromCents(toCents(estimatedTaxUsd - cur.estimatedTaxUsd + newTax));
+      cashGeneratedUsd = fromCents(toCents(cashGeneratedUsd - cur.proceedsUsd + newProceeds));
       selectedSales[idx] = Object.assign({}, cur, {
+        accountId: alt.accountId,
         ticker: alt.ticker,
         slotId: alt.slotId,
         lotId: alt.lotId,
+        acquisitionDate: alt.lot.acquisitionDate || '',
+        holdingPeriod: alt.isLongTerm ? 'Long-Term' : 'Short-Term',
         shares: newShares,
         price: alt.price,
+        priceSource: alt.priceSource,
+        proceedsUsd: newProceeds,
         realizedGainUsd: newGain,
+        estimatedTaxUsd: newTax,
+        partialSlice: newShares < alt.shares - 0.0001,
+        safetyCheck: altSafety,
         ticketText: `SELL ${newShares} ${alt.ticker} ${alt.accountId} -> SpecID ${alt.lot.acquisitionDate || alt.lotId} lot (gain $${Math.round(newGain).toLocaleString()}, ${alt.isLongTerm ? 'LT' : 'ST'})`
       });
     }
   }
 
-  // Reinvest sale proceeds across underweight Taxable slots without crossing 30d wash families
+  // Track proceeds strictly per accountId so buys in each account stay capped by that account's proceeds
+  const proceedsByAccount = {};
+  for (const s of selectedSales) {
+    if (!s || !s.accountId) continue;
+    proceedsByAccount[s.accountId] = fromCents(toCents((proceedsByAccount[s.accountId] || 0) + (s.proceedsUsd || 0)));
+  }
+
+  // Reinvest sale proceeds per account across underweight Taxable slots without crossing wash/location/ENH-B1 guards
   const reinvestBuys = [];
-  const totalUw = CONFIG.STRATEGY_MATRIX.reduce((s, m) => s + (underweightNeed[m.slotId] || 0), 0);
-  if (cashGeneratedUsd > minTradeUsd && totalUw > minTradeUsd) {
-    const buyAcct = accounts.find(a => a && normalizeTaxBucket(a.taxBucket) === 'Taxable' && a.phase0Cleared !== false)
-      || accounts.find(a => a && normalizeTaxBucket(a.taxBucket) === 'Taxable')
-      || { accountId: 'ACCT-TAX-02', fractionalSupported: true };
-    const buyFrac = buyAcct.fractionalSupported !== undefined ? Boolean(buyAcct.fractionalSupported) : true;
-    for (const s of CONFIG.STRATEGY_MATRIX) {
-      const need = underweightNeed[s.slotId] || 0;
-      if (need < minTradeUsd) continue;
-      let alloc = fromCents(toCents(cashGeneratedUsd * (need / totalUw)));
-      if (alloc < minTradeUsd) continue;
-      let targetTkr = s.primaryTicker;
-      if (soldLossFamilies.has(eqClassOf(targetTkr)) && s.primaryPartner && s.primaryPartner !== 'TBD' && s.primaryPartner !== 'N/A') {
-        targetTkr = s.primaryPartner;
+  const reinvestedByAccount = {};
+  const isPhase4Active = Boolean(getPolicyParam(policyParams, 'PHASE4_ACTIVE', true));
+  const underwaterLimit = parseFloat(getPolicyParam(policyParams, 'UNDERWATER_LOT_ROUTING_PCT', -0.050));
+  const dflvOk = Boolean(getPolicyParam(policyParams, 'DFLV_VERIFIED', true));
+  const dfsvOk = Boolean(getPolicyParam(policyParams, 'DFSV_VERIFIED', true)) && Boolean(getPolicyParam(policyParams, 'DFSV_P1_STANDIN_RETIRED', true));
+
+  const resolveTaxableBuyTicker = (slotObj) => {
+    if (!slotObj) return null;
+    if (['FI_TREAS', 'FI_TIPS'].includes(slotObj.slotId)) return null;
+    let baseTkr = slotObj.primaryTicker;
+    if (slotObj.slotId === 'EQ_US_LCV') baseTkr = dflvOk ? 'DFLV' : null;
+    if (slotObj.slotId === 'EQ_US_SCV') baseTkr = dfsvOk ? 'DFSV' : null;
+    if (!baseTkr) return null;
+
+    const hasUnderwaterBase = !isPhase4Active && ['VTI', 'VXUS', 'AVDV', 'DFLV', 'DFSV'].includes(baseTkr) && holdings.some(h => {
+      try {
+        return normalizeTaxBucket(h.taxBucket) === 'Taxable' &&
+          String(h.ticker || '').toUpperCase() === baseTkr &&
+          (parseFloat(h.shares) || 0) > 0 &&
+          parseFloat(h.unrealizedPct) <= underwaterLimit;
+      } catch (e) { return false; }
+    });
+
+    if (soldLossFamilies.has(eqClassOf(baseTkr)) || hasUnderwaterBase) {
+      const candidatesRing = [slotObj.primaryPartner, slotObj.secondaryPartner].filter(pt => pt && pt !== 'TBD' && pt !== 'N/A' && !pt.includes('+'));
+      const verifiedPartner = candidatesRing.find(pt => typeof isPartnerVerified !== 'function' || isPartnerVerified(pt, policyParams, p.partnerVerification));
+      return verifiedPartner || null;
+    }
+    return baseTkr;
+  };
+
+  const remUnderweightBySlot = Object.assign({}, underweightNeed);
+  for (const [acctId, acctProceeds] of Object.entries(proceedsByAccount)) {
+    if (acctProceeds < minTradeUsd) continue;
+    const acctObj = accounts.find(a => a && a.accountId === acctId)
+      || (CONFIG.DEFAULT_ACCOUNTS || []).find(a => a && a.accountId === acctId)
+      || { accountId: acctId, taxBucket: 'Taxable', fractionalSupported: false, phase0Cleared: true };
+    const buyFrac = acctObj.fractionalSupported !== undefined ? Boolean(acctObj.fractionalSupported) : false;
+
+    const eligibleSlots = CONFIG.STRATEGY_MATRIX
+      .map(s => ({ slot: s, ticker: resolveTaxableBuyTicker(s), need: remUnderweightBySlot[s.slotId] || 0 }))
+      .filter(x => x.ticker && x.need >= minTradeUsd)
+      .sort((a, b) => b.need - a.need);
+
+    const totalEligibleUw = eligibleSlots.reduce((sum, x) => sum + x.need, 0);
+    if (totalEligibleUw < minTradeUsd) continue;
+
+    let acctSpent = 0;
+    for (const item of eligibleSlots) {
+      const s = item.slot;
+      const acctRemCash = fromCents(toCents(acctProceeds - acctSpent));
+      if (acctRemCash < minTradeUsd) break;
+      const curNeed = remUnderweightBySlot[s.slotId] || 0;
+      if (curNeed < minTradeUsd) continue;
+
+      let alloc = Math.min(acctRemCash, curNeed, fromCents(toCents(acctProceeds * (item.need / totalEligibleUw))));
+      if (alloc < minTradeUsd && Math.min(acctRemCash, curNeed) >= minTradeUsd) {
+        alloc = Math.min(acctRemCash, curNeed);
       }
-      const pxRes = typeof resolveTickerPriceStrict === 'function' ? resolveTickerPriceStrict(targetTkr, { prices: p.prices, holdings, ss }) : { ok: true, price: (CONFIG.REFERENCE_PRICES[targetTkr] || 100) };
-      const px = pxRes.ok && pxRes.price > 0 ? pxRes.price : (CONFIG.REFERENCE_PRICES[targetTkr] || 100);
-      const bSh = buyFrac ? Number((alloc / px).toFixed(4)) : Math.floor(alloc / px);
+      if (alloc < minTradeUsd) continue;
+
+      const pxRes = typeof resolveTickerPriceStrict === 'function'
+        ? resolveTickerPriceStrict(item.ticker, { prices: p.prices, quotes: p.quotes, holdings, ss })
+        : { ok: false, price: 0, source: 'PRICE_UNAVAILABLE' };
+      if (!pxRes || !pxRes.ok || !(pxRes.price > 0)) {
+        blockedTickets.push({
+          accountId: acctId,
+          slotId: s.slotId,
+          ticker: item.ticker,
+          action: 'BUY',
+          orderDollars: alloc,
+          blocked: true,
+          reason: `PRICE_UNAVAILABLE: Missing or non-positive execution price for ${item.ticker} in ${acctId}`,
+          violations: ['PRICE_UNAVAILABLE']
+        });
+        continue;
+      }
+
+      const px = pxRes.price;
+      const bSh = buyFrac ? Math.floor((alloc / px) * 10000) / 10000 : Math.floor(alloc / px);
       if (bSh <= 0) continue;
       const dollars = fromCents(toCents(bSh * px));
+      if (dollars < minTradeUsd || dollars > acctRemCash) continue;
+
+      const buySafety = validateSingleOrder({
+        accountId: acctId,
+        taxBucket: 'Taxable',
+        action: 'BUY',
+        ticker: item.ticker,
+        slotId: s.slotId,
+        shares: bSh,
+        price: px,
+        priceSource: pxRes.source || 'EXPLICIT_PRICE',
+        orderDollars: dollars,
+        slotGap: curNeed
+      }, { [acctId]: acctRemCash });
+      if (!buySafety.passed) {
+        blockedTickets.push({
+          accountId: acctId,
+          slotId: s.slotId,
+          ticker: item.ticker,
+          action: 'BUY',
+          shares: bSh,
+          orderDollars: dollars,
+          blocked: true,
+          reason: buySafety.violations.map(v => `${v.code}: ${v.message}`).join('; '),
+          violations: buySafety.violations.map(v => v.code)
+        });
+        continue;
+      }
+
+      acctSpent = fromCents(toCents(acctSpent + dollars));
+      reinvestedByAccount[acctId] = acctSpent;
+      remUnderweightBySlot[s.slotId] = Math.max(0, fromCents(toCents(curNeed - dollars)));
       slotMv[s.slotId] += dollars;
       reinvestBuys.push({
-        accountId: buyAcct.accountId,
+        accountId: acctId,
         slotId: s.slotId,
-        ticker: targetTkr,
+        ticker: item.ticker,
         action: 'BUY',
         shares: bSh,
         price: px,
-        orderDollars: dollars
+        priceSource: pxRes.source || 'EXPLICIT_PRICE',
+        orderDollars: dollars,
+        safetyCheck: buySafety
       });
     }
   }
@@ -1529,7 +1726,8 @@ function solveTaxBudgetedTaxableRebalance(params) {
   const estTaxFinal = realizedGainUsd <= 0 ? 0 : estimatedTaxUsd;
   const saleDesc = selectedSales.map(s => s.ticketText).join(' | ');
   const skipDesc = skippedNearLtLots.length > 0 ? ` | Skipped: ${skippedNearLtLots.map(x => x.reason).join(', ')}` : '';
-  const summary = `TAXABLE REBALANCE (after Qualified pass): ${selectedSales.length} Sale(s)${saleDesc ? ` (${saleDesc})` : ''} | Drift ${driftBeforePct}% -> ${driftAfterPct}% | Gain $${Math.round(realizedGainUsd).toLocaleString()} of $${Math.round(initialGainBudgetUsd).toLocaleString()} budget (Tax $${Math.round(estTaxFinal).toLocaleString()})${skipDesc}`;
+  const blkDesc = blockedTickets.length > 0 ? ` | Blocked: ${blockedTickets.length} ticket(s)` : '';
+  const summary = `TAXABLE REBALANCE (after Qualified pass): ${selectedSales.length} Sale(s)${saleDesc ? ` (${saleDesc})` : ''} | Drift ${driftBeforePct}% -> ${driftAfterPct}% | Gain $${Math.round(realizedGainUsd).toLocaleString()} of $${Math.round(initialGainBudgetUsd).toLocaleString()} budget (Tax $${Math.round(estTaxFinal).toLocaleString()})${skipDesc}${blkDesc}`;
   const scrub = (t) => (typeof scrubRawAccountNumbersInText === 'function' ? scrubRawAccountNumbersInText(t) : t);
   const leakCheck = typeof scanForPiiLeaks === 'function' ? scanForPiiLeaks(scrub(summary)) : { clean: true };
 
@@ -1545,8 +1743,11 @@ function solveTaxBudgetedTaxableRebalance(params) {
     netLossOffsetUsd: netRealizedTaxableLossOffset,
     estimatedTaxUsd: estTaxFinal,
     cashGeneratedUsd,
+    proceedsByAccount,
+    reinvestedByAccount,
     selectedSales,
     reinvestBuys,
+    blockedTickets,
     skippedNearLtLots,
     skippedStepUpLots,
     skippedWashLots,

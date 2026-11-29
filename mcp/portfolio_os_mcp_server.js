@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Portfolio Operating System (v3.12.0 | IPS v1.4.8)
+ * Portfolio Operating System (v3.12.1 | IPS v1.4.8)
  * Local Zero-Dependency Read-Only MCP Server (Model Context Protocol over stdio JSON-RPC 2.0)
  *
  * Connects Claude Desktop, Gemini CLI, or Cursor directly to Portfolio OS's deterministic
@@ -337,6 +337,7 @@ function createPortfolioOsMcpHandler(opts) {
         taxableHoldings: state.holdings
       });
       const daf = sandbox.evaluateCharitableDafLotOptimizer({
+        taxableHoldings: state.holdings,
         holdings: state.holdings,
         targetGiftDollars: parseFloat(a.targetCharitableGiftUsd) || 15000
       });
@@ -525,11 +526,8 @@ function createPortfolioOsMcpHandler(opts) {
       throw new Error(`Unknown MCP tool: ${name}`);
     }
 
-    const txt = JSON.stringify(
-      result,
-      (k, v) => (typeof v === 'string' ? sandbox.scrubRawAccountNumbersInText(v) : v),
-      2
-    );
+    const scrubbedResult = typeof sandbox.scrubStringsDeep === 'function' ? sandbox.scrubStringsDeep(result) : result;
+    const txt = JSON.stringify(scrubbedResult, null, 2);
     const pii = sandbox.scanForPiiLeaks(txt);
     const sfx = sandbox.scanForNonSyntheticAccountSuffixes(txt);
     if (!pii.clean || !sfx.clean) {

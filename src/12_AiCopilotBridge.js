@@ -475,7 +475,7 @@ function buildAiCopilotPromptPack(params) {
   };
 
   const selectedInstruction = taskPrompts[mode] || taskPrompts.NEXT_STEPS;
-  const contextPayload = {
+  const rawContextPayload = {
     schema: 'PortfolioOS_AI_Context_v1',
     engineVersion: CONFIG.VERSION,
     policyVersion: CONFIG.POLICY_VERSION,
@@ -492,8 +492,11 @@ function buildAiCopilotPromptPack(params) {
     recentTransactions61d: sTxns.slice(0, 25),
     tlhSignals: tlhScan.slice(0, 12)
   };
+  const contextPayload = typeof scrubStringsDeep === 'function'
+    ? scrubStringsDeep(rawContextPayload)
+    : rawContextPayload;
 
-  const rawPromptText = [
+  const rawHeaderText = [
     `# Portfolio OS v${CONFIG.VERSION} Fiduciary AI Copilot Briefing (IPS v${CONFIG.POLICY_VERSION} | Zero-PII Verified)`,
     '',
     '## Authoritative Engine & Safety Rules (Follow Strictly)',
@@ -502,15 +505,18 @@ function buildAiCopilotPromptPack(params) {
     `- Privacy Mode: \`${privacyMode}\` (scaling alpha = \`${sanitized.alpha || 1.0}x\`; account numbers, UUIDs, names, and emails are strictly redacted).`,
     '',
     '## My Request',
-    selectedInstruction,
+    selectedInstruction
+  ].join('\n');
+
+  const safeHeaderText = typeof scrubRawAccountNumbersInText === 'function' ? scrubRawAccountNumbersInText(rawHeaderText) : rawHeaderText;
+  const promptText = [
+    safeHeaderText,
     '',
     '## Deterministic Portfolio OS Context (JSON)',
     '```json',
     JSON.stringify(contextPayload, null, 2),
     '```'
   ].join('\n');
-
-  const promptText = typeof scrubRawAccountNumbersInText === 'function' ? scrubRawAccountNumbersInText(rawPromptText) : rawPromptText;
   const piiAudit = typeof scanForPiiLeaks === 'function' ? scanForPiiLeaks(promptText) : { clean: true, leakCount: 0, leaks: [] };
   const suffixAudit = typeof scanForNonSyntheticAccountSuffixes === 'function' ? scanForNonSyntheticAccountSuffixes(promptText) : { clean: true, matchCount: 0, matches: [] };
   if (!piiAudit.clean || !suffixAudit.clean) {

@@ -9,8 +9,16 @@
  * UX-03: Declarative 4-Item Verb-First Menu Specification + "All tools (advanced)" Submenu
  * Pure structure allows both onOpen() and headless acceptance tests (T135) to verify 100% handler coverage.
  */
-function getPortfolioOsMenuSpec() {
+function getPortfolioOsMenuSpec(options) {
+  const opts = options || {};
   const lbl = (k, fb) => (typeof getMenuLabel === 'function' ? getMenuLabel(k, fb) : (fb || k));
+  const showFeat22Preview = opts.enableFeat22Preview !== undefined
+    ? Boolean(opts.enableFeat22Preview)
+    : (opts.policyParams && opts.policyParams.FEAT22_TAXABLE_REBAL_PREVIEW !== undefined
+      ? Boolean(opts.policyParams.FEAT22_TAXABLE_REBAL_PREVIEW)
+      : (!__POS_UNIT_TEST_ISOLATION__ && opts.ss && typeof _getPolicyParamBoolean === 'function'
+        ? _getPolicyParamBoolean(opts.ss, 'FEAT22_TAXABLE_REBAL_PREVIEW', false)
+        : false));
 
   const calendarDeadlinesItems = [
     { label: lbl('GET_WAVE_ORDERS', "Get today's wave orders"), handler: 'menuGenerateStagedWaveTickets' },
@@ -48,7 +56,7 @@ function getPortfolioOsMenuSpec() {
         { label: lbl('CHECK_REBALANCE', 'Check portfolio balance & tax-free swaps'), handler: 'menuRunRebalanceCheck' },
         { label: lbl('MANAGE_DEPLOYMENT_PLANS', 'Manage multi-tranche deployment plans'), handler: 'menuManageDeploymentPlans' },
         { label: lbl('EMPLOYER_401K_ADVISOR', 'Employer 401(k) counter-tilt advisor'), handler: 'menuOpenEmployer401kCounterTilt' },
-        { label: lbl('TAXABLE_REBALANCE_SOLVER', 'Tax-budgeted Taxable rebalance solver'), handler: 'menuOpenTaxBudgetedRebalanceSolver' }
+        ...(showFeat22Preview ? [{ label: lbl('TAXABLE_REBALANCE_SOLVER', 'Tax-budgeted Taxable rebalance solver'), handler: 'menuOpenTaxBudgetedRebalanceSolver' }] : [])
       ]
     },
     {
@@ -86,7 +94,7 @@ function getPortfolioOsMenuSpec() {
         { label: lbl('PREVIEW_UPGRADE_DIFF', 'Preview upgrade impact (shadow diff)'), handler: 'menuPreviewShadowUpgradeDiff' },
         { label: lbl('LOAD_DEMO_HOUSEHOLD', 'Load 5-min synthetic demo household'), handler: 'menuLoadSyntheticDemoHousehold' },
         { label: lbl('SANITIZE_PUBLIC_COPY', 'Sanitize copy as public template'), handler: 'menuSanitizeCopyAsPublicTemplate' },
-        { label: lbl('RUN_CORE_TESTS', 'Run core acceptance suite (T1-T180)'), handler: 'menuRunAcceptanceTests' },
+        { label: lbl('RUN_CORE_TESTS', 'Run core acceptance suite (T1-T183)'), handler: 'menuRunAcceptanceTests' },
         { label: lbl('RUN_INGESTION_TESTS', 'Run ingestion acceptance tests (I-1 to I-12)'), handler: 'menuRunIngestionTests' },
         { label: lbl('BUILD_RESET_WORKBOOK', 'Build / reset workbook structure'), handler: 'buildWorkbookStructure' }
       ]
@@ -109,7 +117,9 @@ function getPortfolioOsMenuSpec() {
 
 function onOpen() {
   const ui = SpreadsheetApp.getUi();
-  const spec = getPortfolioOsMenuSpec();
+  let ss = null;
+  try { ss = SpreadsheetApp.getActiveSpreadsheet(); } catch (e) { ss = null; }
+  const spec = getPortfolioOsMenuSpec({ ss });
   const rootMenu = ui.createMenu('Portfolio OS');
 
   for (const act of spec.topLevelActions) {

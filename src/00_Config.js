@@ -9,7 +9,7 @@
 var __POS_UNIT_TEST_ISOLATION__ = false;
 
 const CONFIG = {
-  VERSION: '3.12.0',
+  VERSION: '3.12.1',
   SCHEMA_VERSION: 3,
   POLICY_VERSION: '1.4.8',
   LAST_UPDATED: '2026-11-29',
@@ -70,7 +70,7 @@ const CONFIG = {
     TAXABLE_REBALANCE_SOLVER: 'Tax-budgeted taxable rebalance solver',
     SURVIVOR_AND_SS_OPTIMIZER: 'Survivor & Social Security optimizer',
     CONCENTRATED_UNWIND_PLANNER: 'Concentrated position multi-year unwind',
-    RUN_CORE_TESTS: 'Run core acceptance suite (T1-T180)',
+    RUN_CORE_TESTS: 'Run core acceptance suite (T1-T183)',
     RUN_INGESTION_TESTS: 'Run ingestion acceptance tests (I-1 to I-12)',
     BUILD_RESET_WORKBOOK: 'Build / reset workbook structure'
   },
@@ -190,7 +190,8 @@ const CONFIG = {
     ['OFF_PLAN_GRACE_DAYS', 2, 'Days', 'FEAT-18', 'Matching tolerance window in days between generated order tickets and executed fills'],
     ['MOBILE_WEB_APP_URL', '', 'URL', 'UX-06', 'Optional deployed read-only Apps Script Web App URL included in weekly check-in emails and ICS events'],
     ['TAXABLE_REBAL_ST_LT_GAP_DAYS', 60, 'Days', 'FEAT-22', 'Protect near-long-term Taxable lots within N days of 365-day threshold during budgeted taxable rebalance'],
-    ['HSA_ESTABLISHED_DATE', '', 'Date', 'FEAT-21 / § 223(d)(2)', 'ISO establishment date of household HSA; only medical receipts on/after this date qualify for tax-free deferred reimbursement']
+    ['HSA_ESTABLISHED_DATE', '', 'Date', 'FEAT-21 / § 223(d)(2)', 'ISO establishment date of household HSA; only medical receipts on/after this date qualify for tax-free deferred reimbursement'],
+    ['FEAT22_TAXABLE_REBAL_PREVIEW', false, 'Boolean', 'FEAT-22 / R312-03', 'Preview gate: set TRUE to show Tax-budgeted Taxable rebalance solver in All tools menu']
   ],
 
   // Section 2.1 Table 1B: Strategy, Location & Harvest Partner Matrix (IPS v1.4.8: 63% Core / 37% Factor)
@@ -2639,7 +2640,6 @@ function scrubRawAccountNumbersInText(text) {
         const before = fullStr.slice(Math.max(0, offset - 6), offset);
         if (/^\.\d/.test(after)) return m;
         if (/\$\s*-?$|-\s*\$$/.test(before)) return m;
-        if (/":\s*-?$/.test(before) && /^(?:\.\d+)?\s*[,\x7d\]\r\n]/.test(after)) return m;
       }
       return '\u2026' + m.slice(-4);
     })
@@ -2647,6 +2647,35 @@ function scrubRawAccountNumbersInText(text) {
       const digits = m.replace(/\D/g, '');
       return '\u2026' + digits.slice(-4);
     });
+}
+
+/**
+ * R312-01: Recursively walks objects and arrays, scrubbing only string leaves via scrubRawAccountNumbersInText()
+ * and returning a structural copy without mutating numeric values or regex-scrubbing serialized JSON.
+ */
+function scrubStringsDeep(value, _ancestors) {
+  if (typeof value === 'string') {
+    return scrubRawAccountNumbersInText(value);
+  }
+  if (value === null || value === undefined || typeof value !== 'object') {
+    return value;
+  }
+  if (value instanceof Date) {
+    return new Date(value.getTime());
+  }
+  const seen = _ancestors || [];
+  if (seen.indexOf(value) !== -1) {
+    return '[Circular]';
+  }
+  const nextSeen = seen.concat([value]);
+  if (Array.isArray(value)) {
+    return value.map(item => scrubStringsDeep(item, nextSeen));
+  }
+  const out = {};
+  for (const key of Object.keys(value)) {
+    out[key] = scrubStringsDeep(value[key], nextSeen);
+  }
+  return out;
 }
 
 /**

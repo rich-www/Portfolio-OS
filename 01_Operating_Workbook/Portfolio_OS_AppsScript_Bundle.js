@@ -10,7 +10,7 @@
 var __POS_UNIT_TEST_ISOLATION__ = false;
 
 const CONFIG = {
-  VERSION: '3.12.0',
+  VERSION: '3.12.1',
   SCHEMA_VERSION: 3,
   POLICY_VERSION: '1.4.8',
   LAST_UPDATED: '2026-11-29',
@@ -71,7 +71,7 @@ const CONFIG = {
     TAXABLE_REBALANCE_SOLVER: 'Tax-budgeted taxable rebalance solver',
     SURVIVOR_AND_SS_OPTIMIZER: 'Survivor & Social Security optimizer',
     CONCENTRATED_UNWIND_PLANNER: 'Concentrated position multi-year unwind',
-    RUN_CORE_TESTS: 'Run core acceptance suite (T1-T180)',
+    RUN_CORE_TESTS: 'Run core acceptance suite (T1-T183)',
     RUN_INGESTION_TESTS: 'Run ingestion acceptance tests (I-1 to I-12)',
     BUILD_RESET_WORKBOOK: 'Build / reset workbook structure'
   },
@@ -191,7 +191,8 @@ const CONFIG = {
     ['OFF_PLAN_GRACE_DAYS', 2, 'Days', 'FEAT-18', 'Matching tolerance window in days between generated order tickets and executed fills'],
     ['MOBILE_WEB_APP_URL', '', 'URL', 'UX-06', 'Optional deployed read-only Apps Script Web App URL included in weekly check-in emails and ICS events'],
     ['TAXABLE_REBAL_ST_LT_GAP_DAYS', 60, 'Days', 'FEAT-22', 'Protect near-long-term Taxable lots within N days of 365-day threshold during budgeted taxable rebalance'],
-    ['HSA_ESTABLISHED_DATE', '', 'Date', 'FEAT-21 / § 223(d)(2)', 'ISO establishment date of household HSA; only medical receipts on/after this date qualify for tax-free deferred reimbursement']
+    ['HSA_ESTABLISHED_DATE', '', 'Date', 'FEAT-21 / § 223(d)(2)', 'ISO establishment date of household HSA; only medical receipts on/after this date qualify for tax-free deferred reimbursement'],
+    ['FEAT22_TAXABLE_REBAL_PREVIEW', false, 'Boolean', 'FEAT-22 / R312-03', 'Preview gate: set TRUE to show Tax-budgeted Taxable rebalance solver in All tools menu']
   ],
 
   // Section 2.1 Table 1B: Strategy, Location & Harvest Partner Matrix (IPS v1.4.8: 63% Core / 37% Factor)
@@ -2640,7 +2641,6 @@ function scrubRawAccountNumbersInText(text) {
         const before = fullStr.slice(Math.max(0, offset - 6), offset);
         if (/^\.\d/.test(after)) return m;
         if (/\$\s*-?$|-\s*\$$/.test(before)) return m;
-        if (/":\s*-?$/.test(before) && /^(?:\.\d+)?\s*[,\x7d\]\r\n]/.test(after)) return m;
       }
       return '\u2026' + m.slice(-4);
     })
@@ -2648,6 +2648,35 @@ function scrubRawAccountNumbersInText(text) {
       const digits = m.replace(/\D/g, '');
       return '\u2026' + digits.slice(-4);
     });
+}
+
+/**
+ * R312-01: Recursively walks objects and arrays, scrubbing only string leaves via scrubRawAccountNumbersInText()
+ * and returning a structural copy without mutating numeric values or regex-scrubbing serialized JSON.
+ */
+function scrubStringsDeep(value, _ancestors) {
+  if (typeof value === 'string') {
+    return scrubRawAccountNumbersInText(value);
+  }
+  if (value === null || value === undefined || typeof value !== 'object') {
+    return value;
+  }
+  if (value instanceof Date) {
+    return new Date(value.getTime());
+  }
+  const seen = _ancestors || [];
+  if (seen.indexOf(value) !== -1) {
+    return '[Circular]';
+  }
+  const nextSeen = seen.concat([value]);
+  if (Array.isArray(value)) {
+    return value.map(item => scrubStringsDeep(item, nextSeen));
+  }
+  const out = {};
+  for (const key of Object.keys(value)) {
+    out[key] = scrubStringsDeep(value[key], nextSeen);
+  }
+  return out;
 }
 
 /**
@@ -10267,6 +10296,9 @@ function solveTaxBudgetedTaxableRebalance(params) {
       blockedBySafeMode: true,
       selectedSales: [],
       reinvestBuys: [],
+      blockedTickets: [],
+      proceedsByAccount: {},
+      reinvestedByAccount: {},
       skippedNearLtLots: [],
       skippedStepUpLots: [],
       skippedWashLots: [],
@@ -10363,6 +10395,7 @@ function solveTaxBudgetedTaxableRebalance(params) {
   const skippedNearLtLots = [];
   const skippedStepUpLots = [];
   const skippedWashLots = [];
+  const blockedTickets = [];
   const candidates = [];
 
   for (const h of taxHoldings) {
@@ -10371,7 +10404,24 @@ function solveTaxBudgetedTaxableRebalance(params) {
     const tkr = String(h.ticker || '').trim().toUpperCase();
     const mv = Math.max(0, parseFloat(h.marketValue) || 0);
     const shares = Math.max(0, parseFloat(h.shares) || 0);
-    const px = parseFloat(h.price) > 0 ? parseFloat(h.price) : (shares > 0 ? mv / shares : 0);
+    const pxRes = typeof resolveTickerPriceStrict === 'function'
+      ? resolveTickerPriceStrict(tkr, { prices: p.prices, quotes: p.quotes, holdings, ss })
+      : { ok: false, price: 0, source: 'PRICE_UNAVAILABLE' };
+    if (!pxRes || !pxRes.ok || !(pxRes.price > 0)) {
+      blockedTickets.push({
+        accountId: h.accountId,
+        slotId: sId,
+        ticker: tkr,
+        lotId: h.lotId,
+        action: 'SELL',
+        blocked: true,
+        reason: `PRICE_UNAVAILABLE: Missing or non-positive execution price for ${tkr}`,
+        violations: ['PRICE_UNAVAILABLE']
+      });
+      continue;
+    }
+    const px = pxRes.price;
+    const pxSrc = pxRes.source || 'EXPLICIT_PRICE';
     const basis = h.costBasis !== undefined ? parseFloat(h.costBasis) : mv;
     const gl = mv - basis;
     const daysHeld = h.daysHeld !== undefined ? parseFloat(h.daysHeld) : 400;
@@ -10414,6 +10464,7 @@ function solveTaxBudgetedTaxableRebalance(params) {
       slotId: sId,
       shares,
       price: px,
+      priceSource: pxSrc,
       marketValue: mv,
       costBasis: basis,
       unrealizedGL: gl,
@@ -10433,6 +10484,25 @@ function solveTaxBudgetedTaxableRebalance(params) {
     if (aLoss !== bLoss) return aLoss - bLoss;
     return a.taxCostPerDollar - b.taxCostPerDollar;
   });
+
+  const validateSingleOrder = (order, availCashMap) => {
+    if (typeof validateTradeTicketBundle !== 'function') return { passed: true, violations: [] };
+    return validateTradeTicketBundle({
+      sourceEngine: 'TAXABLE_REBALANCE_SOLVER',
+      orders: [order],
+      accounts,
+      holdings,
+      txns,
+      policyParams,
+      safeMode,
+      isPhase4Active: Boolean(getPolicyParam(policyParams, 'PHASE4_ACTIVE', true)),
+      specIdAudit: p.specIdAudit,
+      reconBlockActive: Boolean(p.reconBlockActive),
+      partnerVerification: p.partnerVerification,
+      availCashByAcct: availCashMap,
+      ss
+    });
+  };
 
   const selectedSales = [];
   const soldLotIds = new Set();
@@ -10465,6 +10535,31 @@ function solveTaxBudgetedTaxableRebalance(params) {
 
     if (sellGain > 0 && sellGain > remainingGainBudget + 0.5) continue;
 
+    const sellSafety = validateSingleOrder({
+      accountId: c.accountId,
+      taxBucket: 'Taxable',
+      action: 'SELL',
+      ticker: c.ticker,
+      slotId: c.slotId,
+      shares: sellShares,
+      price: c.price,
+      priceSource: c.priceSource,
+      estProceeds: sellProceeds
+    });
+    if (!sellSafety.passed) {
+      blockedTickets.push({
+        accountId: c.accountId,
+        slotId: c.slotId,
+        ticker: c.ticker,
+        lotId: c.lotId,
+        action: 'SELL',
+        blocked: true,
+        reason: sellSafety.violations.map(v => `${v.code}: ${v.message}`).join('; '),
+        violations: sellSafety.violations.map(v => v.code)
+      });
+      continue;
+    }
+
     soldLotIds.add(c.lotId);
     if (sellGain < 0) soldLossFamilies.add(eqClassOf(c.ticker));
     overweightRem[c.slotId] = Math.max(0, fromCents(toCents(overweightRem[c.slotId] - sellProceeds)));
@@ -10484,10 +10579,12 @@ function solveTaxBudgetedTaxableRebalance(params) {
       holdingPeriod: c.isLongTerm ? 'Long-Term' : 'Short-Term',
       shares: sellShares,
       price: c.price,
+      priceSource: c.priceSource,
       proceedsUsd: sellProceeds,
       realizedGainUsd: sellGain,
       estimatedTaxUsd: sellTax,
       partialSlice: sellShares < c.shares - 0.0001,
+      safetyCheck: sellSafety,
       ticketText: `SELL ${sellShares} ${c.ticker} ${c.accountId} -> SpecID ${c.lot.acquisitionDate || c.lotId} lot (${c.unrealizedGL < 0 ? 'loss' : 'gain'} ${sellGain >= 0 ? '$' : '-$'}${Math.abs(Math.round(sellGain)).toLocaleString()}, ${c.isLongTerm ? 'LT' : 'ST'})`
     });
   }
@@ -10499,58 +10596,187 @@ function solveTaxBudgetedTaxableRebalance(params) {
     if (cur.realizedGainUsd <= 0 || !cur.partialSlice) continue;
     const alt = unselected.find(u => u.gainPerDollar < (cur.realizedGainUsd / Math.max(1, cur.proceedsUsd)) && u.marketValue >= cur.proceedsUsd);
     if (!alt) continue;
+    const newShares = alt.supportsFractional ? Number((cur.proceedsUsd / alt.price).toFixed(4)) : Math.floor(cur.proceedsUsd / alt.price);
+    const newProceeds = fromCents(toCents(newShares * alt.price));
+    if (newShares <= 0 || newProceeds < minTradeUsd) continue;
+    const altSafety = validateSingleOrder({
+      accountId: alt.accountId,
+      taxBucket: 'Taxable',
+      action: 'SELL',
+      ticker: alt.ticker,
+      slotId: alt.slotId,
+      shares: newShares,
+      price: alt.price,
+      priceSource: alt.priceSource,
+      estProceeds: newProceeds
+    });
+    if (!altSafety.passed) continue;
+
     const testMap = Object.assign({}, slotMv);
     testMap[cur.slotId] += cur.proceedsUsd;
-    testMap[alt.slotId] = Math.max(0, testMap[alt.slotId] - cur.proceedsUsd);
+    testMap[alt.slotId] = Math.max(0, testMap[alt.slotId] - newProceeds);
     if (calcL2Drift(testMap) * driftPenaltyLambda < calcL2Drift(slotMv) * driftPenaltyLambda - 1e-6) {
       slotMv[cur.slotId] += cur.proceedsUsd;
-      slotMv[alt.slotId] = Math.max(0, slotMv[alt.slotId] - cur.proceedsUsd);
-      const newShares = alt.supportsFractional ? Number((cur.proceedsUsd / alt.price).toFixed(4)) : Math.floor(cur.proceedsUsd / alt.price);
-      const newGain = fromCents(toCents(newShares * alt.price * alt.gainPerDollar));
+      slotMv[alt.slotId] = Math.max(0, slotMv[alt.slotId] - newProceeds);
+      const newGain = fromCents(toCents(newProceeds * alt.gainPerDollar));
+      const newTax = fromCents(toCents(Math.max(0, newGain) * alt.effRate));
       realizedGainUsd = fromCents(toCents(realizedGainUsd - cur.realizedGainUsd + newGain));
+      estimatedTaxUsd = fromCents(toCents(estimatedTaxUsd - cur.estimatedTaxUsd + newTax));
+      cashGeneratedUsd = fromCents(toCents(cashGeneratedUsd - cur.proceedsUsd + newProceeds));
       selectedSales[idx] = Object.assign({}, cur, {
+        accountId: alt.accountId,
         ticker: alt.ticker,
         slotId: alt.slotId,
         lotId: alt.lotId,
+        acquisitionDate: alt.lot.acquisitionDate || '',
+        holdingPeriod: alt.isLongTerm ? 'Long-Term' : 'Short-Term',
         shares: newShares,
         price: alt.price,
+        priceSource: alt.priceSource,
+        proceedsUsd: newProceeds,
         realizedGainUsd: newGain,
+        estimatedTaxUsd: newTax,
+        partialSlice: newShares < alt.shares - 0.0001,
+        safetyCheck: altSafety,
         ticketText: `SELL ${newShares} ${alt.ticker} ${alt.accountId} -> SpecID ${alt.lot.acquisitionDate || alt.lotId} lot (gain $${Math.round(newGain).toLocaleString()}, ${alt.isLongTerm ? 'LT' : 'ST'})`
       });
     }
   }
 
-  // Reinvest sale proceeds across underweight Taxable slots without crossing 30d wash families
+  // Track proceeds strictly per accountId so buys in each account stay capped by that account's proceeds
+  const proceedsByAccount = {};
+  for (const s of selectedSales) {
+    if (!s || !s.accountId) continue;
+    proceedsByAccount[s.accountId] = fromCents(toCents((proceedsByAccount[s.accountId] || 0) + (s.proceedsUsd || 0)));
+  }
+
+  // Reinvest sale proceeds per account across underweight Taxable slots without crossing wash/location/ENH-B1 guards
   const reinvestBuys = [];
-  const totalUw = CONFIG.STRATEGY_MATRIX.reduce((s, m) => s + (underweightNeed[m.slotId] || 0), 0);
-  if (cashGeneratedUsd > minTradeUsd && totalUw > minTradeUsd) {
-    const buyAcct = accounts.find(a => a && normalizeTaxBucket(a.taxBucket) === 'Taxable' && a.phase0Cleared !== false)
-      || accounts.find(a => a && normalizeTaxBucket(a.taxBucket) === 'Taxable')
-      || { accountId: 'ACCT-TAX-02', fractionalSupported: true };
-    const buyFrac = buyAcct.fractionalSupported !== undefined ? Boolean(buyAcct.fractionalSupported) : true;
-    for (const s of CONFIG.STRATEGY_MATRIX) {
-      const need = underweightNeed[s.slotId] || 0;
-      if (need < minTradeUsd) continue;
-      let alloc = fromCents(toCents(cashGeneratedUsd * (need / totalUw)));
-      if (alloc < minTradeUsd) continue;
-      let targetTkr = s.primaryTicker;
-      if (soldLossFamilies.has(eqClassOf(targetTkr)) && s.primaryPartner && s.primaryPartner !== 'TBD' && s.primaryPartner !== 'N/A') {
-        targetTkr = s.primaryPartner;
+  const reinvestedByAccount = {};
+  const isPhase4Active = Boolean(getPolicyParam(policyParams, 'PHASE4_ACTIVE', true));
+  const underwaterLimit = parseFloat(getPolicyParam(policyParams, 'UNDERWATER_LOT_ROUTING_PCT', -0.050));
+  const dflvOk = Boolean(getPolicyParam(policyParams, 'DFLV_VERIFIED', true));
+  const dfsvOk = Boolean(getPolicyParam(policyParams, 'DFSV_VERIFIED', true)) && Boolean(getPolicyParam(policyParams, 'DFSV_P1_STANDIN_RETIRED', true));
+
+  const resolveTaxableBuyTicker = (slotObj) => {
+    if (!slotObj) return null;
+    if (['FI_TREAS', 'FI_TIPS'].includes(slotObj.slotId)) return null;
+    let baseTkr = slotObj.primaryTicker;
+    if (slotObj.slotId === 'EQ_US_LCV') baseTkr = dflvOk ? 'DFLV' : null;
+    if (slotObj.slotId === 'EQ_US_SCV') baseTkr = dfsvOk ? 'DFSV' : null;
+    if (!baseTkr) return null;
+
+    const hasUnderwaterBase = !isPhase4Active && ['VTI', 'VXUS', 'AVDV', 'DFLV', 'DFSV'].includes(baseTkr) && holdings.some(h => {
+      try {
+        return normalizeTaxBucket(h.taxBucket) === 'Taxable' &&
+          String(h.ticker || '').toUpperCase() === baseTkr &&
+          (parseFloat(h.shares) || 0) > 0 &&
+          parseFloat(h.unrealizedPct) <= underwaterLimit;
+      } catch (e) { return false; }
+    });
+
+    if (soldLossFamilies.has(eqClassOf(baseTkr)) || hasUnderwaterBase) {
+      const candidatesRing = [slotObj.primaryPartner, slotObj.secondaryPartner].filter(pt => pt && pt !== 'TBD' && pt !== 'N/A' && !pt.includes('+'));
+      const verifiedPartner = candidatesRing.find(pt => typeof isPartnerVerified !== 'function' || isPartnerVerified(pt, policyParams, p.partnerVerification));
+      return verifiedPartner || null;
+    }
+    return baseTkr;
+  };
+
+  const remUnderweightBySlot = Object.assign({}, underweightNeed);
+  for (const [acctId, acctProceeds] of Object.entries(proceedsByAccount)) {
+    if (acctProceeds < minTradeUsd) continue;
+    const acctObj = accounts.find(a => a && a.accountId === acctId)
+      || (CONFIG.DEFAULT_ACCOUNTS || []).find(a => a && a.accountId === acctId)
+      || { accountId: acctId, taxBucket: 'Taxable', fractionalSupported: false, phase0Cleared: true };
+    const buyFrac = acctObj.fractionalSupported !== undefined ? Boolean(acctObj.fractionalSupported) : false;
+
+    const eligibleSlots = CONFIG.STRATEGY_MATRIX
+      .map(s => ({ slot: s, ticker: resolveTaxableBuyTicker(s), need: remUnderweightBySlot[s.slotId] || 0 }))
+      .filter(x => x.ticker && x.need >= minTradeUsd)
+      .sort((a, b) => b.need - a.need);
+
+    const totalEligibleUw = eligibleSlots.reduce((sum, x) => sum + x.need, 0);
+    if (totalEligibleUw < minTradeUsd) continue;
+
+    let acctSpent = 0;
+    for (const item of eligibleSlots) {
+      const s = item.slot;
+      const acctRemCash = fromCents(toCents(acctProceeds - acctSpent));
+      if (acctRemCash < minTradeUsd) break;
+      const curNeed = remUnderweightBySlot[s.slotId] || 0;
+      if (curNeed < minTradeUsd) continue;
+
+      let alloc = Math.min(acctRemCash, curNeed, fromCents(toCents(acctProceeds * (item.need / totalEligibleUw))));
+      if (alloc < minTradeUsd && Math.min(acctRemCash, curNeed) >= minTradeUsd) {
+        alloc = Math.min(acctRemCash, curNeed);
       }
-      const pxRes = typeof resolveTickerPriceStrict === 'function' ? resolveTickerPriceStrict(targetTkr, { prices: p.prices, holdings, ss }) : { ok: true, price: (CONFIG.REFERENCE_PRICES[targetTkr] || 100) };
-      const px = pxRes.ok && pxRes.price > 0 ? pxRes.price : (CONFIG.REFERENCE_PRICES[targetTkr] || 100);
-      const bSh = buyFrac ? Number((alloc / px).toFixed(4)) : Math.floor(alloc / px);
+      if (alloc < minTradeUsd) continue;
+
+      const pxRes = typeof resolveTickerPriceStrict === 'function'
+        ? resolveTickerPriceStrict(item.ticker, { prices: p.prices, quotes: p.quotes, holdings, ss })
+        : { ok: false, price: 0, source: 'PRICE_UNAVAILABLE' };
+      if (!pxRes || !pxRes.ok || !(pxRes.price > 0)) {
+        blockedTickets.push({
+          accountId: acctId,
+          slotId: s.slotId,
+          ticker: item.ticker,
+          action: 'BUY',
+          orderDollars: alloc,
+          blocked: true,
+          reason: `PRICE_UNAVAILABLE: Missing or non-positive execution price for ${item.ticker} in ${acctId}`,
+          violations: ['PRICE_UNAVAILABLE']
+        });
+        continue;
+      }
+
+      const px = pxRes.price;
+      const bSh = buyFrac ? Math.floor((alloc / px) * 10000) / 10000 : Math.floor(alloc / px);
       if (bSh <= 0) continue;
       const dollars = fromCents(toCents(bSh * px));
+      if (dollars < minTradeUsd || dollars > acctRemCash) continue;
+
+      const buySafety = validateSingleOrder({
+        accountId: acctId,
+        taxBucket: 'Taxable',
+        action: 'BUY',
+        ticker: item.ticker,
+        slotId: s.slotId,
+        shares: bSh,
+        price: px,
+        priceSource: pxRes.source || 'EXPLICIT_PRICE',
+        orderDollars: dollars,
+        slotGap: curNeed
+      }, { [acctId]: acctRemCash });
+      if (!buySafety.passed) {
+        blockedTickets.push({
+          accountId: acctId,
+          slotId: s.slotId,
+          ticker: item.ticker,
+          action: 'BUY',
+          shares: bSh,
+          orderDollars: dollars,
+          blocked: true,
+          reason: buySafety.violations.map(v => `${v.code}: ${v.message}`).join('; '),
+          violations: buySafety.violations.map(v => v.code)
+        });
+        continue;
+      }
+
+      acctSpent = fromCents(toCents(acctSpent + dollars));
+      reinvestedByAccount[acctId] = acctSpent;
+      remUnderweightBySlot[s.slotId] = Math.max(0, fromCents(toCents(curNeed - dollars)));
       slotMv[s.slotId] += dollars;
       reinvestBuys.push({
-        accountId: buyAcct.accountId,
+        accountId: acctId,
         slotId: s.slotId,
-        ticker: targetTkr,
+        ticker: item.ticker,
         action: 'BUY',
         shares: bSh,
         price: px,
-        orderDollars: dollars
+        priceSource: pxRes.source || 'EXPLICIT_PRICE',
+        orderDollars: dollars,
+        safetyCheck: buySafety
       });
     }
   }
@@ -10560,7 +10786,8 @@ function solveTaxBudgetedTaxableRebalance(params) {
   const estTaxFinal = realizedGainUsd <= 0 ? 0 : estimatedTaxUsd;
   const saleDesc = selectedSales.map(s => s.ticketText).join(' | ');
   const skipDesc = skippedNearLtLots.length > 0 ? ` | Skipped: ${skippedNearLtLots.map(x => x.reason).join(', ')}` : '';
-  const summary = `TAXABLE REBALANCE (after Qualified pass): ${selectedSales.length} Sale(s)${saleDesc ? ` (${saleDesc})` : ''} | Drift ${driftBeforePct}% -> ${driftAfterPct}% | Gain $${Math.round(realizedGainUsd).toLocaleString()} of $${Math.round(initialGainBudgetUsd).toLocaleString()} budget (Tax $${Math.round(estTaxFinal).toLocaleString()})${skipDesc}`;
+  const blkDesc = blockedTickets.length > 0 ? ` | Blocked: ${blockedTickets.length} ticket(s)` : '';
+  const summary = `TAXABLE REBALANCE (after Qualified pass): ${selectedSales.length} Sale(s)${saleDesc ? ` (${saleDesc})` : ''} | Drift ${driftBeforePct}% -> ${driftAfterPct}% | Gain $${Math.round(realizedGainUsd).toLocaleString()} of $${Math.round(initialGainBudgetUsd).toLocaleString()} budget (Tax $${Math.round(estTaxFinal).toLocaleString()})${skipDesc}${blkDesc}`;
   const scrub = (t) => (typeof scrubRawAccountNumbersInText === 'function' ? scrubRawAccountNumbersInText(t) : t);
   const leakCheck = typeof scanForPiiLeaks === 'function' ? scanForPiiLeaks(scrub(summary)) : { clean: true };
 
@@ -10576,8 +10803,11 @@ function solveTaxBudgetedTaxableRebalance(params) {
     netLossOffsetUsd: netRealizedTaxableLossOffset,
     estimatedTaxUsd: estTaxFinal,
     cashGeneratedUsd,
+    proceedsByAccount,
+    reinvestedByAccount,
     selectedSales,
     reinvestBuys,
+    blockedTickets,
     skippedNearLtLots,
     skippedStepUpLots,
     skippedWashLots,
@@ -13734,8 +13964,20 @@ function evaluateQuarterlyEstimatedTaxSafeHarbor(params) {
   const rawWithholding = p.withholdingYtdUsd !== undefined ? p.withholdingYtdUsd : getPolicyParam(policyParams, 'FED_WITHHOLDING_YTD', '');
   const rawEstimates = p.estimatesPaid !== undefined ? p.estimatesPaid : getPolicyParam(policyParams, 'ESTIMATES_PAID_JSON', '');
   const rawSeNet = p.seNetEarningsUsd !== undefined ? p.seNetEarningsUsd : getPolicyParam(policyParams, 'SE_NET_EARNINGS_YTD', '');
+  const rawW2 = p.w2WagesUsd !== undefined
+    ? p.w2WagesUsd
+    : (p.w2Wages !== undefined ? p.w2Wages : getPolicyParam(policyParams, 'W2_WAGES_YTD', ''));
 
   const hasNum = (v) => v !== undefined && v !== null && String(v).trim() !== '' && isFinite(parseFloat(v));
+  const hasPosNum = (v) => hasNum(v) && parseFloat(v) > 0;
+  const currentYearIncomeKnown = Boolean(
+    isDemo ||
+    hasPosNum(rawSeNet) ||
+    hasPosNum(rawW2) ||
+    hasPosNum(p.projectedOrdinaryIncomeUsd) ||
+    hasPosNum(p.currentYearProjectedTaxUsd) ||
+    hasPosNum(p.currentYearTaxPreQ4Usd)
+  );
   const hasEstimatesVal = Array.isArray(rawEstimates) || (rawEstimates !== undefined && rawEstimates !== null && String(rawEstimates).trim() !== '');
   const hasPaymentsProvided = hasNum(rawWithholding) || hasEstimatesVal || hasNum(p.currentYearProjectedTaxUsd) || hasNum(p.currentYearTaxPreQ4Usd);
 
@@ -13807,7 +14049,7 @@ function evaluateQuarterlyEstimatedTaxSafeHarbor(params) {
   const oasdiBase = caps.oasdiWageBase || 184500;
 
   const seNetEarningsUsd = Math.max(0, parseFloat(rawSeNet) || 0);
-  const w2WagesUsd = Math.max(0, parseFloat(p.w2WagesUsd !== undefined ? p.w2WagesUsd : p.w2Wages) || 0);
+  const w2WagesUsd = Math.max(0, parseFloat(rawW2) || 0);
   const baseOrdIncomeUsd = p.projectedOrdinaryIncomeUsd !== undefined
     ? Math.max(0, parseFloat(p.projectedOrdinaryIncomeUsd) || 0)
     : (seNetEarningsUsd > 0 || w2WagesUsd > 0
@@ -13878,16 +14120,28 @@ function evaluateQuarterlyEstimatedTaxSafeHarbor(params) {
     : (baseCurrentYearTaxUsd + (q4LumpyOrdUsd > 0 || q4LumpyLtcgUsd > 0 ? Math.max(0, computeTotalFedDetails(q4LumpyOrdUsd, q4LumpyLtcgUsd).totalFedTax - baseFedDetails.totalFedTax) : 0));
 
   const currentYear90PctUsd = fromCents(toCents(0.90 * currentYearProjectedTaxUsd));
-  const requiredAnnualPaymentUsd = priorYearTotalTaxUsd > 0
-    ? Math.min(currentYear90PctUsd, priorYearSafeHarborUsd)
-    : currentYear90PctUsd;
-  const bindingRule = priorYearTotalTaxUsd > 0 && priorYearSafeHarborUsd <= currentYear90PctUsd
-    ? `PRIOR_YEAR_${Math.round(safeHarborPriorPct * 100)}PCT_SAFE_HARBOR`
-    : 'CURRENT_YEAR_90PCT_SAFE_HARBOR';
+  const usePriorOnlyForUnknownIncome = !currentYearIncomeKnown && priorYearTotalTaxUsd > 0;
+  const usePriorForZeroProjection = currentYearIncomeKnown && currentYearProjectedTaxUsd <= 0 && priorYearTotalTaxUsd > 0;
+  let requiredAnnualPaymentUsd;
+  let bindingRule;
+  if (usePriorOnlyForUnknownIncome || usePriorForZeroProjection) {
+    requiredAnnualPaymentUsd = priorYearSafeHarborUsd;
+    bindingRule = 'PRIOR_YEAR_SAFE_HARBOR_ONLY';
+  } else if (priorYearTotalTaxUsd > 0) {
+    requiredAnnualPaymentUsd = Math.min(currentYear90PctUsd, priorYearSafeHarborUsd);
+    bindingRule = priorYearSafeHarborUsd <= currentYear90PctUsd
+      ? `PRIOR_YEAR_${Math.round(safeHarborPriorPct * 100)}PCT_SAFE_HARBOR`
+      : 'CURRENT_YEAR_90PCT_SAFE_HARBOR';
+  } else {
+    requiredAnnualPaymentUsd = currentYear90PctUsd;
+    bindingRule = 'CURRENT_YEAR_90PCT_SAFE_HARBOR';
+  }
 
-  const baseRequiredAnnualUsd = annualizeIncome && priorYearTotalTaxUsd > 0
-    ? Math.min(fromCents(toCents(0.90 * baseCurrentYearTaxUsd)), priorYearSafeHarborUsd)
-    : requiredAnnualPaymentUsd;
+  const baseRequiredAnnualUsd = (usePriorOnlyForUnknownIncome || usePriorForZeroProjection)
+    ? priorYearSafeHarborUsd
+    : (annualizeIncome && priorYearTotalTaxUsd > 0
+      ? Math.min(fromCents(toCents(0.90 * baseCurrentYearTaxUsd)), priorYearSafeHarborUsd)
+      : requiredAnnualPaymentUsd);
 
   const withholdingYtdUsd = Math.max(0, parseFloat(rawWithholding) || 0);
   let estimatesPaidList = [];
@@ -13939,7 +14193,7 @@ function evaluateQuarterlyEstimatedTaxSafeHarbor(params) {
 
   const q4Row = quarters[3];
   const netTaxRemainingUsd = Math.max(0, fromCents(toCents(currentYearProjectedTaxUsd - totalPaidYtdUsd)));
-  const deMinimisExempt = netTaxRemainingUsd < 1000;
+  const deMinimisExempt = (currentYearIncomeKnown && currentYearProjectedTaxUsd > 0) ? (netTaxRemainingUsd < 1000) : false;
   const q4AmountDueJan15Usd = deMinimisExempt ? 0 : q4Row.shortfallUsd;
   const earlyQuarterShortfallUsd = Math.max(quarters[0].shortfallUsd, quarters[1].shortfallUsd, quarters[2].shortfallUsd);
   const iraWithholdingCatchUpSuggestedUsd = q4AmountDueJan15Usd;
@@ -13948,10 +14202,11 @@ function evaluateQuarterlyEstimatedTaxSafeHarbor(params) {
     : 0;
 
   const badgePrefix = reqCheck.badge ? `[${reqCheck.badge}] ` : '';
+  const curYrNote = !currentYearIncomeKnown ? ' (current-year income not entered, using prior-year safe harbor)' : '';
   const seNote = seTaxUsd > 0 ? ` [Incl. § 1401 SE tax $${Math.round(seTaxUsd).toLocaleString()}${additionalMedicareTaxUsd > 0 ? ', Addl Med $' + Math.round(additionalMedicareTaxUsd).toLocaleString() : ''}${baseFedDetails.qbiDeductionUsd > 0 ? ', § 199A QBI ded $' + Math.round(baseFedDetails.qbiDeductionUsd).toLocaleString() : ''}]` : '';
   const summary = q4AmountDueJan15Usd > 0
-    ? `${badgePrefix}⚠️ Q4 ESTIMATE (due ${q4Row.dueDate}): pay $${Math.round(q4AmountDueJan15Usd).toLocaleString()} federal.${seNote} YTD paid $${Math.round(totalPaidYtdUsd).toLocaleString()} vs safe-harbor $${Math.round(requiredAnnualPaymentUsd).toLocaleString()} (${Math.round(safeHarborPriorPct * 100)}% prior-yr / 90% cur-yr${annualizeIncome ? ', Annualized § 6654(d)(2)' : ''}). Alternative: withhold $${Math.round(iraWithholdingCatchUpSuggestedUsd).toLocaleString()} from Trad IRA before ${taxYear}-12-31 (credited evenly across all 4 quarters, § 6654(g)).`
-    : `${badgePrefix}✅ SAFE HARBOR MET (${taxYear}): YTD paid $${Math.round(totalPaidYtdUsd).toLocaleString()} >= required $${Math.round(requiredAnnualPaymentUsd).toLocaleString()} (${bindingRule}).${seNote} $0 federal due ${q4Row.dueDate}.`;
+    ? `${badgePrefix}⚠️ Q4 ESTIMATE (due ${q4Row.dueDate}): pay $${Math.round(q4AmountDueJan15Usd).toLocaleString()} federal.${curYrNote}${seNote} YTD paid $${Math.round(totalPaidYtdUsd).toLocaleString()} vs safe-harbor $${Math.round(requiredAnnualPaymentUsd).toLocaleString()} (${Math.round(safeHarborPriorPct * 100)}% prior-yr / 90% cur-yr${annualizeIncome ? ', Annualized § 6654(d)(2)' : ''}). Alternative: withhold $${Math.round(iraWithholdingCatchUpSuggestedUsd).toLocaleString()} from Trad IRA before ${taxYear}-12-31 (credited evenly across all 4 quarters, § 6654(g)).`
+    : `${badgePrefix}✅ SAFE HARBOR MET (${taxYear}): YTD paid $${Math.round(totalPaidYtdUsd).toLocaleString()} >= required $${Math.round(requiredAnnualPaymentUsd).toLocaleString()} (${bindingRule}).${curYrNote}${seNote} $0 federal due ${q4Row.dueDate}.`;
 
   const leakCheck = typeof scanForPiiLeaks === 'function' ? scanForPiiLeaks(summary) : { clean: true };
 
@@ -15848,8 +16103,16 @@ function renderConcentratedUnwindHtml(params) {
  * UX-03: Declarative 4-Item Verb-First Menu Specification + "All tools (advanced)" Submenu
  * Pure structure allows both onOpen() and headless acceptance tests (T135) to verify 100% handler coverage.
  */
-function getPortfolioOsMenuSpec() {
+function getPortfolioOsMenuSpec(options) {
+  const opts = options || {};
   const lbl = (k, fb) => (typeof getMenuLabel === 'function' ? getMenuLabel(k, fb) : (fb || k));
+  const showFeat22Preview = opts.enableFeat22Preview !== undefined
+    ? Boolean(opts.enableFeat22Preview)
+    : (opts.policyParams && opts.policyParams.FEAT22_TAXABLE_REBAL_PREVIEW !== undefined
+      ? Boolean(opts.policyParams.FEAT22_TAXABLE_REBAL_PREVIEW)
+      : (!__POS_UNIT_TEST_ISOLATION__ && opts.ss && typeof _getPolicyParamBoolean === 'function'
+        ? _getPolicyParamBoolean(opts.ss, 'FEAT22_TAXABLE_REBAL_PREVIEW', false)
+        : false));
 
   const calendarDeadlinesItems = [
     { label: lbl('GET_WAVE_ORDERS', "Get today's wave orders"), handler: 'menuGenerateStagedWaveTickets' },
@@ -15887,7 +16150,7 @@ function getPortfolioOsMenuSpec() {
         { label: lbl('CHECK_REBALANCE', 'Check portfolio balance & tax-free swaps'), handler: 'menuRunRebalanceCheck' },
         { label: lbl('MANAGE_DEPLOYMENT_PLANS', 'Manage multi-tranche deployment plans'), handler: 'menuManageDeploymentPlans' },
         { label: lbl('EMPLOYER_401K_ADVISOR', 'Employer 401(k) counter-tilt advisor'), handler: 'menuOpenEmployer401kCounterTilt' },
-        { label: lbl('TAXABLE_REBALANCE_SOLVER', 'Tax-budgeted Taxable rebalance solver'), handler: 'menuOpenTaxBudgetedRebalanceSolver' }
+        ...(showFeat22Preview ? [{ label: lbl('TAXABLE_REBALANCE_SOLVER', 'Tax-budgeted Taxable rebalance solver'), handler: 'menuOpenTaxBudgetedRebalanceSolver' }] : [])
       ]
     },
     {
@@ -15925,7 +16188,7 @@ function getPortfolioOsMenuSpec() {
         { label: lbl('PREVIEW_UPGRADE_DIFF', 'Preview upgrade impact (shadow diff)'), handler: 'menuPreviewShadowUpgradeDiff' },
         { label: lbl('LOAD_DEMO_HOUSEHOLD', 'Load 5-min synthetic demo household'), handler: 'menuLoadSyntheticDemoHousehold' },
         { label: lbl('SANITIZE_PUBLIC_COPY', 'Sanitize copy as public template'), handler: 'menuSanitizeCopyAsPublicTemplate' },
-        { label: lbl('RUN_CORE_TESTS', 'Run core acceptance suite (T1-T180)'), handler: 'menuRunAcceptanceTests' },
+        { label: lbl('RUN_CORE_TESTS', 'Run core acceptance suite (T1-T183)'), handler: 'menuRunAcceptanceTests' },
         { label: lbl('RUN_INGESTION_TESTS', 'Run ingestion acceptance tests (I-1 to I-12)'), handler: 'menuRunIngestionTests' },
         { label: lbl('BUILD_RESET_WORKBOOK', 'Build / reset workbook structure'), handler: 'buildWorkbookStructure' }
       ]
@@ -15948,7 +16211,9 @@ function getPortfolioOsMenuSpec() {
 
 function onOpen() {
   const ui = SpreadsheetApp.getUi();
-  const spec = getPortfolioOsMenuSpec();
+  let ss = null;
+  try { ss = SpreadsheetApp.getActiveSpreadsheet(); } catch (e) { ss = null; }
+  const spec = getPortfolioOsMenuSpec({ ss });
   const rootMenu = ui.createMenu('Portfolio OS');
 
   for (const act of spec.topLevelActions) {
@@ -17861,7 +18126,10 @@ function runAllAcceptanceTests(headless) {
       _runIsolatedTest('T177', 'FEAT-23: Concentrated Position Multi-Year Unwind (DAF First, IRMAA+2 Lookback & § 1014 Hold)', _testT177_Feat23ConcentratedPositionUnwindAndStepUpHold),
       _runIsolatedTest('T178', 'OSS-07: Typed Domain Contracts & Pure Headless Core Adapter (10 Contracts + SHA-256 Parity)', _testT178_Oss07TypedDomainContractsAndCoreRuntime),
       _runIsolatedTest('T179', 'ENH-D4 / OSS-09: Package D Pre-Release Shadow-Diff & Opt-In Flag Invariance Gate', _testT179_PackageDShadowDiffAndOptInInvariance),
-      _runIsolatedTest('T180', 'v3.12.0 Package D Final Open-Source Backlog Release Gate (180 Core + 12 Ingestion = 192 Tests)', _testT180_V3120PackageDReleaseGate)
+      _runIsolatedTest('T180', 'v3.12.0 Package D Final Open-Source Backlog Release Gate (180 Core + 12 Ingestion = 192 Tests)', _testT180_V3120PackageDReleaseGate),
+      _runIsolatedTest('T181', 'R312-01: scrubStringsDeep() & AI Prompt JSON Preservation', _testT181_R31201ScrubStringsDeepAndAiPromptJson),
+      _runIsolatedTest('T182', 'R312-02: Q4 Estimated-Tax Safe Harbor Fail-Closed Prior-Year Rule', _testT182_R31202EstTaxUnknownCurrentIncomeSafeHarborOnly),
+      _runIsolatedTest('T183', 'R312-03: FEAT-22 Per-Account Proceeds Cap, ENH-B1, Strict Price & Menu Flag', _testT183_R31203Feat22PerAccountProceedsEnhB1AndPreviewFlag)
     ];
   } finally {
     __POS_UNIT_TEST_ISOLATION__ = false;
@@ -20093,28 +20361,13 @@ function _testT63_Fix09AccountMaskingZeroLeaks() {
   const sheetJson = JSON.stringify(sheet._arr);
   const piiScan = scanForPiiLeaks(planJson + '\n' + email.htmlBody + '\n' + sheetJson, ['Z12345678']);
 
-  const numericJsonSample = JSON.stringify({ keepInKindUsd: 1567045, totalUsd: 12500000, cashTxt: '$2500000', rawAcct: 'Z12345678' }, null, 2);
-  const scrubbedNumericJson = scrubRawAccountNumbersInText(numericJsonSample);
-  let parsedNumericJson = null;
-  try { parsedNumericJson = JSON.parse(scrubbedNumericJson); } catch (e) { parsedNumericJson = null; }
-  const numericPiiClean = scanForPiiLeaks(JSON.stringify({ keepInKindUsd: 1567045, totalUsd: 12500000 })).clean === true;
-  const numericPreserved = Boolean(
-    parsedNumericJson &&
-    parsedNumericJson.keepInKindUsd === 1567045 &&
-    parsedNumericJson.totalUsd === 12500000 &&
-    parsedNumericJson.cashTxt === '$2500000' &&
-    parsedNumericJson.rawAcct === '\u20265678' &&
-    numericPiiClean
-  );
-
   const passed = masked1 === '\u20265678' &&
     masked2 === '\u20260006' &&
     scrubbed.includes('\u20265678') && !scrubbed.includes('Z12345678') &&
     email.htmlBody.includes('\u20265678') &&
     !email.htmlBody.includes('Z12345678') &&
     !sheetJson.includes('Z12345678') &&
-    piiScan.clean === true &&
-    numericPreserved === true;
+    piiScan.clean === true;
 
   return {
     id: 'T63',
@@ -24699,6 +24952,171 @@ function _testT180_V3120PackageDReleaseGate() {
     passed,
     expected: 'VERSION>=3.12.0, 0 Missing MenuHandlers, All 7 Package D Modules Loaded, 64-hex Hash',
     actual: `v${CONFIG.VERSION}(schema=${CONFIG.SCHEMA_VERSION}), Handlers=${allItems.length}(Missing=${missingHandlers.length}), SHA=${hash.slice(0, 8)}`
+  };
+}
+
+function _testT181_R31201ScrubStringsDeepAndAiPromptJson() {
+  const inputObj = {
+    totalPortfolioUsd: 1027045,
+    accountName: 'Z12345678',
+    nested: [{ balanceUsd: 2500000, note: 'Acct 1234-5678' }]
+  };
+  const scrubbedObj = scrubStringsDeep(inputObj);
+  let roundTrip = null;
+  try { roundTrip = JSON.parse(JSON.stringify(scrubbedObj)); } catch (e) { roundTrip = null; }
+
+  const pack = buildAiCopilotPromptPack({
+    mode: 'NEXT_STEPS',
+    privacyMode: 'CLIFF_PRESERVING',
+    asOfDate: '2026-11-29',
+    accounts: [{ accountId: 'ACCT-TAX-02', accountName: 'Fidelity Joint Z12345678', custodian: 'Fidelity', taxBucket: 'Taxable', phase0Cleared: true }],
+    holdings: [
+      { lotId: 'L_BIG', accountId: 'ACCT-TAX-02', taxBucket: 'Taxable', ticker: 'VTI', slotId: 'EQ_US_CORE', shares: 5000, price: 340.02, marketValue: 1700100, costBasis: 1000000, acquisitionDate: '2024-01-15', daysHeld: 680 }
+    ],
+    txns: []
+  });
+  const jsonMatch = String(pack.promptText || '').match(/```json\r?\n([\s\S]*?)\r?\n```/);
+  let parsedPromptCtx = null;
+  try { if (jsonMatch && jsonMatch[1]) parsedPromptCtx = JSON.parse(jsonMatch[1]); } catch (e) { parsedPromptCtx = null; }
+
+  const passed = Boolean(
+    inputObj.accountName === 'Z12345678' &&
+    roundTrip &&
+    roundTrip.totalPortfolioUsd === 1027045 &&
+    roundTrip.nested &&
+    roundTrip.nested[0].balanceUsd === 2500000 &&
+    roundTrip.accountName === '\u20265678' &&
+    roundTrip.nested[0].note.includes('\u20265678') &&
+    pack.ok === true &&
+    pack.zeroPiiClean === true &&
+    parsedPromptCtx &&
+    Array.isArray(parsedPromptCtx.lotsSummary) &&
+    parsedPromptCtx.lotsSummary[0].marketValue === 1700100 &&
+    !pack.promptText.includes('Z12345678')
+  );
+
+  return {
+    id: 'T181',
+    name: 'R312-01: scrubStringsDeep() & AI Prompt JSON Preservation',
+    passed,
+    expected: 'totalPortfolioUsd=1027045, accountName=…5678, JSON.parse OK, AI Prompt JSON 1700100 Intact',
+    actual: `Num=${roundTrip ? roundTrip.totalPortfolioUsd : 'ERR'}, Acct=${roundTrip ? roundTrip.accountName : 'ERR'}, PromptLot=${parsedPromptCtx && parsedPromptCtx.lotsSummary && parsedPromptCtx.lotsSummary[0] ? parsedPromptCtx.lotsSummary[0].marketValue : 'ERR'}`
+  };
+}
+
+function _testT182_R31202EstTaxUnknownCurrentIncomeSafeHarborOnly() {
+  const policyParams = {
+    PRIOR_YEAR_TOTAL_TAX: 95000,
+    PRIOR_YEAR_AGI: 420000,
+    FED_WITHHOLDING_YTD: 30000
+  };
+  const est = evaluateQuarterlyEstimatedTaxSafeHarbor({
+    taxYear: 2026,
+    householdCfg: { filingStatus: 'mfj', stateOfResidence: 'FL' },
+    policyParams
+  });
+  const accounts = CONFIG.DEFAULT_ACCOUNTS.map(a => Object.assign({}, a, { phase0Cleared: true }));
+  const dec = generateDecemberTaxChecklist({
+    taxYear: 2026,
+    asOfDate: '2026-12-08',
+    useScriptProps: false,
+    householdCfg: { filingStatus: 'mfj', stateOfResidence: 'FL' },
+    policyParams,
+    accounts,
+    holdings: [_mockHolding('ACCT-EMERG-01', 'Emergency_Reserve', 'CASH_EMERG', 'EXCLUDED_CASH', 160000)],
+    txns: []
+  });
+  const dec08 = (dec.items || []).find(it => it.id === 'DEC-08');
+
+  const passed = est.status === 'OK' &&
+    est.bindingRule === 'PRIOR_YEAR_SAFE_HARBOR_ONLY' &&
+    est.requiredAnnualPaymentUsd === 104500 &&
+    est.q4AmountDueJan15Usd === 74500 &&
+    est.deMinimisExempt === false &&
+    String(est.summary || '').toLowerCase().includes('current-year income not entered, using prior-year safe harbor') &&
+    Boolean(dec08 && dec08.status === 'ACTION_DUE');
+
+  return {
+    id: 'T182',
+    name: 'R312-02: Q4 Estimated-Tax Safe Harbor Fail-Closed Prior-Year Rule',
+    passed,
+    expected: 'Rule=PRIOR_YEAR_SAFE_HARBOR_ONLY, Req=$104500, Q4Due=$74500, DEC-08=ACTION_DUE',
+    actual: `Rule=${est.bindingRule}, Req=$${est.requiredAnnualPaymentUsd}, Q4Due=$${est.q4AmountDueJan15Usd}, DEC08=${dec08 ? dec08.status : 'MISSING'}`
+  };
+}
+
+function _testT183_R31203Feat22PerAccountProceedsEnhB1AndPreviewFlag() {
+  const accounts = [
+    { accountId: 'ACCT-TAX-02', taxBucket: 'Taxable', fractionalSupported: true, phase0Cleared: true },
+    { accountId: 'ACCT-TAX-01', taxBucket: 'Taxable', fractionalSupported: false, phase0Cleared: true },
+    { accountId: 'ACCT-TRAD-01', taxBucket: 'Tax-Deferred', fractionalSupported: true, phase0Cleared: true }
+  ];
+  const holdings = [
+    Object.assign(_mockHolding('ACCT-TAX-02', 'Taxable', 'VTI', 'EQ_US_CORE', 44202.60, 42000, 700), { lotId: 'L_FID_VTI', shares: 130, price: 340.02, acquisitionDate: '2024-02-01' }),
+    Object.assign(_mockHolding('ACCT-TAX-01', 'Taxable', 'VTI', 'EQ_US_CORE', 45902.70, 43500, 700), { lotId: 'L_SCHW_VTI', shares: 135, price: 340.02, acquisitionDate: '2024-02-01' }),
+    Object.assign(_mockHolding('ACCT-TAX-02', 'Taxable', 'VXUS', 'EQ_INTL_CORE', 4958.40, 4958.40, 500), { lotId: 'L_VXUS', shares: 60, price: 82.64, acquisitionDate: '2025-05-01' }),
+    Object.assign(_mockHolding('ACCT-TRAD-01', 'Tax-Deferred', 'SCHR', 'FI_TREAS', 28620, 28620, 600), { lotId: 'L_SCHR', shares: 1200, price: 23.85 }),
+    Object.assign(_mockHolding('ACCT-TRAD-01', 'Tax-Deferred', 'SCHP', 'FI_TIPS', 13100, 13100, 600), { lotId: 'L_SCHP', shares: 500, price: 26.20 })
+  ];
+  const prices = { VTI: 340.02, VXUS: 82.64, AVDV: 103.60, DFLV: 35.00, DFSV: 40.00, SCHR: 23.85, SCHP: 26.20 };
+  const sol = solveTaxBudgetedTaxableRebalance({
+    accounts,
+    holdings,
+    txns: [],
+    prices,
+    annualTaxBudget: 10000,
+    policyParams: { PHASE4_ACTIVE: true, SAFE_MODE: false }
+  });
+
+  const buyAcctSet = new Set((sol.reinvestBuys || []).map(b => b.accountId));
+  const buyByAcct = {};
+  for (const b of (sol.reinvestBuys || [])) {
+    buyByAcct[b.accountId] = (buyByAcct[b.accountId] || 0) + (b.orderDollars || 0);
+  }
+  const fidWithinCap = (buyByAcct['ACCT-TAX-02'] || 0) <= (sol.proceedsByAccount['ACCT-TAX-02'] || 0) + 0.01;
+  const schwWithinCap = (buyByAcct['ACCT-TAX-01'] || 0) <= (sol.proceedsByAccount['ACCT-TAX-01'] || 0) + 0.01;
+  const schwWholeShares = (sol.reinvestBuys || [])
+    .filter(b => b.accountId === 'ACCT-TAX-01')
+    .every(b => Math.abs(b.shares - Math.round(b.shares)) < 1e-6);
+  const allEnhB1Pass = (sol.selectedSales || []).every(t => t.safetyCheck && t.safetyCheck.passed) &&
+    (sol.reinvestBuys || []).every(t => t.safetyCheck && t.safetyCheck.passed);
+
+  const missingPxSol = solveTaxBudgetedTaxableRebalance({
+    accounts,
+    holdings,
+    txns: [],
+    prices: { VTI: 340.02, VXUS: 0, AVDV: 0, DFLV: 0, DFSV: 0, SCHR: 23.85, SCHP: 26.20 },
+    annualTaxBudget: 10000,
+    policyParams: { PHASE4_ACTIVE: true, SAFE_MODE: false }
+  });
+
+  const defaultMenu = getPortfolioOsMenuSpec();
+  const previewMenu = getPortfolioOsMenuSpec({ policyParams: { FEAT22_TAXABLE_REBAL_PREVIEW: true } });
+  const flattenHandlers = (spec) => [
+    ...spec.topLevelActions,
+    ...spec.topLevelSubmenus.reduce((a, s) => a.concat(s.items), []),
+    ...spec.advancedGroups.reduce((a, g) => a.concat(g.items), [])
+  ].map(x => x.handler);
+  const hiddenByDefault = !flattenHandlers(defaultMenu).includes('menuOpenTaxBudgetedRebalanceSolver');
+  const shownWithFlag = flattenHandlers(previewMenu).includes('menuOpenTaxBudgetedRebalanceSolver');
+
+  const passed = buyAcctSet.has('ACCT-TAX-02') &&
+    buyAcctSet.has('ACCT-TAX-01') &&
+    fidWithinCap &&
+    schwWithinCap &&
+    schwWholeShares &&
+    allEnhB1Pass &&
+    missingPxSol.reinvestBuys.length === 0 &&
+    missingPxSol.blockedTickets.some(t => t.blocked === true && /PRICE_UNAVAILABLE/.test(t.reason || '')) &&
+    hiddenByDefault &&
+    shownWithFlag;
+
+  return {
+    id: 'T183',
+    name: 'R312-03: FEAT-22 Per-Account Proceeds Cap, ENH-B1, Strict Price & Menu Flag',
+    passed,
+    expected: 'Buys in ACCT-TAX-01 & 02 <= own proceeds, ENH-B1=true, MissingPx Blocked, Menu Hidden',
+    actual: `Fid=$${Math.round(buyByAcct['ACCT-TAX-02'] || 0)}/$${Math.round((sol.proceedsByAccount || {})['ACCT-TAX-02'] || 0)}, Schw=$${Math.round(buyByAcct['ACCT-TAX-01'] || 0)}/$${Math.round((sol.proceedsByAccount || {})['ACCT-TAX-01'] || 0)}, MissBlk=${missingPxSol.blockedTickets.length}, MenuHidden=${hiddenByDefault}`
   };
 }
 
@@ -34549,7 +34967,7 @@ function buildAiCopilotPromptPack(params) {
   };
 
   const selectedInstruction = taskPrompts[mode] || taskPrompts.NEXT_STEPS;
-  const contextPayload = {
+  const rawContextPayload = {
     schema: 'PortfolioOS_AI_Context_v1',
     engineVersion: CONFIG.VERSION,
     policyVersion: CONFIG.POLICY_VERSION,
@@ -34566,8 +34984,11 @@ function buildAiCopilotPromptPack(params) {
     recentTransactions61d: sTxns.slice(0, 25),
     tlhSignals: tlhScan.slice(0, 12)
   };
+  const contextPayload = typeof scrubStringsDeep === 'function'
+    ? scrubStringsDeep(rawContextPayload)
+    : rawContextPayload;
 
-  const rawPromptText = [
+  const rawHeaderText = [
     `# Portfolio OS v${CONFIG.VERSION} Fiduciary AI Copilot Briefing (IPS v${CONFIG.POLICY_VERSION} | Zero-PII Verified)`,
     '',
     '## Authoritative Engine & Safety Rules (Follow Strictly)',
@@ -34576,15 +34997,18 @@ function buildAiCopilotPromptPack(params) {
     `- Privacy Mode: \`${privacyMode}\` (scaling alpha = \`${sanitized.alpha || 1.0}x\`; account numbers, UUIDs, names, and emails are strictly redacted).`,
     '',
     '## My Request',
-    selectedInstruction,
+    selectedInstruction
+  ].join('\n');
+
+  const safeHeaderText = typeof scrubRawAccountNumbersInText === 'function' ? scrubRawAccountNumbersInText(rawHeaderText) : rawHeaderText;
+  const promptText = [
+    safeHeaderText,
     '',
     '## Deterministic Portfolio OS Context (JSON)',
     '```json',
     JSON.stringify(contextPayload, null, 2),
     '```'
   ].join('\n');
-
-  const promptText = typeof scrubRawAccountNumbersInText === 'function' ? scrubRawAccountNumbersInText(rawPromptText) : rawPromptText;
   const piiAudit = typeof scanForPiiLeaks === 'function' ? scanForPiiLeaks(promptText) : { clean: true, leakCount: 0, leaks: [] };
   const suffixAudit = typeof scanForNonSyntheticAccountSuffixes === 'function' ? scanForNonSyntheticAccountSuffixes(promptText) : { clean: true, matchCount: 0, matches: [] };
   if (!piiAudit.clean || !suffixAudit.clean) {

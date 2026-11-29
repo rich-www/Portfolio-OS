@@ -27,17 +27,16 @@ $buildOut = pwsh -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRo
 if ($LASTEXITCODE -ne 0) { throw 'build_bundle.ps1 failed.' }
 Write-Host $buildOut
 
-Write-Host '2/4 Running Zero-PII Repo Audit (and Node CI if available)...' -ForegroundColor Cyan
+Write-Host '2/4 Running Zero-PII Repo Audit and required Node headless CI...' -ForegroundColor Cyan
 pwsh -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'audit_zero_pii_repo.ps1')
 if ($LASTEXITCODE -ne 0) { throw 'audit_zero_pii_repo.ps1 failed.' }
 
 $nodeCmd = Get-Command node -ErrorAction SilentlyContinue
-if ($nodeCmd) {
-  node (Join-Path $root 'tests/run_headless_ci.js')
-  if ($LASTEXITCODE -ne 0) { throw 'Node headless CI failed; release aborted.' }
-} else {
-  Write-Host '  [INFO] node.exe not installed locally — PowerShell static/tax-pack/Zero-PII gates verified; runtime V8 tests run in Google Sheets.' -ForegroundColor Yellow
+if (-not $nodeCmd) {
+  throw 'node.exe not found on PATH; Node headless CI is required and cannot be skipped.'
 }
+node (Join-Path $root 'tests/run_headless_ci.js')
+if ($LASTEXITCODE -ne 0) { throw 'Node headless CI failed; release aborted.' }
 
 Write-Host "3/4 Checking OSS-09 Live-Money Freeze Window as of $AsOfDate..." -ForegroundColor Cyan
 $dt = [DateTime]::ParseExact($AsOfDate.Substring(0, 10), 'yyyy-MM-dd', [System.Globalization.CultureInfo]::InvariantCulture)
@@ -48,7 +47,8 @@ if ($mmdd -ge '12-24' -or $mmdd -le '01-02') {
   $holStart = if ($mmdd -le '01-02') { "$($dt.Year - 1)-12-24" } else { "$($dt.Year)-12-24" }
   $holEnd = if ($mmdd -le '01-02') { "$($dt.Year)-01-02" } else { "$($dt.Year + 1)-01-02" }
   $activeFreeze = @{ Label = 'Year-End Holiday Freeze (Dec 24-Jan 2)'; Start = $holStart; End = $holEnd }
-} else {
+}
+else {
   $stagedRaw = Get-Content -Raw -Encoding UTF8 (Join-Path $root 'src/10_StagedDeploymentEngine.js')
   $waveMatches = [regex]::Matches($stagedRaw, "waveId:\s*'(WAVE_\d+)'[\s\S]*?tradeDate:\s*'(\d{4}-\d{2}-\d{2})'")
   foreach ($wm in $waveMatches) {
@@ -74,17 +74,19 @@ if ($filesToCheck.Count -eq 0) {
 
 if ($null -ne $activeFreeze) {
   $engineTouches = @($filesToCheck | Where-Object {
-    $_ -notmatch '^(docs/|README\.md$|CHANGELOG\.md$|PROJECT_STATUS\.md$|.*\.md$|.*\.html$)'
-  })
+      $_ -notmatch '^(docs/|README\.md$|CHANGELOG\.md$|PROJECT_STATUS\.md$|.*\.md$|.*\.html$)'
+    })
   if ($engineTouches.Count -gt 0 -and [string]::IsNullOrWhiteSpace($HotfixReason)) {
     throw "RELEASE BLOCKED: inside $($activeFreeze.Label) ($($activeFreeze.Start)..$($activeFreeze.End)). Diff touches $($engineTouches[0]). Pass -HotfixReason '<reason>' (logged) or wait until after $($activeFreeze.End)."
   }
   if ($engineTouches.Count -gt 0 -and -not [string]::IsNullOrWhiteSpace($HotfixReason)) {
     Write-Host "  [HOTFIX OVERRIDE LOGGED] Freeze=$($activeFreeze.Label) | Reason=$HotfixReason" -ForegroundColor Yellow
-  } else {
+  }
+  else {
     Write-Host "  [DOCS/HTML EXEMPT] Inside $($activeFreeze.Label), no engine diff touched." -ForegroundColor Green
   }
-} else {
+}
+else {
   Write-Host "  [PASS] Open release window on $AsOfDate (outside [T-7, T+1] wave windows and Dec 24-Jan 2 freeze)." -ForegroundColor Green
 }
 
