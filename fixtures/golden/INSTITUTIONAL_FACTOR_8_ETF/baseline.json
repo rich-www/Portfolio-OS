@@ -1,0 +1,27 @@
+{
+  "schema": "PortfolioOS_Golden_Scenario_v1",
+  "archetypeId": "INSTITUTIONAL_FACTOR_8_ETF",
+  "description": "IPS v1.4.8 8-ETF Core+Factor portfolio with recent VXUS loss sale testing SCHB/IXUS wash isolation",
+  "asOfDate": "2026-12-17",
+  "depositAmount": 3500,
+  "isPhase4Active": false,
+  "targetAccount": {
+    "accountId": "ACCT-TAX-02",
+    "custodian": "Fidelity",
+    "taxBucket": "Taxable",
+    "phase0Cleared": true,
+    "fractionalSupported": true
+  },
+  "holdings": [
+    { "lotId": "G_8E_1", "accountId": "ACCT-TAX-02", "taxBucket": "Taxable", "ticker": "VTI", "slotId": "EQ_US_CORE", "shares": 450, "price": 340.02, "marketValue": 153009, "costBasis": 140000, "daysHeld": 400 },
+    { "lotId": "G_8E_2", "accountId": "ACCT-TAX-02", "taxBucket": "Taxable", "ticker": "VXUS", "slotId": "EQ_INTL_CORE", "shares": 800, "price": 82.64, "marketValue": 66112, "costBasis": 72000, "daysHeld": 120 },
+    { "lotId": "G_8E_3", "accountId": "ACCT-TAX-02", "taxBucket": "Taxable", "ticker": "AVDV", "slotId": "EQ_INTL_SCV", "shares": 250, "price": 103.60, "marketValue": 25900, "costBasis": 24000, "daysHeld": 400 },
+    { "lotId": "G_8E_4", "accountId": "ACCT-TRAD-01", "taxBucket": "Tax-Deferred", "ticker": "SCHR", "slotId": "FI_TREAS", "shares": 4500, "price": 23.85, "marketValue": 107325, "costBasis": 107325, "daysHeld": 400 },
+    { "lotId": "G_8E_5", "accountId": "ACCT-TRAD-01", "taxBucket": "Tax-Deferred", "ticker": "SCHP", "slotId": "FI_TIPS", "shares": 1600, "price": 26.20, "marketValue": 41920, "costBasis": 41920, "daysHeld": 400 }
+  ],
+  "txns": [
+    { "txnId": "G_TX_1", "tradeDate": "2026-12-03", "accountId": "ACCT-TAX-02", "taxBucket": "Taxable", "type": "SELL_LOSS", "ticker": "VXUS", "amount": 2500, "daysSinceTrade": 14 }
+  ],
+  "expectedAccountId": "ACCT-TAX-02",
+  "expectedInvariants": ["I1", "I2", "I5", "I6", "I7"]
+}

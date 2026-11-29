@@ -1,0 +1,18 @@
+# Portfolio OS — Local Secrets, Private Configs & Raw Custodian CSV Drops
+local/
+*.secret.json
+*.secret.yaml
+*.local.json
+.clasp.json
+.env
+.env.*
+node_modules/
+
+# Never commit raw or archived personal brokerage CSV exports to public Git
+02_Custodian_Lot_Drops/*.csv
+02_Custodian_Lot_Drops/*.txt
+!02_Custodian_Lot_Drops/*TEMPLATE*.csv
+03_Monthly_Snapshots_&_Tax_Logs/Processed_CSVs/*.csv
+debug_issue_bundle_*.json
+*.lnk
+*.rtf

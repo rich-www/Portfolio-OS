@@ -1,0 +1,113 @@
+#!/usr/bin/env pwsh
+<#
+.SYNOPSIS
+  OSS-09 Release Train & Live-Money Freeze Automation for Portfolio OS.
+  - Builds bundle & runs static tax-pack/brace/function gates.
+  - Runs Zero-PII Repo Audit (and headless Node CI when node is available).
+  - Enforces [T-7, T+1] staged-wave freeze windows + Dec 24-Jan 2 annual holiday freeze
+    unless diff is docs/HTML-only or -HotfixReason "<reason>" is provided.
+  - Optionally stamps verified build/test counts into PROJECT_STATUS.md (without hand-typing).
+#>
+param(
+  [string]$AsOfDate = (Get-Date -Format 'yyyy-MM-dd'),
+  [string[]]$ChangedFiles = @(),
+  [string]$HotfixReason = '',
+  [switch]$TicketDeltaApproved,
+  [switch]$StampDocs,
+  [switch]$MarkLiveVerified,
+  [switch]$DryRun
+)
+
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+Set-Location $root
+
+Write-Host '1/4 Running deterministic Apps Script bundle build & static gates...' -ForegroundColor Cyan
+$buildOut = pwsh -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'build_bundle.ps1')
+if ($LASTEXITCODE -ne 0) { throw 'build_bundle.ps1 failed.' }
+Write-Host $buildOut
+
+Write-Host '2/4 Running Zero-PII Repo Audit (and Node CI if available)...' -ForegroundColor Cyan
+pwsh -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'audit_zero_pii_repo.ps1')
+if ($LASTEXITCODE -ne 0) { throw 'audit_zero_pii_repo.ps1 failed.' }
+
+$nodeCmd = Get-Command node -ErrorAction SilentlyContinue
+if ($nodeCmd) {
+  node (Join-Path $root 'tests/run_headless_ci.js')
+  if ($LASTEXITCODE -ne 0) { throw 'Node headless CI failed; release aborted.' }
+} else {
+  Write-Host '  [INFO] node.exe not installed locally — PowerShell static/tax-pack/Zero-PII gates verified; runtime V8 tests run in Google Sheets.' -ForegroundColor Yellow
+}
+
+Write-Host "3/4 Checking OSS-09 Live-Money Freeze Window as of $AsOfDate..." -ForegroundColor Cyan
+$dt = [DateTime]::ParseExact($AsOfDate.Substring(0, 10), 'yyyy-MM-dd', [System.Globalization.CultureInfo]::InvariantCulture)
+$mmdd = $dt.ToString('MM-dd')
+$activeFreeze = $null
+
+if ($mmdd -ge '12-24' -or $mmdd -le '01-02') {
+  $holStart = if ($mmdd -le '01-02') { "$($dt.Year - 1)-12-24" } else { "$($dt.Year)-12-24" }
+  $holEnd = if ($mmdd -le '01-02') { "$($dt.Year)-01-02" } else { "$($dt.Year + 1)-01-02" }
+  $activeFreeze = @{ Label = 'Year-End Holiday Freeze (Dec 24-Jan 2)'; Start = $holStart; End = $holEnd }
+} else {
+  $stagedRaw = Get-Content -Raw -Encoding UTF8 (Join-Path $root 'src/10_StagedDeploymentEngine.js')
+  $waveMatches = [regex]::Matches($stagedRaw, "waveId:\s*'(WAVE_\d+)'[\s\S]*?tradeDate:\s*'(\d{4}-\d{2}-\d{2})'")
+  foreach ($wm in $waveMatches) {
+    $wId = $wm.Groups[1].Value
+    $tDt = [DateTime]::ParseExact($wm.Groups[2].Value, 'yyyy-MM-dd', [System.Globalization.CultureInfo]::InvariantCulture)
+    $startDt = $tDt.AddDays(-7)
+    $endDt = $tDt.AddDays(1)
+    while ($endDt.DayOfWeek -in @([System.DayOfWeek]::Saturday, [System.DayOfWeek]::Sunday)) {
+      $endDt = $endDt.AddDays(1)
+    }
+    if ($dt -ge $startDt -and $dt -le $endDt) {
+      $activeFreeze = @{ Label = "$wId freeze"; Start = $startDt.ToString('yyyy-MM-dd'); End = $endDt.ToString('yyyy-MM-dd') }
+      break
+    }
+  }
+}
+
+$filesToCheck = @($ChangedFiles)
+if ($filesToCheck.Count -eq 0) {
+  $gitDirty = @(git status --porcelain | ForEach-Object { if ($_.Length -gt 3) { $_.Substring(3).Trim() } } | Where-Object { $_ })
+  if ($gitDirty.Count -gt 0) { $filesToCheck = $gitDirty }
+}
+
+if ($null -ne $activeFreeze) {
+  $engineTouches = @($filesToCheck | Where-Object {
+    $_ -notmatch '^(docs/|README\.md$|CHANGELOG\.md$|PROJECT_STATUS\.md$|.*\.md$|.*\.html$)'
+  })
+  if ($engineTouches.Count -gt 0 -and [string]::IsNullOrWhiteSpace($HotfixReason)) {
+    throw "RELEASE BLOCKED: inside $($activeFreeze.Label) ($($activeFreeze.Start)..$($activeFreeze.End)). Diff touches $($engineTouches[0]). Pass -HotfixReason '<reason>' (logged) or wait until after $($activeFreeze.End)."
+  }
+  if ($engineTouches.Count -gt 0 -and -not [string]::IsNullOrWhiteSpace($HotfixReason)) {
+    Write-Host "  [HOTFIX OVERRIDE LOGGED] Freeze=$($activeFreeze.Label) | Reason=$HotfixReason" -ForegroundColor Yellow
+  } else {
+    Write-Host "  [DOCS/HTML EXEMPT] Inside $($activeFreeze.Label), no engine diff touched." -ForegroundColor Green
+  }
+} else {
+  Write-Host "  [PASS] Open release window on $AsOfDate (outside [T-7, T+1] wave windows and Dec 24-Jan 2 freeze)." -ForegroundColor Green
+}
+
+Write-Host '4/4 Parsing build metrics & optional PROJECT_STATUS count stamping...' -ForegroundColor Cyan
+$verMatch = [regex]::Match((Get-Content -Raw -Encoding UTF8 (Join-Path $root 'src/00_Config.js')), "VERSION:\s*'([^']+)'")
+$ver = if ($verMatch.Success) { $verMatch.Groups[1].Value } else { '0.0.0' }
+$countMatch = [regex]::Match($buildOut, '(\d+) modules .*?(\d+) Core \+ (\d+) Ingestion tests')
+$mods = if ($countMatch.Success) { [int]$countMatch.Groups[1].Value } else { 13 }
+$core = if ($countMatch.Success) { [int]$countMatch.Groups[2].Value } else { 0 }
+$ing = if ($countMatch.Success) { [int]$countMatch.Groups[3].Value } else { 0 }
+$total = $core + $ing
+
+if ($StampDocs -and -not $DryRun) {
+  $statusPath = Join-Path $root 'PROJECT_STATUS.md'
+  if (Test-Path $statusPath) {
+    $statusText = Get-Content -Raw -Encoding UTF8 $statusPath
+    $stateLabel = if ($MarkLiveVerified) { "LIVE-VERIFIED IN GOOGLE SHEETS V8 ($core Core T1-T$core + $ing Ingestion I-1-I-$ing = $total Tests)" } else { "READY FOR GOOGLE SHEETS V8 LIVE TEST ($core Core T1-T$core + $ing Ingestion I-1-I-$ing = $total Tests across $mods modules)" }
+    $statusText = $statusText -replace "(?m)^\*\*Status:\*\*.*$", "**Status:** ``v$ver`` $stateLabel"
+    $statusText = $statusText -replace "(?m)^\*\*Last Updated:\*\*.*$", "**Last Updated:** $AsOfDate"
+    [System.IO.File]::WriteAllText($statusPath, $statusText, (New-Object System.Text.UTF8Encoding $false))
+    Write-Host "  Stamped PROJECT_STATUS.md -> v$ver ($total tests, $mods modules)." -ForegroundColor Green
+  }
+}
+
+Write-Host "[PASS] OSS-09 Release Train checks complete for v$ver ($core Core + $ing Ingestion = $total Tests)." -ForegroundColor Green
+exit 0

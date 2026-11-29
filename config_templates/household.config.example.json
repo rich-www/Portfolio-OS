@@ -1,0 +1,86 @@
+{
+  "schemaVersion": "OSS-01.v1",
+  "description": "Zero-PII Starter Template for Household Portfolio OS (Copy to ScriptProperty LOCAL_HOUSEHOLD_JSON or local/household.config.json)",
+  "householdConfig": {
+    "taxYear": "2026",
+    "filingStatus": "mfj",
+    "stateOfResidence": "FL",
+    "propertyRegime": "COMMON_LAW",
+    "employmentRegime": "SELF_EMPLOYED",
+    "valuationBasis": "DUAL_REPORTING",
+    "projectedOrdinaryRetirementRate": 0.24,
+    "projectedMagi": 350000,
+    "waveEmailReminders": true,
+    "notificationEmail": "AUTO",
+    "investors": [
+      { "id": "PARTNER_A", "name": "Partner A", "birthYearMonth": "1976-01", "ageAtYearEnd": 50 },
+      { "id": "PARTNER_B", "name": "Partner B", "birthYearMonth": "1978-06", "ageAtYearEnd": 48 }
+    ]
+  },
+  "accounts": [
+    {
+      "accountId": "ACCT-EMERG-01",
+      "accountName": "High-Yield Emergency Reserve",
+      "custodian": "Chase",
+      "accountNumber": "REDACTED",
+      "owner": "Joint",
+      "ownerAge": 50,
+      "taxBucket": "Emergency_Reserve",
+      "specIdActive": true,
+      "dripDisabled": true,
+      "autoEtfBuysDisabled": true,
+      "planMenuCleared": true,
+      "history30dLogged": true,
+      "fractionalSupported": false,
+      "simpleFinAccountId": ""
+    },
+    {
+      "accountId": "ACCT-TAX-01",
+      "accountName": "Joint Taxable Brokerage (Monthly DCA)",
+      "custodian": "Fidelity",
+      "accountNumber": "REDACTED",
+      "owner": "Joint",
+      "ownerAge": 50,
+      "taxBucket": "Taxable",
+      "specIdActive": true,
+      "dripDisabled": true,
+      "autoEtfBuysDisabled": true,
+      "planMenuCleared": true,
+      "history30dLogged": true,
+      "fractionalSupported": true,
+      "simpleFinAccountId": ""
+    },
+    {
+      "accountId": "ACCT-TRAD-01",
+      "accountName": "Traditional IRA / 401(k)",
+      "custodian": "Schwab",
+      "accountNumber": "REDACTED",
+      "owner": "Partner A",
+      "ownerAge": 50,
+      "taxBucket": "Tax-Deferred",
+      "specIdActive": true,
+      "dripDisabled": true,
+      "autoEtfBuysDisabled": true,
+      "planMenuCleared": true,
+      "history30dLogged": true,
+      "fractionalSupported": false,
+      "simpleFinAccountId": ""
+    },
+    {
+      "accountId": "ACCT-ROTH-01",
+      "accountName": "Roth IRA / HSA",
+      "custodian": "Fidelity",
+      "accountNumber": "REDACTED",
+      "owner": "Partner B",
+      "ownerAge": 48,
+      "taxBucket": "Tax-Free",
+      "specIdActive": true,
+      "dripDisabled": true,
+      "autoEtfBuysDisabled": true,
+      "planMenuCleared": true,
+      "history30dLogged": true,
+      "fractionalSupported": true,
+      "simpleFinAccountId": ""
+    }
+  ]
+}

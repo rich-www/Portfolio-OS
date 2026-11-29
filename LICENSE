@@ -117,10 +117,10 @@
           do not modify the License. You may add Your own attribution
           notices within Derivative Works that You distribute, alongside
           or as an addendum to the NOTICE text from the Work, provided
-          that such additional attribution notices cannot be construed
-          as modifying the License.
+          that such additional notices cannot be construed as modifying
+          the License.
 
-      You may add Your own copyright statement to Your modifications and
+      You may add Your own copyright notice to Your modifications and
       may provide additional or different license terms and conditions
       for use, reproduction, or distribution of Your modifications, or
       for any such Derivative Works as a whole, provided Your use,
@@ -152,15 +152,15 @@
 
    8. Limitation of Liability. In no event and under no legal theory,
       whether in tort (including negligence), contract, or otherwise,
-      unless required by applicable law (such as deliberate and grossly
-      negligent acts) or agreed to in writing, shall any Contributor be
-      liable to You for damages, including any direct, indirect, special,
-      incidental, or consequential damages of any character arising as a
-      result of this License or out of the use or inability to use the
-      Work (including but not limited to damages for loss of goodwill,
-      work stoppage, computer failure or malfunction, or any and all
-      other commercial damages or losses), even if such Contributor
-      has been advised of the possibility of such damages.
+      unless required by applicable law (such as deliberate acts) or
+      agreed to in writing, shall any Contributor be liable to You for
+      damages, including any direct, indirect, special, incidental, or
+      consequential damages of any character arising as a result of this
+      License or out of the use or inability to use the Work (including
+      but not limited to damages for loss of goodwill, work stoppage,
+      computer failure or malfunction, or any and all other commercial
+      damages or losses), even if such Contributor has been advised of the
+      possibility of such damages.
 
    9. Accepting Warranty or Additional Liability. While redistributing
       the Work or Derivative Works thereof, You may choose to offer,
@@ -175,18 +175,7 @@
 
    END OF TERMS AND CONDITIONS
 
-   APPENDIX: How to apply the Apache License to your work.
-
-      To apply the Apache License to your work, attach the following
-      boilerplate notice, with the fields enclosed by brackets "[]"
-      replaced with your own identifying information. (Don't include
-      the brackets!)  The text should be enclosed in the appropriate
-      comment syntax for the file format. We also recommend that a
-      file or class name and description of purpose be included on the
-      same "printed page" as the copyright notice for easier
-      identification within third-party archives.
-
-   Copyright [yyyy] [name of copyright owner]
+   Copyright 2026 Portfolio OS Contributors
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -199,3 +188,18 @@
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
+
+===============================================================================
+IMPORTANT FINANCIAL, TAX, AND LEGAL DISCLAIMER
+===============================================================================
+Portfolio OS is open-source educational and operational software. Nothing in
+this repository, its spreadsheets, scripts, order tickets, or documentation
+constitutes personalized investment, financial, tax, accounting, or legal
+advice, nor an offer or solicitation to buy or sell any security. Tax laws
+(including IRC Sections 86, 170(e), 199A, 219(g), 223, 246(c), 401(a)(9),
+402(g), 408(d), 408A, 414(v)(7), 415(c), 852(b)(4), 1014, 1091, 6013(a)(2),
+6654, ACA premium tax credits, and Medicare IRMAA rules) are complex, subject
+to change, and depend on individual facts and circumstances. Always verify trade
+orders, tax-lot selections, and tax filings independently and consult a
+qualified CPA, tax attorney, or registered fiduciary advisor before executing
+transactions.

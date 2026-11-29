@@ -1,0 +1,39 @@
+name: Portfolio OS Tagged Open-Source Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  verify-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Run Full Headless CI & Zero-PII Gate
+        run: node tests/run_headless_ci.js
+
+      - name: Generate Release Bundle Checksum
+        run: |
+          sha256sum 01_Operating_Workbook/Portfolio_OS_AppsScript_Bundle.js > Portfolio_OS_AppsScript_Bundle.sha256
+          sha256sum config_templates/policy.ips-1.4.8.json taxpacks/2026.json >> Portfolio_OS_AppsScript_Bundle.sha256
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            01_Operating_Workbook/Portfolio_OS_AppsScript_Bundle.js
+            Portfolio_OS_AppsScript_Bundle.sha256
+            config_templates/policy.ips-1.4.8.json
+            taxpacks/2026.json
+          generate_release_notes: true

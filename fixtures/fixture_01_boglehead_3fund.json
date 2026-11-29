@@ -1,0 +1,29 @@
+{
+  "fixtureId": "fixture_01_boglehead_3fund",
+  "description": "$450k MFJ Boglehead 3-Fund (VTI/VXUS/SCHR), California 9.3% State Tax, Quarterly Rebalance",
+  "asOfDate": "2026-11-22",
+  "householdConfig": {
+    "taxYear": "2026",
+    "filingStatus": "mfj",
+    "stateOfResidence": "CA",
+    "employmentRegime": "W2_EMPLOYER",
+    "projectedMagi": 240000,
+    "monthlyInflow": 3000,
+    "isPhase4Active": false,
+    "investors": [
+      { "id": "INV_A", "name": "OWNER-A", "birthYearMonth": "1984-03", "ageAtYearEnd": 42 },
+      { "id": "INV_B", "name": "OWNER-B", "birthYearMonth": "1985-09", "ageAtYearEnd": 41 }
+    ]
+  },
+  "accounts": [
+    { "accountId": "ACCT-TAX-01", "custodian": "Vanguard", "owner": "JOINT", "ownerAge": 42, "taxBucket": "Taxable", "specIdActive": true, "dripDisabled": true, "autoEtfBuysDisabled": true, "planMenuCleared": true, "history30dLogged": true, "fractionalSupported": true },
+    { "accountId": "ACCT-TRAD-02", "custodian": "Vanguard", "owner": "OWNER-A", "ownerAge": 42, "taxBucket": "Tax-Deferred", "specIdActive": true, "dripDisabled": true, "autoEtfBuysDisabled": true, "planMenuCleared": true, "history30dLogged": true, "fractionalSupported": true },
+    { "accountId": "ACCT-ROTH-03", "custodian": "Vanguard", "owner": "OWNER-B", "ownerAge": 41, "taxBucket": "Tax-Free", "specIdActive": true, "dripDisabled": true, "autoEtfBuysDisabled": true, "planMenuCleared": true, "history30dLogged": true, "fractionalSupported": true }
+  ],
+  "lots": [
+    { "lotId": "L1", "accountId": "ACCT-TAX-01", "taxBucket": "Taxable", "ticker": "VTI", "slotId": "EQ_US_CORE", "shares": 588.20, "price": 340.02, "marketValue": 200000, "costBasis": 165000, "acquisitionDate": "2023-04-10", "daysHeld": 957, "holdingPeriod": "Long-Term", "glDollar": 35000, "glPct": 0.2121, "unrealizedPct": 0.2121 },
+    { "lotId": "L2", "accountId": "ACCT-TAX-01", "taxBucket": "Taxable", "ticker": "VXUS", "slotId": "EQ_INTL_CORE", "shares": 1391.58, "price": 82.64, "marketValue": 115000, "costBasis": 105000, "acquisitionDate": "2023-04-10", "daysHeld": 957, "holdingPeriod": "Long-Term", "glDollar": 10000, "glPct": 0.0952, "unrealizedPct": 0.0952 },
+    { "lotId": "L3", "accountId": "ACCT-TRAD-02", "taxBucket": "Tax-Deferred", "ticker": "SCHR", "slotId": "FI_TREAS", "shares": 5660.38, "price": 23.85, "marketValue": 135000, "costBasis": 0, "acquisitionDate": "2023-04-10", "daysHeld": 957, "holdingPeriod": "Long-Term", "glDollar": 0, "glPct": 0, "unrealizedPct": 0 }
+  ],
+  "tx61d": []
+}

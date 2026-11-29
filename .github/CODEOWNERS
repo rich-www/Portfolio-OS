@@ -1,0 +1,6 @@
+# Portfolio OS Repository Code Owners (ENH-D5)
+* @rich-www
+/taxpacks/ @rich-www
+/src/00_Config.js @rich-www
+/scripts/audit_zero_pii_repo.ps1 @rich-www
+/scripts/export_clean_public_repo.ps1 @rich-www

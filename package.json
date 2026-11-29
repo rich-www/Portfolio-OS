@@ -1,0 +1,38 @@
+{
+  "name": "portfolio-os",
+  "version": "3.12.0",
+  "description": "Local-first, zero-brokerage-credential Household Investment Policy & Tax-Aware Execution Operating System for Google Sheets & Apps Script V8.",
+  "private": false,
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rich-www/Portfolio-OS.git"
+  },
+  "homepage": "https://github.com/rich-www/Portfolio-OS#readme",
+  "bugs": {
+    "url": "https://github.com/rich-www/Portfolio-OS/issues"
+  },
+  "scripts": {
+    "test": "node tests/run_headless_ci.js",
+    "fuzz": "node tests/run_headless_ci.js --fuzz-only",
+    "mcp": "node mcp/portfolio_os_mcp_server.js",
+    "cli": "node bin/portfolio_os_cli.js",
+    "build": "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build_bundle.ps1",
+    "audit:pii": "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/audit_zero_pii_repo.ps1",
+    "release:clean-room": "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/export_clean_public_repo.ps1 -Force",
+    "release": "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/release_train.ps1 -StampDocs"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "keywords": [
+    "portfolio-management",
+    "investment-policy-statement",
+    "tax-loss-harvesting",
+    "asset-location",
+    "google-apps-script",
+    "google-sheets",
+    "bogleheads",
+    "factor-investing"
+  ]
+}

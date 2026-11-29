@@ -1,0 +1,75 @@
+#!/usr/bin/env node
+/**
+ * Portfolio Operating System — Headless Core Runtime Loader (OSS-07)
+ * Loads pure domain engine files into an isolated Node VM without any dependency
+ * on Apps Script globals. Intended for Node CI, CLI, and MCP adapters.
+ */
+
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const { readSandboxGlobal } = require('../mcp/vm_sandbox_helper');
+
+function loadCore(options) {
+  const opts = options || {};
+  const rootDir = opts.rootDir || path.resolve(__dirname, '..');
+  const srcDir = path.join(rootDir, 'src');
+  if (!fs.existsSync(srcDir)) {
+    throw new Error(`Missing src directory at: ${srcDir}`);
+  }
+
+  const srcFiles = fs.readdirSync(srcDir)
+    .filter(f => f.endsWith('.js'))
+    .sort();
+
+  const concatenated = srcFiles
+    .map(f => fs.readFileSync(path.join(srcDir, f), 'utf8'))
+    .join('\n\n');
+
+  const sandbox = {
+    console,
+    Date,
+    Math,
+    JSON,
+    Object,
+    Array,
+    Number,
+    String,
+    Boolean,
+    Set,
+    Map,
+    RegExp,
+    Error,
+    parseInt,
+    parseFloat,
+    isNaN,
+    isFinite,
+    encodeURIComponent,
+    decodeURIComponent,
+    Intl,
+    Buffer,
+    setTimeout,
+    clearTimeout
+  };
+
+  vm.createContext(sandbox);
+  vm.runInContext(concatenated, sandbox);
+
+  const engineVersion = readSandboxGlobal(sandbox, 'CONFIG.VERSION');
+  const schemaVersion = readSandboxGlobal(sandbox, 'CONFIG.SCHEMA_VERSION');
+  const runtimeFactory = readSandboxGlobal(sandbox, 'createPortfolioOsCoreRuntime');
+  const runtime = typeof runtimeFactory === 'function' ? runtimeFactory(opts.ports || {}) : null;
+
+  return {
+    sandbox,
+    runtime,
+    engineVersion,
+    schemaVersion,
+    loadedFiles: srcFiles,
+    evaluate(expr) {
+      return readSandboxGlobal(sandbox, expr);
+    }
+  };
+}
+
+module.exports = { loadCore };
