@@ -1,4 +1,4 @@
-# 03 — Open-Source Release, Privacy & Contributor Guide (`v3.12.0`)
+# 03 — Open-Source Release, Privacy & Contributor Guide (`v3.13.0`)
 
 **Purpose:** Step-by-step instructions for (1) keeping personal household IDs strictly isolated from open-source code, (2) exporting a 100% PII-free public GitHub repository or `"Make a copy"` beginner starter workbook, (3) filing zero-PII bug reports, and (4) contributing annual tax packs and tests.
 
@@ -9,7 +9,7 @@
 Portfolio OS separates configuration into two tiers:
 
 1. **Public Statutory & Security Metadata (Safe for Git):**
-   * `CONFIG.STATUTORY_TAX_PACKS` (`src/00_Config.js`) & [`taxpacks/2026.json`](../taxpacks/2026.json) (`US-2026.v3`): Single-source Federal ordinary & LTCG brackets (all 4 statuses `mfj`/`single`/`mfs`/`hoh`), standard/senior deductions, NIIT thresholds, `§ 199A` SSTB corridors, `§ 223` HSA / `§ 219(g)` / `§ 408A` IRA phaseouts, ACA `400% FPL` & Medicare `IRMAA` cliffs, `402(g)`/`415(c)` caps, and all 50-State + DC rates — with fail-closed year-rollover protection (`TAX_PACK_MISSING_FOR_YEAR`).
+   * `CONFIG.STATUTORY_TAX_PACKS` (`src/00_Config.js`) & [`taxpacks/2026.json`](../taxpacks/2026.json) (`US-2026.v4`): Single-source Federal ordinary & LTCG brackets (all 4 statuses `mfj`/`single`/`mfs`/`hoh`), standard/senior deductions, NIIT thresholds, `§ 199A` SSTB corridors, `§ 223` HSA / `§ 219(g)` / `§ 408A` IRA phaseouts, ACA `400% FPL` & Medicare `IRMAA` cliffs, `402(g)`/`415(c)` caps, and all 50-State + DC rates — with fail-closed year-rollover protection (`TAX_PACK_MISSING_FOR_YEAR`).
    * `CONFIG.SECURITY_METADATA`, `CONFIG.INDEX_EQUIVALENCE_CLASSES`, `CONFIG.MICROSTRUCTURE_PROFILES`, `CONFIG.ETF_PLAIN_NAMES`, `CONFIG.PLAIN_ENGLISH_GLOSSARY`, and `CONFIG.NAMED_TARGETS`.
    * `fixtures/fixture_01..03.json` & `config_templates/household.config.example.json`: Synthetic household archetypes with redacted account IDs (`ACCT-TAX-01`, `OWNER-A`) and strict synthetic suffixes (`...0001`–`...0099`).
 2. **Private Household Overrides (Never Pushed to Public GitHub):**
@@ -53,9 +53,9 @@ To share a portfolio state in a GitHub Issue or AI chat **without revealing real
 
 ---
 
-## 5. Contributor Guide: Annual Tax Packs & `192`-Test Regression Suite
+## 5. Contributor Guide: Annual Tax Packs & `201`-Test Regression Suite
 
 1. **Annual Statutory Tax Packs (`taxpacks/YYYY.json`):** Mirror every addition into `CONFIG.STATUTORY_TAX_PACKS['YYYY']` (`src/00_Config.js`) with `>= 4` cited IRS/CMS authorities and all 51 state/DC profiles (`validateTaxPackWithCitations()` verifies strict parity in CI).
-2. **Run Full Verification Suite (`180` Core + `12` Ingestion = `192 / 192` Tests):**
-   * **In Google Sheets:** Run **`All tools (advanced)` → `Developer, Privacy & QA` → `Run core acceptance suite (T1-T180)`** and **`Run ingestion acceptance tests (I-1 to I-12)`**.
-   * **In Node.js (`>= 18`):** Run `npm test` (verifies `192/192` tests, `15`-tool MCP server smoke checks, seeded invariant fuzzer, `US-2026.v4` tax-pack JSON parity, `OSS-07` contract schema validation, and Zero-PII regex checks).
+2. **Run Full Verification Suite (`189` Core + `12` Ingestion = `201 / 201` Tests):**
+   * **In Google Sheets:** Run **`All tools (advanced)` → `Developer, Privacy & QA` → `Run core acceptance suite (T1-T189)`** and **`Run ingestion acceptance tests (I-1 to I-12)`**.
+   * **In Node.js (`>= 18`):** Run `npm test` (verifies `201/201` tests, `15`-tool MCP server smoke checks, seeded invariant fuzzer, `US-2026.v4` tax-pack JSON parity, `OSS-07` contract schema validation, and Zero-PII regex checks).

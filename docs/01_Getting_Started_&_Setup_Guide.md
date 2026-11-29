@@ -1,4 +1,4 @@
-# 01 — Getting Started & Setup Guide (`v3.9.0`)
+# 01 — Getting Started & Setup Guide (`v3.13.0`)
 
 **Audience:** Both **brand-new DIY investors** switching from Betterment/Wealthfront (start in Simple 3-Tab View in ~10 minutes) and **advanced household operators** running multi-account tax-aware workflows.
 

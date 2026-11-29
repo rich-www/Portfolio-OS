@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [3.13.0] - 2026-11-29
+## [3.13.0] - 2026-11-29 *(LIVE-VERIFIED `201 / 201` in Google Sheets V8)*
 
 ### Fixed & Hardened (`R312-04` through `R312-09`)
 - **`R312-04` Active Tax-Year Routing & Static Gate (`04_RebalanceEngine.js`, `05_SpecializedPlanners.js`, `11_SchemaMigrationsAndAdapters.js`, `scripts/build_bundle.ps1`, `tests/run_headless_ci.js`):** Routed `solveTaxBudgetedTaxableRebalance()`, `evaluateZeroPctLtcgAndRothOptimizer()`, `evaluateRmdQcdAndDecumulationPlan()`, `evaluateHsaReceiptReserveLedger()`, and `evaluateRoboMigrationPortfolio()` through `_resolvePackForPlanner()` / `resolveActiveTaxYear()` instead of direct `hh.taxYear` fallbacks, removed `(hh && hh.taxYear)` fallback inside `_resolvePackForPlanner()`, added `TAX_PACK_MISSING_FOR_YEAR` pause gates when `resolvedTp.paused`, and enforced a build/CI static gate failing on direct `hh.taxYear ||` fallbacks outside `00_Config.js`.
@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`R312-07` Neutral Source Defaults, Local `household.config.json`, & Out-of-Repo Zero-PII Denylist (`00_Config.js`, `01_SheetBuilder.js`, `05_SpecializedPlanners.js`, `10_StagedDeploymentEngine.js`, `core/load_core.js`, `scripts/audit_zero_pii_repo.ps1`, `scripts/export_clean_public_repo.ps1`):** Replaced legacy real-household defaults with neutral synthetic source defaults (`TX`, `$250,000` MAGI / `$210,000` taxable, ages `46`/`44` with `1980-06`/`1982-06` birth years), introduced gitignored local `household.config.json` loading, retired value-by-value public repo scrubbing, and wired `audit_zero_pii_repo.ps1` to verify against an external `.pii_denylist.local.json` file outside the repository.
 - **`R312-08` Fail-Closed Mobile Web App Auth (`12_AiCopilotBridge.js`, `06_CustomMenu.js`):** Hardened `checkMobileWebAppAccess()` with `constantTimeTokenEquals()`, returning `403 TOKEN_NOT_CONFIGURED` when `MOBILE_CHECKIN_TOKEN` is unset, `403 INVALID_OR_MISSING_TOKEN` on mismatch, and `403 ACTIVE_EMAIL_MISSING` / `OWNER_ONLY_ACCESS_REQUIRED` unless `activeUserEmail` is non-empty and matches `ownerEmail`.
 - **`R312-09` CLI `--cash` Validation, FEAT-22 ST/LT Netting, & 2026 Bronze/Catastrophic HSA Rule (`bin/portfolio_os_cli.js`, `04_RebalanceEngine.js`, `05_SpecializedPlanners.js`):** Added `parseCashFlag()` rejecting non-numeric, boolean, or negative `--cash` values with exit code `1`; updated `solveTaxBudgetedTaxableRebalance()` to apply IRC § 1222 short-term/long-term gain and loss netting before computing `estimatedTaxUsd`; enforced OBBBA IRC § 223(c)(2) / IRS Notice 2026-5 eligibility requiring `taxYear >= 2026` individual-market Bronze/Catastrophic plans available on an ACA Exchange (allowing on-Exchange or same individual plan off-Exchange; excluding group/employer/SHOP and non-Exchange plans).
+- **Tests:** Added `T184`–`T189` (`189 / 189` Core + `12 / 12` Ingestion = **`201 / 201` LIVE-VERIFIED** in Google Sheets V8).
 
 ---
 

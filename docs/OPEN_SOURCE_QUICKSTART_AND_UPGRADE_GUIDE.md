@@ -1,4 +1,4 @@
-# Open-Source Quickstart & Non-Disruptive Upgrade Guide (`v3.12.0`)
+# Open-Source Quickstart & Non-Disruptive Upgrade Guide (`v3.13.0`)
 
 Welcome to **Portfolio OS** (`IPS v1.4.8` | Schema `v3`). You can start in **Simple 3-Tab View** with the **3-Fund Boglehead** starter in ~5 minutes, test everything safely with a **5-Minute Synthetic Demo Household**, or upgrade an existing live workbook without losing a single tax lot.
 
@@ -40,4 +40,4 @@ Portfolio OS separates **mutable user data tabs** (`02_Accounts_Master`, `03_Hol
 2. **Paste & Save:** Replace `Code.gs` with the new `Portfolio_OS_AppsScript_Bundle.js` and press **Ctrl+S**.
 3. **Safe Upgrade:** Run **`Portfolio OS -> ⚙️ Settings & help -> Upgrade layouts safely (keeps lots)`**.
    - Automatically triggers a **pre-upgrade Zero-PII JSON backup**, runs **idempotent `SCHEMA_VERSION` migrations**, binds all 10 `POS_*` Named Ranges, and refreshes Dashboards/Scoreboards without touching your lot basis or history.
-4. **Verify (`192 / 192`):** Run **`Run core acceptance suite (T1-T180)`** (`180/180`) and **`Run ingestion acceptance tests (I-1 to I-12)`** (`12/12`) under **`All tools (advanced) -> Developer, Privacy & QA`**.
+4. **Verify (`201 / 201`):** Run **`Run core acceptance suite (T1-T189)`** (`189/189`) and **`Run ingestion acceptance tests (I-1 to I-12)`** (`12/12`) under **`All tools (advanced) -> Developer, Privacy & QA`**.

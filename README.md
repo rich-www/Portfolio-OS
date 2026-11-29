@@ -2,7 +2,7 @@
 
 **Invest like an automated robo-advisor in your own Google Sheet — with `$0` advisory fees, zero brokerage passwords, step-by-step brokerage order cards, and automatic IRS wash-sale protection.**
 
-**Version:** `v3.12.0` (Schema `v3` | `IPS v1.4.8`) &nbsp;|&nbsp; **Test Suite:** `180` Core Tests + `12` Ingestion Tests (`192` total) &nbsp;|&nbsp; **Privacy:** `Zero-PII` Audited &nbsp;|&nbsp; **License:** Apache-2.0
+**Version:** `v3.13.0` (Schema `v3` | `IPS v1.4.8`) &nbsp;|&nbsp; **Test Suite:** `189` Core Tests + `12` Ingestion Tests (`201` total) &nbsp;|&nbsp; **Privacy:** `Zero-PII` Audited &nbsp;|&nbsp; **License:** Apache-2.0
 
 ---
 
@@ -98,7 +98,7 @@ flowchart TB
 │   ├── 04_RebalanceEngine.js               # Sec 8 Location Cascade, Zero-Tax Qualified Solver & 401(k) Counter-Tilt
 │   ├── 05_SpecializedPlanners.js           # FEAT-25 Eligibility, § 199A, Backdoor Roth, ACA/IRMAA, DAF, RMD & Stress Sim
 │   ├── 06_CustomMenu.js                    # Verb-First Menu, Guided Routine Sidebar, Cockpit, Wizard & Glossary Modals
-│   ├── 07_TestHarness_T1_T14.js            # 180-Scenario Core Acceptance Suite (T1–T180)
+│   ├── 07_TestHarness_T1_T14.js            # 189-Scenario Core Acceptance Suite (T1–T189)
 │   ├── 08_IngestionEngine.js               # SimpleFIN + CSV Lot Engine, Paste-CSV Reconciler, T+1 & 1099-B Audit
 │   ├── 09_TestHarness_Ingestion_I1_I5.js   # 12-Scenario Ingestion, Satellite, Emergency & FIFO Guard Suite (I-1–I-12)
 │   ├── 10_StagedDeploymentEngine.js        # Generic DeploymentPlan Engine, Weekly Check-In & Milestone Email Engine
@@ -124,7 +124,7 @@ flowchart TB
 │   ├── release_train.ps1                   # OSS-09 release train, live-money freeze window & status stamper
 │   └── export_clean_public_repo.ps1        # Single-commit clean-room GitHub public release exporter
 ├── tests/
-│   └── run_headless_ci.js                  # Standalone Node V8 CI Runner (192/192 Tests, 15-Tool MCP Smoke & PII Gate)
+│   └── run_headless_ci.js                  # Standalone Node V8 CI Runner (201/201 Tests, 15-Tool MCP Smoke & PII Gate)
 ├── config_templates/                       # Zero-PII household & declarative IPS policy templates
 ├── fixtures/                               # Deterministic CI Golden Fixtures + 4-Archetype Replay Corpus
 ├── docs/                                   # Step-by-step Setup, Operator SOPs, Switching & Open-Source Privacy Guides
@@ -144,7 +144,7 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build_bundle.ps1
 pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/audit_zero_pii_repo.ps1
 ```
 
-In Node.js (`>= 18`), run all `180 / 180` Core + `12 / 12` Ingestion tests (`192 / 192`), 15-tool MCP server smoke checks, seeded invariant fuzzer, tax-pack JSON parity, and the Zero-PII gate:
+In Node.js (`>= 18`), run all `189 / 189` Core + `12 / 12` Ingestion tests (`201 / 201`), 15-tool MCP server smoke checks, seeded invariant fuzzer, tax-pack JSON parity, and the Zero-PII gate:
 
 ```bash
 npm test
