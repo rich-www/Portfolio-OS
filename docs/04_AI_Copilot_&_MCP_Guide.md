@@ -1,4 +1,4 @@
-# 04 — External Paid Chat & Local MCP Bridge Guide (`v3.16.0`)
+# 04 — External Paid Chat & Local MCP Bridge Guide (`v3.17.0`)
 
 **Purpose:** Connect Portfolio OS directly to your frontier subscription (**Claude Pro/Max**, **ChatGPT Plus/Pro**, **Gemini Advanced**) or local desktop agent (**Claude Desktop**, **Gemini CLI**, **Cursor**) with **zero API keys stored inside Google Sheets**, **zero per-token API billing**, and **100% of portfolio math, cash waterfalls, limit collars, `SpecID` lot picking, HSA/IRA eligibility, and 61-day wash-sale firewalls pre-computed deterministically by Portfolio OS's V8 engine**.
 
@@ -8,8 +8,8 @@
 
 | Dimension | Workflow A — External Paid Web/App Chat (`claude.ai` / `chatgpt.com` / `gemini.google.com`) | Workflow B — Live Local MCP Bridge (`Claude Desktop` / `Gemini CLI` / `Cursor`) |
 | :--- | :--- | :--- |
-| **How it works** | 1-click **`📋 Copy Full Prompt + Portfolio Context`** inside **`⚡ Today`** or **`🤖 AI Copilot (full view)`** (`920×680`), plus optional 2-file Project/Gem pack | Local zero-dependency `stdio` JSON-RPC server (`mcp/portfolio_os_mcp_server.js`) exposing all **`14` read/simulation engines** from `core/engine_registry.js` |
-| **Deterministic Context** | Embeds `PortfolioOS_HouseholdSnapshot_v1` including per-account **`accountCashReconciliation`** (`CASH_SETTLE` + `CASH_CONTRIB` vs `CASH_P4` wave reserves + Tab `04` clock breakdown), `conductor`, `precomputedDigest` buy tickets, `unreconciledSalesPreview`, `200` lots & `60` recent transactions | Agent calls any of the **`14` canonical read tools** (`preview_buy_tickets`, `scan_wash_sales`, `plan_roth_and_aca_cliffs`, etc.) live on demand |
+| **How it works** | 1-click **`📋 Copy Full Prompt + Portfolio Context`** inside **`⚡ Today`** or **`🤖 AI Copilot (full view)`** (`920×680`), plus optional 2-file Project/Gem pack | Local zero-dependency `stdio` JSON-RPC server (`mcp/portfolio_os_mcp_server.js`) exposing all **`14` read/simulation engines**, **`3` MCP `resources/*`**, **`4` MCP `prompts/*`**, and **`mtime` hot-reload** |
+| **Deterministic Context** | Embeds `PortfolioOS_HouseholdSnapshot_v1` including per-account **`accountCashReconciliation`** (`CASH_SETTLE` + `CASH_CONTRIB` vs `CASH_P4` wave reserves + Tab `04` clock breakdown), `fiAndOutsideContext` (`tradeEngineExcluded: true`), `conductor`, `precomputedDigest` buy tickets, `unreconciledSalesPreview`, `200` lots & `60` recent transactions | Agent calls any of the **`14` canonical read tools** (`preview_buy_tickets`, `scan_wash_sales`, `plan_roth_and_aca_cliffs`, etc.) or reads attached MCP resources/prompts live on demand using `2026`/`2027` statutory tax packs |
 | **Default Privacy & Toggle** | **`FULL_HOUSEHOLD` default** (real account names, `...last4`, owners & lots; API keys, SimpleFIN URLs, SSNs & raw 8–12d numbers stripped). Instant dropdown switches to **`CLIFF_PRESERVING`** (`ACCT-*` Zero-PII, `1.0x` exact dollars) and **dynamically refreshes** all preview windows + translates real account IDs in your typed question | **`FULL_HOUSEHOLD` default** (hard secrets stripped); pass `--privacy cliff-preserving` (or export snapshot in `CLIFF_PRESERVING`) for Zero-PII `ACCT-*` mode |
 | **Sheet Mutations** | Strictly read-only: AI explains every number and points to the exact button inside **`⚡ Today`** or Tab `09` | Strictly read-only (`14` `read` tools; zero sheet/property write tools) |
 
@@ -35,16 +35,16 @@
 
 Click **`Portfolio OS` → `⚙️ Settings & help` → `Household tax profile & AI privacy`** (or **`⚙️ Profile / Privacy`** in **`⚡ Today`**) to configure:
 - **1. Default AI Context Privacy** (`FULL_HOUSEHOLD` default vs. `CLIFF_PRESERVING` Zero-PII, plus 1-click cleanup of any legacy `v3.14–v3.15` API-key properties).
-- **2. Household Tax & Demographic Profile** (`Filing Status`, `State`, `Employment Regime`, `HSA Plan Status`, `Projected MAGI`, `Earned Income`, `Annual Spending`, `Primary & Spouse/Partner Ages`) saved strictly in private `ScriptProperties` (`LOCAL_HOUSEHOLD_JSON`) without touching `accounts` or `stagedDeploymentWaves`.
+- **2. Household Tax, FI Targets & Outside Net Worth Profile** (`Filing Status`, `State`, `Employment Regime`, `HSA Plan Status`, `Projected MAGI`, `Earned Income`, `Annual Spending`, `FI Target Base USD`, `Outside Net Worth USD` for non-ETF real estate/alternatives, and `Primary & Spouse/Partner Ages`) saved strictly in private `ScriptProperties` (`LOCAL_HOUSEHOLD_JSON`). Dashboard FI cards/charts dynamically use your configured FI targets, while `Outside Net Worth USD` appears in `fiAndOutsideContext` with `tradeEngineExcluded: true` so it never distorts ETF weights or trade tickets.
 
 ---
 
-## Workflow B — Live Local MCP Bridge (`14` Read-Only Tools, Zero npm Dependencies)
+## Workflow B — Live Local MCP Bridge (`14` Read-Only Tools, `3` Resources, `4` Prompts & `mtime` Hot-Reload)
 
 Connect **Claude Desktop**, **Gemini CLI**, or **Cursor** directly to Portfolio OS's V8 engine over `stdio` JSON-RPC (`mcp/portfolio_os_mcp_server.js`). Every MCP response stamps `snapshotAsOf`, `snapshotHash`, and a `snapshotStaleWarning` if your exported snapshot is older than `3` days:
 
-- **Mode 1 — Exported Snapshot File (`--snapshot`):**
-  Click **`📋 Copy Live MCP Snapshot JSON`** inside **`🤖 AI Copilot (full view)`** (generates `PortfolioOS_HouseholdSnapshot_v1` in your selected privacy mode), save as `portfolio_snapshot.json`, and configure (optional `--privacy cliff-preserving` for Zero-PII):
+- **Mode 1 — Zero-Click Drive Auto-Snapshot (`latest_household_snapshot.json`) + `mtime` Hot-Reload *(Recommended)*:**
+  Whenever SimpleFIN balances finish syncing or a custodian CSV import applies (and `DRIVE_ARCHIVE_FOLDER_ID` or `DRIVE_LOT_DROP_FOLDER_ID` is configured), Portfolio OS automatically updates **`latest_household_snapshot.json`** in your Google Drive folder (`autoExportLatestHouseholdSnapshotToDrive()`, honoring your selected privacy mode). Point `--snapshot` at your synced Google Drive for Desktop file path — the MCP server watches `stat.mtimeMs` and **hot-reloads automatically in place** with zero restarts! (Manual copy-paste export via **`📋 Copy Live MCP Snapshot JSON`** inside **`🤖 AI Copilot (full view)`** also works.)
   ```json
   {
     "mcpServers": {
@@ -95,6 +95,19 @@ Connect **Claude Desktop**, **Gemini CLI**, or **Cursor** directly to Portfolio 
 12. `plan_charitable_and_unwind` — Donor-Advised Fund low-basis lot selector, concentrated-stock unwind & tax-budgeted rebalance solver.
 13. `plan_social_security` — Social Security timing & `§ 86` provisional-income tax-torpedo optimizer.
 14. `run_stress_and_estate_audit` — Crisis stress tests (2000/2008/2022/1973 + Guyton-Klinger guardrails), Estate / `§ 1014` audit, `.ics` feed & plain-English glossary.
+
+### First-Class MCP `resources/*` (`3` Attachable Contexts)
+
+1. `portfolio-os://household/snapshot` — Latest privacy-filtered `PortfolioOS_HouseholdSnapshot_v1` JSON (accounts, reconciliations, `fiAndOutsideContext`, lots, transactions).
+2. `portfolio-os://policy/ips-config` — Active IPS `v1.4.8` parameters, target allocation weights, asset-location rules, and `2026`/`2027` statutory tax-pack metadata.
+3. `portfolio-os://reference/glossary` — Built-in plain-English investing & tax glossary (Limit Orders, `SpecID`, `§ 1091` Wash Sales, `§ 246(c)` Ex-Div Holds, `ACATS`, Phase 4).
+
+### First-Class MCP `prompts/*` (`4` Slash-Command Workflows & Dual-MCP "Brain + Hands")
+
+1. `monthly_10min_session` — Calm 10-minute monthly/weekly check-in reviewing `conductor`, cash clocks, and whether any trades are actually needed today.
+2. `explain_cash_and_trade` — Traces exact per-account `CASH_SETTLE`, `CASH_CONTRIB`, `CASH_P4` wave reserves, and `SpecID` limit-order math (supports optional `accountId` / `question`).
+3. `year_end_tax_and_roth_review` — Year-end December audit (`2026`/`2027` tax packs) across Backdoor Roth pro-rata (`§ 408(d)(2)`), `§ 6654` Q4 safe harbor, `0%` LTCG/Roth fill, and ACA/IRMAA cliffs.
+4. `stage_with_broker_mcp` — **Dual-MCP "Brain + Hands" Contract:** Pairs Portfolio OS deterministic `preview_buy_tickets` / `scan_wash_sales` outputs with a brokerage-side order-staging MCP (preview/stage **unsubmitted** marketable limit `SpecID` orders only; never submits live trades automatically — see **[06 — AI Wealth Landscape & Dual-MCP Architecture Brief](./06_AI_Wealth_Landscape_&_Architecture_Brief.md)**).
 
 ---
 

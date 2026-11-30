@@ -614,8 +614,12 @@ function _buildExecutiveDashboardTab(sheet, rolesOverride) {
     .setBackground('#1b365d').setFontColor('#ffffff').setFontWeight('bold').setFontSize(11).setHorizontalAlignment('center');
   sheet.setRowHeight(24, 24);
 
+  const fiCtx = typeof resolveHouseholdFiAndOutsideContext === 'function'
+    ? resolveHouseholdFiAndOutsideContext({ ss: sheet.getParent ? sheet.getParent() : null })
+    : { fiTargets: { leanUsd: 2000000, baseUsd: 2500000, stressUsd: 2750000, benchmarkUsd: 3000000, tailUsd: 3500000 }, labels: { leanShort: '$2.00M', baseShort: '$2.50M', stressShort: '$2.75M', benchmarkShort: '$3.00M', tailShort: '$3.50M' }, outsideNetWorthUsd: 0 };
+  const outsideSeg = fiCtx.outsideNetWorthUsd > 0 ? ` & " | Outside: " & TEXT(${Math.round(fiCtx.outsideNetWorthUsd)},"$#,##0")` : '';
   sheet.getRange('A25:C26').merge().setFormula(
-    '="ALL-IN LIQUID NET WORTH: " & TEXT(F18+F20+F21, "$#,##0") & CHAR(10) & "Core: " & TEXT(F18,"$#,##0") & " | Emerg: " & TEXT(F20,"$#,##0") & " | Sat: " & TEXT(F21,"$#,##0")'
+    '="ALL-IN LIQUID NET WORTH: " & TEXT(F18+F20+F21, "$#,##0")' + outsideSeg + ' & CHAR(10) & "Core: " & TEXT(F18,"$#,##0") & " | Emerg: " & TEXT(F20,"$#,##0") & " | Sat: " & TEXT(F21,"$#,##0")'
   ).setBackground('#f0f4f8').setFontWeight('bold').setHorizontalAlignment('center').setVerticalAlignment('middle');
 
   sheet.getRange('D25:F26').merge().setFormula(
@@ -623,7 +627,7 @@ function _buildExecutiveDashboardTab(sheet, rolesOverride) {
   ).setBackground('#f0f4f8').setFontWeight('bold').setHorizontalAlignment('center').setVerticalAlignment('middle');
 
   sheet.getRange('G25:J26').merge().setFormula(
-    `="TAXABLE BASIS: " & TEXT(${tb.basis}, "$#,##0") & " | NET UNREALIZED G/L: " & TEXT(${tb.gain}-${tb.loss}, "+$#,##0;-$#,##0;$0") & CHAR(10) & "FI FUNDED: " & TEXT(F18/3566000, "0.0%") & " Ref ($3.57M) | " & TEXT(F18/4326000, "0.0%") & " Base ($4.33M) | " & TEXT(F18/5000000, "0.0%") & " Bench ($5.0M)"`
+    `="TAXABLE BASIS: " & TEXT(${tb.basis}, "$#,##0") & " | NET UNREALIZED G/L: " & TEXT(${tb.gain}-${tb.loss}, "+$#,##0;-$#,##0;$0") & CHAR(10) & "FI FUNDED: " & TEXT(F18/${fiCtx.fiTargets.leanUsd}, "0.0%") & " Lean (${fiCtx.labels.leanShort}) | " & TEXT(F18/${fiCtx.fiTargets.baseUsd}, "0.0%") & " Base (${fiCtx.labels.baseShort}) | " & TEXT(F18/${fiCtx.fiTargets.benchmarkUsd}, "0.0%") & " Bench (${fiCtx.labels.benchmarkShort})"`
   ).setBackground('#f0f4f8').setFontWeight('bold').setHorizontalAlignment('center').setVerticalAlignment('middle');
 
   sheet.getRange('A27:C27').merge().setFormula(
@@ -655,6 +659,9 @@ function _buildDashboardCharts(sheet) {
   sheet.setRowHeights(30, 65, 21);
 
   const ss = sheet.getParent ? sheet.getParent() : null;
+  const fiCtx = typeof resolveHouseholdFiAndOutsideContext === 'function'
+    ? resolveHouseholdFiAndOutsideContext({ ss })
+    : { fiTargets: { leanUsd: 2000000, baseUsd: 2500000, stressUsd: 2750000, benchmarkUsd: 3000000, tailUsd: 3500000 }, labels: { leanShort: '$2.00M', baseShort: '$2.50M', stressShort: '$2.75M', benchmarkShort: '$3.00M', tailShort: '$3.50M' } };
   const acctMaster = "'02_Accounts_Master'";
   const hLots = "'03_Holdings_&_Lots'";
   const mstar = (typeof getMorningstarCategoryMapping === 'function')
@@ -785,11 +792,11 @@ function _buildDashboardCharts(sheet) {
   const g5 = t8Start + 5;
   sheet.getRange(t8Start, 1, 6, 3).setValues([
     ['FI Scenario Goal', 'Funded %', 'Remaining %'],
-    ['Reference (100% SS: $3.57M)', '=MIN(1, F18/3566000)', `=MAX(0, 1-B${g1})`],
-    ['Baseline (65% SS: $4.33M)', '=MIN(1, F18/4326000)', `=MAX(0, 1-B${g2})`],
-    ['Stress Case (50% SS: $4.65M)', '=MIN(1, F18/4651000)', `=MAX(0, 1-B${g3})`],
-    ['Benchmark Goal ($5.00M)', '=MIN(1, F18/5000000)', `=MAX(0, 1-B${g4})`],
-    ['Tail Case (0% SS: $5.74M)', '=MIN(1, F18/5736000)', `=MAX(0, 1-B${g5})`]
+    [`Lean FI (100% SS: ${fiCtx.labels.leanShort})`, `=MIN(1, F18/${fiCtx.fiTargets.leanUsd})`, `=MAX(0, 1-B${g1})`],
+    [`Baseline FI (65% SS: ${fiCtx.labels.baseShort})`, `=MIN(1, F18/${fiCtx.fiTargets.baseUsd})`, `=MAX(0, 1-B${g2})`],
+    [`Stress Case (50% SS: ${fiCtx.labels.stressShort})`, `=MIN(1, F18/${fiCtx.fiTargets.stressUsd})`, `=MAX(0, 1-B${g3})`],
+    [`Benchmark Goal (${fiCtx.labels.benchmarkShort})`, `=MIN(1, F18/${fiCtx.fiTargets.benchmarkUsd})`, `=MAX(0, 1-B${g4})`],
+    [`Tail Case (0% SS: ${fiCtx.labels.tailShort})`, `=MIN(1, F18/${fiCtx.fiTargets.tailUsd})`, `=MAX(0, 1-B${g5})`]
   ]);
   sheet.getRange(t8Start, 1, 1, 3).setBackground('#e8eef5').setFontWeight('bold');
   sheet.getRange(g1, 2, 5, 2).setNumberFormat('0.0%');
@@ -1126,12 +1133,15 @@ function _buildLiquidityTaxPlannersTab(sheet) {
 
   const fv0 = `(${dash}!$F$18*(1+$D$21)^20 + $B$22*(1+$D$21)^(20-$D$22) + $B$21*(((1+$D$21)^20 - 1)/$D$21))`;
   const fvWithTax = `(${dash}!$F$18*(1+$D$21)^20 + $B$22*(1+$D$21)^(20-$D$22) + ($B$21+$D$20)*(((1+$D$21)^20 - 1)/$D$21))`;
+  const fiTaxCtx = typeof resolveHouseholdFiAndOutsideContext === 'function'
+    ? resolveHouseholdFiAndOutsideContext({ ss: sheet.getParent ? sheet.getParent() : null })
+    : { fiTargets: { leanUsd: 2000000, baseUsd: 2500000, stressUsd: 2750000, benchmarkUsd: 3000000, tailUsd: 3500000 } };
   const tiers = [
-    ['Reference (100% SS)', 70000, 3566000, 0.0153, `=${fv0}`, `=${fvWithTax}`, '=IF(F27>=C27, "ON TRACK", "SHORTFALL")'],
-    ['Baseline (65% SS)', 45500, 4326000, 0.0271, `=${fv0}`, `=${fvWithTax}`, '=IF(F28>=C28, "ON TRACK", "SHORTFALL")'],
-    ['Operational Benchmark', 45500, 5000000, 0.0359, `=${fv0}`, `=${fvWithTax}`, '=IF(F29>=C29, "ON TRACK", "SHORTFALL")'],
-    ['Stress (50% SS)', 35000, 4651000, 0.0315, `=${fv0}`, `=${fvWithTax}`, '=IF(F30>=C30, "ON TRACK", "SHORTFALL")'],
-    ['Tail (0% SS)', 0, 5736000, 0.0442, `=${fv0}`, `=${fvWithTax}`, '=IF(F31>=C31, "ON TRACK (WITH TAX CONTRIB)", "CLOSE VIA FLEX SPENDING")']
+    ['Lean FI (100% SS)', 70000, fiTaxCtx.fiTargets.leanUsd, 0.0153, `=${fv0}`, `=${fvWithTax}`, '=IF(F27>=C27, "ON TRACK", "SHORTFALL")'],
+    ['Baseline FI (65% SS)', 45500, fiTaxCtx.fiTargets.baseUsd, 0.0271, `=${fv0}`, `=${fvWithTax}`, '=IF(F28>=C28, "ON TRACK", "SHORTFALL")'],
+    ['Operational Benchmark', 45500, fiTaxCtx.fiTargets.benchmarkUsd, 0.0359, `=${fv0}`, `=${fvWithTax}`, '=IF(F29>=C29, "ON TRACK", "SHORTFALL")'],
+    ['Stress (50% SS)', 35000, fiTaxCtx.fiTargets.stressUsd, 0.0315, `=${fv0}`, `=${fvWithTax}`, '=IF(F30>=C30, "ON TRACK", "SHORTFALL")'],
+    ['Tail (0% SS)', 0, fiTaxCtx.fiTargets.tailUsd, 0.0442, `=${fv0}`, `=${fvWithTax}`, '=IF(F31>=C31, "ON TRACK (WITH TAX CONTRIB)", "CLOSE VIA FLEX SPENDING")']
   ];
   sheet.getRange(27, 1, tiers.length, 7).setValues(tiers);
   sheet.getRange('B27:C31').setNumberFormat('$#,##0');

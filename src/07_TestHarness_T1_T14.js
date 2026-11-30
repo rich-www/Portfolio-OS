@@ -250,7 +250,15 @@ function runAllAcceptanceTests(headless) {
       _runIsolatedTest('T223', 'LLM-09: Legacy BYOK Model-Pack Removal & Clean Settings Normalization', _testT223_Llm09ModelPackAutoMigrationAndFreshness),
       _runIsolatedTest('T224', 'IngestionSource Port Contract & SimpleFIN / Custodian CSV Adapters', _testT224_IngestionSourcePortAndAdapters),
       _runIsolatedTest('T225', 'Agent UI Grounding: Dynamic Privacy Dropdown, Ask-AI-Why Action & Zero API-Key Inputs', _testT225_AgentUiModelPresetsNoScaleAndRehydration),
-      _runIsolatedTest('T226', 'v3.16.0 Release Gate (226 Core + 12 Ingestion = 238 Tests, External Chat + 14-Tool MCP)', _testT226_V3150ReleaseGate)
+      _runIsolatedTest('T226', 'v3.16.0 Release Gate (226 Core + 12 Ingestion = 238 Tests, External Chat + 14-Tool MCP)', _testT226_V3150ReleaseGate),
+      _runIsolatedTest('T227', 'Wave A: Official 2027 Statutory Tax Pack (Rev. Proc. 2026-35 / Notice 2026-66) & Native Execution', _testT227_WaveA2027StatutoryTaxPackAndPlanners),
+      _runIsolatedTest('T228', 'Wave A: OSS-10 Configurable FI Targets & Outside Net-Worth Isolation from Trades', _testT228_WaveAOss10ConfigurableFiAndOutsideIsolation),
+      _runIsolatedTest('T229', 'Wave A: Profile Modal FI/Outside Inputs, Validator & HouseholdSnapshot fiAndOutsideContext', _testT229_WaveASettingsAndSnapshotFiOutsideRoundTrip),
+      _runIsolatedTest('T230', 'Wave A: autoExportLatestHouseholdSnapshotToDrive() Create, Update-in-Place & Skip Guard', _testT230_WaveADriveAutoSnapshotExportAndInPlaceUpdate),
+      _runIsolatedTest('T231', 'Wave A: Dashboard & Tab 07 Dynamic FI Formula Generation (Zero Hardcoded 3566000/4326000)', _testT231_WaveADashboardAndTab07DynamicFiRender),
+      _runIsolatedTest('T232', 'Wave A: MCP Snapshot 2027 Tax Year Compatibility & fiAndOutsideContext Privacy Scrubbing', _testT232_WaveAMcpSnapshot2027AndOutsidePrivacy),
+      _runIsolatedTest('T233', 'Wave A: Plain-English Glossary & Policy Resource Payloads Ready for MCP Resources', _testT233_WaveAResourcePayloadsGlossaryAndPolicy),
+      _runIsolatedTest('T234', 'v3.17.0 Wave A Release Gate (234 Core + 12 Ingestion = 246 Tests, 2026+2027 Tax Packs)', _testT234_V3170WaveAReleaseGate)
     ];
   } finally {
     __POS_UNIT_TEST_ISOLATION__ = false;
@@ -4913,25 +4921,28 @@ function _testT130_V3603OverdueWaveVerifyFillsAndDemoSteadyState() {
 
 function _testT131_V3604And09TaxPack4StatusAnd2027RolloverGuard() {
   const val26 = validateTaxPackWithCitations(resolveStatutoryTaxPack('2026').pack);
+  const val27 = validateTaxPackWithCitations(resolveStatutoryTaxPack('2027').pack);
   const hohRates = resolveHouseholdTaxRates({ taxYear: 2026, filingStatus: 'hoh', projectedMagi: 80000 });
   const mfsRates = resolveHouseholdTaxRates({ taxYear: 2026, filingStatus: 'mfs', projectedMagi: 150000 });
-  const r27Fail = resolveStatutoryTaxPack('2027');
-  const opt27Paused = evaluateZeroPctLtcgAndRothOptimizer({ taxYear: '2027', projectedOrdinaryAgi: 50000 });
-  const r27Carry = resolveStatutoryTaxPack('2027', { carryForward: true, inflationFactor: 1.027 });
+  const r27Ok = resolveStatutoryTaxPack('2027');
+  const r28Fail = resolveStatutoryTaxPack('2028');
+  const opt28Paused = evaluateZeroPctLtcgAndRothOptimizer({ taxYear: '2028', projectedOrdinaryAgi: 50000 });
+  const r28Carry = resolveStatutoryTaxPack('2028', { carryForward: true, inflationFactor: 1.027 });
 
-  const passed = val26.valid === true &&
+  const passed = val26.valid === true && val27.valid === true &&
     hohRates.fedLtcgRate === 0 && hohRates.fedOrdRate === 0.12 &&
     mfsRates.niitApplies === true &&
-    r27Fail.status === 'TAX_PACK_MISSING_FOR_YEAR' && r27Fail.paused === true &&
-    opt27Paused.taxPackPaused === true && opt27Paused.effectiveRoom0Pct === 0 &&
-    r27Carry.status === 'AMBER_CARRY_FORWARD' && r27Carry.paused === false &&
-    r27Carry.pack.ltcgBrackets.mfj[0].upTo > 98900;
+    r27Ok.status === 'OK' && r27Ok.paused === false &&
+    r28Fail.status === 'TAX_PACK_MISSING_FOR_YEAR' && r28Fail.paused === true &&
+    opt28Paused.taxPackPaused === true && opt28Paused.effectiveRoom0Pct === 0 &&
+    r28Carry.status === 'AMBER_CARRY_FORWARD' && r28Carry.paused === false &&
+    r28Carry.pack.ltcgBrackets.mfj[0].upTo > 102100;
   return {
     id: 'T131',
-    name: 'V36-04/09 (OSS-05): All-4-Status Tax Pack Schema & 2027 Fail-Closed vs Carry-Forward Guard',
+    name: 'V36-04/09 (OSS-05): All-4-Status 2026+2027 Tax Packs & 2028 Fail-Closed vs Carry-Forward',
     passed,
-    expected: '4-StatusValid=true, HOH=0%/12%, MFS_NIIT=true, 2027_Default=PAUSED, CarryFwd=AMBER(>98900)',
-    actual: `Val=${val26.valid}, HOH=${hohRates.fedLtcgRate}/${hohRates.fedOrdRate}, MFS_NIIT=${mfsRates.niitApplies}, 27=${r27Fail.status}/${r27Carry.status}`
+    expected: '2026&2027Valid=true, 2027=OK, HOH=0%/12%, MFS_NIIT=true, 2028_Default=PAUSED, CarryFwd=AMBER(>102100)',
+    actual: `Val=${val26.valid}/${val27.valid}, 27=${r27Ok.status}, HOH=${hohRates.fedLtcgRate}/${hohRates.fedOrdRate}, MFS_NIIT=${mfsRates.niitApplies}, 28=${r28Fail.status}/${r28Carry.status}`
   };
 }
 
@@ -5864,15 +5875,25 @@ function _testT152_R3901TaxPackV4AndSemverParity() {
 function _testT153_R3902CalendarTaxYearRolloverAndStaleSetting() {
   const accounts = CONFIG.DEFAULT_ACCOUNTS.map(a => Object.assign({}, a, { phase0Cleared: true }));
   const holdings = [_mockHolding('ACCT-TAX-02', 'Taxable', 'VTI', 'EQ_US_CORE', 150000)];
-  const staleCheck = resolveActiveTaxYear({ asOfDate: '2027-01-05', householdConfig: { taxYear: '2026' } });
+  const staleCheck = resolveActiveTaxYear({ asOfDate: '2028-01-05', householdConfig: { taxYear: '2026' } });
   const decPlan = resolveActiveTaxYear({ asOfDate: '2026-12-15', planningTaxYear: '2026', householdConfig: { taxYear: '2026' } });
+  const yr27Native = evaluateOperatorNextSteps({
+    accounts,
+    holdings,
+    txns: [],
+    householdConfig: { taxYear: '2027' },
+    asOfDate: '2027-01-05',
+    skipAutoRecon: true,
+    skipSpecIdCheck: true,
+    checkQuarterlyDrift: false
+  });
 
   const janBlocked = evaluateOperatorNextSteps({
     accounts,
     holdings,
     txns: [],
     householdConfig: { taxYear: '2026' },
-    asOfDate: '2027-01-05',
+    asOfDate: '2028-01-05',
     skipAutoRecon: true,
     skipSpecIdCheck: true,
     checkQuarterlyDrift: false
@@ -5883,16 +5904,17 @@ function _testT153_R3902CalendarTaxYearRolloverAndStaleSetting() {
     txns: [],
     householdConfig: { taxYear: '2026' },
     policyParams: { TAX_PACK_CARRY_FORWARD: true, PHASE4_ACTIVE: false },
-    asOfDate: '2027-01-05',
+    asOfDate: '2028-01-05',
     skipAutoRecon: true,
     skipSpecIdCheck: true,
     checkQuarterlyDrift: false
   });
 
-  const passed = staleCheck.activeTaxYear === '2027' &&
+  const passed = staleCheck.activeTaxYear === '2028' &&
     staleCheck.taxYearSettingStale === true &&
     staleCheck.warningCode === 'TAX_YEAR_SETTING_STALE' &&
     decPlan.activeTaxYear === '2026' &&
+    yr27Native.state !== 'RESOLVE_BLOCKER_FIRST' &&
     janBlocked.state === 'RESOLVE_BLOCKER_FIRST' &&
     (janBlocked.blockers || []).some(b => b.code === 'TAX_PACK_MISSING_FOR_YEAR') &&
     (janBlocked.warnings || []).some(w => w.code === 'TAX_YEAR_SETTING_STALE') &&
@@ -5902,10 +5924,10 @@ function _testT153_R3902CalendarTaxYearRolloverAndStaleSetting() {
 
   return {
     id: 'T153',
-    name: 'R39-02: Calendar-Anchored activeTaxYear (2027-01-05 Blocker, Carry-Forward & Stale Setting)',
+    name: 'R39-02: Calendar-Anchored activeTaxYear (2027 Native OK, 2028-01-05 Blocker & Carry-Forward)',
     passed,
-    expected: '2027-01-05 -> Block(TAX_PACK_MISSING_FOR_YEAR)+Warn(STALE), CarryFwd -> Amber+Unblocked',
-    actual: `JanState=${janBlocked.state}, Carry=${janCarry.taxPackStatus}, Yr=${staleCheck.activeTaxYear}(Stale=${staleCheck.taxYearSettingStale})`
+    expected: '2027=NativeOK, 2028-01-05 -> Block(TAX_PACK_MISSING_FOR_YEAR)+Warn(STALE), CarryFwd -> Amber+Unblocked',
+    actual: `27State=${yr27Native.state}, Jan28State=${janBlocked.state}, Carry=${janCarry.taxPackStatus}, Yr=${staleCheck.activeTaxYear}`
   };
 }
 
@@ -7279,33 +7301,36 @@ function _testT184_R31204PlannerTaxYearRoutingAndPause() {
   const accounts = CONFIG.DEFAULT_ACCOUNTS.map(a => Object.assign({}, a, { phase0Cleared: true }));
   const holdings = [Object.assign(_mockHolding('ACCT-TAX-02', 'Taxable', 'VTI', 'EQ_US_CORE', 50000, 40000, 500), { lotId: 'L1', shares: 147, price: 340.02 })];
 
-  const rebalPaused = solveTaxBudgetedTaxableRebalance({ accounts, holdings, householdCfg: hhStale, asOfDate: '2027-01-05', carryForwardTaxPack: false });
-  const ltcgPaused = evaluateZeroPctLtcgAndRothOptimizer({ householdCfg: hhStale, asOfDate: '2027-01-05', carryForwardTaxPack: false });
-  const rmdPaused = evaluateRmdQcdAndDecumulationPlan({ householdCfg: hhStale, asOfDate: '2027-01-05', carryForwardTaxPack: false });
-  const hsaPaused = evaluateHsaReceiptReserveLedger({ householdCfg: hhStale, asOfDate: '2027-01-05', hsaEstablishedDate: '2020-01-01', receipts: [], carryForwardTaxPack: false });
-  const roboPaused = evaluateRoboMigrationPortfolio({ accounts, holdings, householdCfg: hhStale, asOfDate: '2027-01-05', carryForwardTaxPack: false });
+  const ltcgNative27 = evaluateZeroPctLtcgAndRothOptimizer({ householdCfg: hhStale, asOfDate: '2027-01-05', carryForwardTaxPack: false, projectedOrdinaryAgi: 60000, enrolledInAcaMarketplace: true });
 
-  const allPaused2027 = [rebalPaused, ltcgPaused, rmdPaused, hsaPaused, roboPaused].every(r =>
-    r && r.activeTaxYear === '2027' && r.status === 'TAX_PACK_MISSING_FOR_YEAR'
+  const rebalPaused = solveTaxBudgetedTaxableRebalance({ accounts, holdings, householdCfg: hhStale, asOfDate: '2028-01-05', carryForwardTaxPack: false });
+  const ltcgPaused = evaluateZeroPctLtcgAndRothOptimizer({ householdCfg: hhStale, asOfDate: '2028-01-05', carryForwardTaxPack: false });
+  const rmdPaused = evaluateRmdQcdAndDecumulationPlan({ householdCfg: hhStale, asOfDate: '2028-01-05', carryForwardTaxPack: false });
+  const hsaPaused = evaluateHsaReceiptReserveLedger({ householdCfg: hhStale, asOfDate: '2028-01-05', hsaEstablishedDate: '2020-01-01', receipts: [], carryForwardTaxPack: false });
+  const roboPaused = evaluateRoboMigrationPortfolio({ accounts, holdings, householdCfg: hhStale, asOfDate: '2028-01-05', carryForwardTaxPack: false });
+
+  const allPaused2028 = [rebalPaused, ltcgPaused, rmdPaused, hsaPaused, roboPaused].every(r =>
+    r && r.activeTaxYear === '2028' && r.status === 'TAX_PACK_MISSING_FOR_YEAR'
   );
 
-  const rebalCf = solveTaxBudgetedTaxableRebalance({ accounts, holdings, householdCfg: hhStale, asOfDate: '2027-01-05', carryForwardTaxPack: true });
-  const ltcgCf = evaluateZeroPctLtcgAndRothOptimizer({ householdCfg: hhStale, asOfDate: '2027-01-05', carryForwardTaxPack: true, projectedOrdinaryAgi: 60000, enrolledInAcaMarketplace: true });
-  const rmdCf = evaluateRmdQcdAndDecumulationPlan({ householdCfg: hhStale, asOfDate: '2027-01-05', carryForwardTaxPack: true });
-  const hsaCf = evaluateHsaReceiptReserveLedger({ householdCfg: hhStale, asOfDate: '2027-01-05', hsaEstablishedDate: '2020-01-01', receipts: [{ receiptId: 'R1', date: '2026-06-01', amount: 500 }], carryForwardTaxPack: true });
-  const roboCf = evaluateRoboMigrationPortfolio({ accounts, holdings, householdCfg: hhStale, asOfDate: '2027-01-05', carryForwardTaxPack: true });
+  const rebalCf = solveTaxBudgetedTaxableRebalance({ accounts, holdings, householdCfg: hhStale, asOfDate: '2028-01-05', carryForwardTaxPack: true });
+  const ltcgCf = evaluateZeroPctLtcgAndRothOptimizer({ householdCfg: hhStale, asOfDate: '2028-01-05', carryForwardTaxPack: true, projectedOrdinaryAgi: 60000, enrolledInAcaMarketplace: true });
+  const rmdCf = evaluateRmdQcdAndDecumulationPlan({ householdCfg: hhStale, asOfDate: '2028-01-05', carryForwardTaxPack: true });
+  const hsaCf = evaluateHsaReceiptReserveLedger({ householdCfg: hhStale, asOfDate: '2028-01-05', hsaEstablishedDate: '2020-01-01', receipts: [{ receiptId: 'R1', date: '2026-06-01', amount: 500 }], carryForwardTaxPack: true });
+  const roboCf = evaluateRoboMigrationPortfolio({ accounts, holdings, householdCfg: hhStale, asOfDate: '2028-01-05', carryForwardTaxPack: true });
 
-  const allCarry2027 = [rebalCf, ltcgCf, rmdCf, hsaCf, roboCf].every(r => r && r.activeTaxYear === '2027' && r.taxPackStatus === 'AMBER_CARRY_FORWARD') &&
-    ltcgCf.acaCheck && ltcgCf.acaCheck.fpl400Ceiling > 84600 &&
-    rmdCf.taxYear === 2027;
+  const allCarry2028 = [rebalCf, ltcgCf, rmdCf, hsaCf, roboCf].every(r => r && r.activeTaxYear === '2028' && r.taxPackStatus === 'AMBER_CARRY_FORWARD') &&
+    ltcgNative27 && ltcgNative27.taxPackStatus !== 'AMBER_CARRY_FORWARD' && ltcgNative27.taxPackPaused !== true &&
+    ltcgCf.acaCheck && ltcgCf.acaCheck.fpl400Ceiling > 86560 &&
+    rmdCf.taxYear === 2028;
 
-  const passed = allPaused2027 && allCarry2027;
+  const passed = allPaused2028 && allCarry2028;
   return {
     id: 'T184',
-    name: 'R312-04: Planner Active Tax-Year Routing (asOf 2027-01-05) & Missing Pack Pause',
+    name: 'R312-04: Planner Active Tax-Year Routing (2027 Native OK, 2028-01-05 Missing Pack Pause)',
     passed,
-    expected: 'All 5 planners resolve activeTaxYear=2027, fail closed when un-carried, carry-forward on opt-in',
-    actual: `Paused2027=${allPaused2027}, Carry2027=${allCarry2027}`
+    expected: '2027 native OK; all 5 planners resolve activeTaxYear=2028, fail closed when un-carried, carry-forward on opt-in',
+    actual: `Native27=${Boolean(ltcgNative27 && !ltcgNative27.taxPackPaused)}, Paused2028=${allPaused2028}, Carry2028=${allCarry2028}`
   };
 }
 
@@ -9277,6 +9302,350 @@ function _testT226_V3150ReleaseGate() {
     passed,
     expected: 'VERSION>=3.16.0, Registry=14/14, ByokRemoved=true, WorkspaceRefresh=true, IngestionPort=true',
     actual: `v${CONFIG.VERSION}, Reg=${getPortfolioOsEngineRegistry().length}/${buildMcpToolSpecsFromRegistry().length}, SHA=${hash.slice(0, 8)}`
+  };
+}
+
+function _testT227_WaveA2027StatutoryTaxPackAndPlanners() {
+  const res27 = resolveStatutoryTaxPack('2027');
+  const p27 = res27 && res27.pack;
+  const val27 = validateTaxPackWithCitations(p27);
+  const rates27 = resolveHouseholdTaxRates({ taxYear: 2027, filingStatus: 'mfj', projectedMagi: 250000, projectedTaxableIncome: 100000 });
+  const opt27 = evaluateZeroPctLtcgAndRothOptimizer({ taxYear: '2027', projectedOrdinaryAgi: 60000, enrolledInAcaMarketplace: true, asOfDate: '2027-02-01' });
+
+  const passed = Boolean(
+    res27.status === 'OK' &&
+    res27.paused === false &&
+    val27.valid === true &&
+    val27.stateCount === 51 &&
+    p27.packId === 'US-2027.v1' &&
+    p27.standardDeduction.mfj === 33200 &&
+    p27.ltcgBrackets.mfj[0].upTo === 102100 &&
+    p27.retirementCaps.elective402g === 25500 &&
+    p27.retirementCaps.definedContribution415c === 75000 &&
+    p27.retirementCaps.hsaSelf === 4500 &&
+    p27.retirementCaps.hsaFamily === 9000 &&
+    p27.retirementCaps.oasdiWageBase === 192300 &&
+    p27.cliffs.aca400Fpl2PersonConus === 86560 &&
+    rates27.fedLtcgRate === 0 &&
+    opt27 && !opt27.taxPackPaused && opt27.acaCheck && opt27.acaCheck.fpl400Ceiling === 86560
+  );
+  return {
+    id: 'T227',
+    name: 'Wave A: Official 2027 Statutory Tax Pack (Rev. Proc. 2026-35 / Notice 2026-66) & Native Execution',
+    passed,
+    expected: 'US-2027.v1 Valid(51 states), StdDed=33200, LTCG0=102100, 402g=25500, HSA=4500/9000, ACA=86560',
+    actual: `Status=${res27.status}, Pack=${p27 && p27.packId}, Val=${val27.valid}(${val27.stateCount}), 0%Ltcg=${rates27.fedLtcgRate}, Aca27=${opt27 && opt27.acaCheck && opt27.acaCheck.fpl400Ceiling}`
+  };
+}
+
+function _testT228_WaveAOss10ConfigurableFiAndOutsideIsolation() {
+  const neutralFi = resolveHouseholdFiAndOutsideContext({ householdConfig: { filingStatus: 'mfj', annualSpendingNeedUsd: 0 }, policyParams: {} });
+  const customFi = resolveHouseholdFiAndOutsideContext({
+    householdConfig: { fiTargetBaseUsd: 4000000, outsideNetWorthUsd: 650000, monthlySurplusTargetUsd: 4200 }
+  });
+  const spendDerived = resolveHouseholdFiAndOutsideContext({ householdConfig: { annualSpendingNeedUsd: 100000 } });
+
+  const accounts = CONFIG.DEFAULT_ACCOUNTS.map(a => Object.assign({}, a, { phase0Cleared: true }));
+  const holdingsBase = [
+    _mockHolding('ACCT-TAX-02', 'Taxable', 'CASH_CONTRIB', 'CASH_CONTRIB', 5000, 5000, 2),
+    _mockHolding('ACCT-TAX-02', 'Taxable', 'VTI', 'EQ_US_CORE', 120000, 100000, 400)
+  ];
+  const tZeroOutside = generateAccountConstrainedOrders({
+    targetAccount: accounts[3],
+    deployableCash: 5000,
+    holdings: holdingsBase,
+    txns: [],
+    prices: CONFIG.REFERENCE_PRICES,
+    householdCfg: { filingStatus: 'mfj', outsideNetWorthUsd: 0 }
+  });
+  const tWithOutside = generateAccountConstrainedOrders({
+    targetAccount: accounts[3],
+    deployableCash: 5000,
+    holdings: holdingsBase,
+    txns: [],
+    prices: CONFIG.REFERENCE_PRICES,
+    householdCfg: { filingStatus: 'mfj', outsideNetWorthUsd: 2500000 }
+  });
+
+  const passed = Boolean(
+    neutralFi.fiTargets.baseUsd === 2500000 &&
+    customFi.fiTargets.baseUsd === 4000000 &&
+    customFi.fiTargets.leanUsd === 3200000 &&
+    customFi.outsideNetWorthUsd === 650000 &&
+    customFi.monthlySurplusTargetUsd === 4200 &&
+    customFi.tradeEngineExcluded === true &&
+    spendDerived.fiTargets.baseUsd === 2500000 &&
+    JSON.stringify(tZeroOutside.orders) === JSON.stringify(tWithOutside.orders)
+  );
+  return {
+    id: 'T228',
+    name: 'Wave A: OSS-10 Configurable FI Targets & Outside Net-Worth Isolation from Trades',
+    passed,
+    expected: 'Neutral=2.5M, Custom=4.0M(Lean 3.2M), Spend25x=2.5M, OrdersIdenticalWith$2.5MOutside=true',
+    actual: `Neutral=${neutralFi.fiTargets.baseUsd}, Custom=${customFi.fiTargets.baseUsd}, OrdersMatch=${JSON.stringify(tZeroOutside.orders) === JSON.stringify(tWithOutside.orders)}`
+  };
+}
+
+function _testT229_WaveASettingsAndSnapshotFiOutsideRoundTrip() {
+  const valOk = validatePolicyAndHouseholdUpdates(
+    { FI_TARGET_BASE_USD: 3200000 },
+    { fiTargetBaseUsd: 3200000, outsideNetWorthUsd: 450000, monthlySurplusTargetUsd: 3500 }
+  );
+  const valBad = validatePolicyAndHouseholdUpdates({}, { outsideNetWorthUsd: -100 });
+  const settingsHtml = buildAiSettingsAndProfileHtml({
+    props: { LOCAL_HOUSEHOLD_JSON: JSON.stringify({ householdConfig: { fiTargetBaseUsd: 3200000, outsideNetWorthUsd: 450000 } }) }
+  });
+  const snap = buildHouseholdSnapshot({
+    accounts: CONFIG.DEFAULT_ACCOUNTS,
+    holdings: [_mockHolding('ACCT-TAX-01', 'Taxable', 'VTI', 'EQ_US_CORE', 100000, 80000, 400)],
+    txns: [],
+    householdConfig: { filingStatus: 'mfj', stateOfResidence: 'FL', fiTargetBaseUsd: 3200000, outsideNetWorthUsd: 450000, monthlySurplusTargetUsd: 3500 },
+    asOfDate: '2026-11-30'
+  });
+
+  const fiOut = snap.fiAndOutsideContext || {};
+  const passed = Boolean(
+    valOk.ok && !valBad.ok &&
+    valOk.householdUpdates.fiTargetBaseUsd === 3200000 &&
+    valOk.householdUpdates.outsideNetWorthUsd === 450000 &&
+    settingsHtml.html.includes('id="hhFiBase"') &&
+    settingsHtml.html.includes('id="hhOutsideNw"') &&
+    fiOut.fiTargets && fiOut.fiTargets.baseUsd === 3200000 &&
+    fiOut.outsideNetWorthUsd === 450000 &&
+    fiOut.coreInvestableUsd === 100000 &&
+    fiOut.totalNetWorthInclOutsideUsd === 550000 &&
+    fiOut.tradeEngineExcluded === true
+  );
+  return {
+    id: 'T229',
+    name: 'Wave A: Profile Modal FI/Outside Inputs, Validator & HouseholdSnapshot fiAndOutsideContext',
+    passed,
+    expected: 'Valid=true, NegativeRefused=true, ModalInputs=true, SnapshotTotal=550000(Excl=true)',
+    actual: `Val=${valOk.ok}/!${valBad.ok}, Total=${fiOut.totalNetWorthInclOutsideUsd}, Core=${fiOut.coreInvestableUsd}`
+  };
+}
+
+function _testT230_WaveADriveAutoSnapshotExportAndInPlaceUpdate() {
+  const skipRes = autoExportLatestHouseholdSnapshotToDrive({
+    accounts: CONFIG.DEFAULT_ACCOUNTS,
+    holdings: [_mockHolding('ACCT-TAX-01', 'Taxable', 'VTI', 'EQ_US_CORE', 50000)],
+    txns: [],
+    propsStore: {},
+    asOfDate: '2026-11-30'
+  });
+
+  const filesStore = {};
+  const mockFolder = {
+    getFilesByName(name) {
+      const hit = filesStore[name] || null;
+      let used = false;
+      return {
+        hasNext: () => Boolean(hit && !used),
+        next: () => {
+          used = true;
+          return hit;
+        }
+      };
+    },
+    createFile(name, content) {
+      const rec = {
+        id: 'MOCK_FILE_1',
+        name,
+        content,
+        getId: () => 'MOCK_FILE_1',
+        setContent: (next) => { rec.content = next; }
+      };
+      filesStore[name] = rec;
+      return rec;
+    }
+  };
+
+  const firstWrite = autoExportLatestHouseholdSnapshotToDrive({
+    driveFolder: mockFolder,
+    accounts: CONFIG.DEFAULT_ACCOUNTS,
+    holdings: [_mockHolding('ACCT-TAX-01', 'Taxable', 'VTI', 'EQ_US_CORE', 50000)],
+    txns: [],
+    asOfDate: '2026-11-30'
+  });
+  const secondWrite = autoExportLatestHouseholdSnapshotToDrive({
+    driveFolder: mockFolder,
+    accounts: CONFIG.DEFAULT_ACCOUNTS,
+    holdings: [_mockHolding('ACCT-TAX-01', 'Taxable', 'VTI', 'EQ_US_CORE', 75000)],
+    txns: [],
+    asOfDate: '2026-11-30'
+  });
+  const savedSnap = filesStore['latest_household_snapshot.json'] ? JSON.parse(filesStore['latest_household_snapshot.json'].content) : null;
+
+  const passed = Boolean(
+    skipRes.ok === false && skipRes.skippedReason === 'NO_DRIVE_FOLDER_CONFIGURED' &&
+    firstWrite.ok === true && firstWrite.mode === 'CREATED' &&
+    secondWrite.ok === true && secondWrite.mode === 'UPDATED_IN_PLACE' &&
+    savedSnap && savedSnap.schema === 'PortfolioOS_HouseholdSnapshot_v1' &&
+    savedSnap.holdingsSummary && savedSnap.holdingsSummary.totalMarketValueUsd === 75000
+  );
+  return {
+    id: 'T230',
+    name: 'Wave A: autoExportLatestHouseholdSnapshotToDrive() Create, Update-in-Place & Skip Guard',
+    passed,
+    expected: 'Skip=NO_DRIVE_FOLDER_CONFIGURED, 1st=CREATED, 2nd=UPDATED_IN_PLACE(75000)',
+    actual: `Skip=${skipRes.skippedReason}, M1=${firstWrite.mode}, M2=${secondWrite.mode}, MV=${savedSnap && savedSnap.holdingsSummary && savedSnap.holdingsSummary.totalMarketValueUsd}`
+  };
+}
+
+function _testT231_WaveADashboardAndTab07DynamicFiRender() {
+  const polSheet = _mkFullMockSheet([['Title'], [''], ['Table 1A'], ['Param', 'Value'], ['FI_TARGET_BASE_USD', 3200000], ['PHASE4_ACTIVE', 'FALSE']]);
+  const govSheet = _mkFullMockSheet([['Log_ID', 'Date', 'Type', 'Summary', 'Val', 'Contrib', 'Who'], ['H2'], ['H3']]);
+  const acctSheet = _mkFullMockSheet([['Account_ID'], ['H2'], ['H3'], ['ACCT-TAX-01']]);
+  const capturedFormulas = [];
+  const captureValues = [];
+  const mkMockUiSheet = () => {
+    const base = _mkFullMockSheet([]);
+    base.getMaxRows = () => 180;
+    base.getMaxColumns = () => 10;
+    base.insertRowsAfter = () => {};
+    base.deleteColumns = () => {};
+    base.clear = () => {};
+    base.setTabColor = () => base;
+    base.setFrozenRows = () => base;
+    base.setFrozenColumns = () => base;
+    base.setColumnWidth = () => base;
+    base.setRowHeight = () => base;
+    base.setRowHeights = () => base;
+    base.getCharts = () => [];
+    base.removeChart = () => {};
+    base.insertChart = () => {};
+    base.newChart = () => ({
+      asPieChart: function(){return this;}, asBarChart: function(){return this;},
+      asColumnChart: function(){return this;}, asLineChart: function(){return this;},
+      setNumHeaders: function(){return this;}, setStacked: function(){return this;},
+      setChartType: function(){return this;}, addRange: function(){return this;},
+      setPosition: function(){return this;}, setOption: function(){return this;}, build: () => ({})
+    });
+    const origGetRange = base.getRange.bind(base);
+    base.getRange = (...args) => {
+      const rng = origGetRange(...args);
+      const origSetFormula = rng.setFormula.bind(rng);
+      const origSetValues = rng.setValues.bind(rng);
+      const origSetValue = rng.setValue.bind(rng);
+      rng.setFormula = (f) => { capturedFormulas.push(String(f)); return origSetFormula(f); };
+      rng.setFormulas = (fs) => { capturedFormulas.push(JSON.stringify(fs)); return rng; };
+      rng.setValues = (v) => { captureValues.push(v); return origSetValues(v); };
+      rng.setValue = (v) => { captureValues.push(v); return origSetValue(v); };
+      rng.setBorder = () => rng;
+      rng.merge = () => rng;
+      rng.setWrap = () => rng;
+      rng.setNote = () => rng;
+      rng.setNumberFormat = () => rng;
+      rng.setBackground = () => rng;
+      rng.setFontColor = () => rng;
+      rng.setFontWeight = () => rng;
+      rng.setFontSize = () => rng;
+      rng.setHorizontalAlignment = () => rng;
+      rng.setVerticalAlignment = () => rng;
+      return rng;
+    };
+    return base;
+  };
+  const dUi = mkMockUiSheet();
+  const tUi = mkMockUiSheet();
+  const mockSs = {
+    getSheetByName: (n) => n === CONFIG.TABS.POLICY_CONFIG ? polSheet
+      : (n === CONFIG.TABS.DASHBOARD ? dUi
+        : (n === CONFIG.TABS.GOVERNANCE_DECISION_LOG ? govSheet
+          : (n === CONFIG.TABS.ACCOUNTS_MASTER ? acctSheet : null)))
+  };
+  dUi.getParent = () => mockSs;
+  tUi.getParent = () => mockSs;
+
+  _buildExecutiveDashboardTab(dUi);
+  _buildLiquidityTaxPlannersTab(tUi);
+
+  const combinedText = capturedFormulas.concat(captureValues.map(v => JSON.stringify(v))).join('\n');
+  const noOldHardcoded = !combinedText.includes('3566000') && !combinedText.includes('4326000') && !combinedText.includes('$3.57M') && !combinedText.includes('$4.33M');
+  const hasDynamicCustom = combinedText.includes('3200000') && combinedText.includes('$3.20M');
+
+  const passed = noOldHardcoded && hasDynamicCustom;
+  return {
+    id: 'T231',
+    name: 'Wave A: Dashboard & Tab 07 Dynamic FI Formula Generation (Zero Hardcoded 3566000/4326000)',
+    passed,
+    expected: 'ZeroOldHardcoded=true, HasCustom3200000/$3.20M=true',
+    actual: `NoOld=${noOldHardcoded}, HasCustom=${hasDynamicCustom}`
+  };
+}
+
+function _testT232_WaveAMcpSnapshot2027AndOutsidePrivacy() {
+  const realId = 'FID' + '-BRK-' + '42';
+  const snapFull = exportLiveHouseholdMcpSnapshot({
+    accounts: [{ accountId: realId, accountName: 'Fidelity Taxable', owner: 'Rich', taxBucket: 'Taxable' }],
+    holdings: [_mockHolding(realId, 'Taxable', 'VTI', 'EQ_US_CORE', 120000, 100000, 400)],
+    txns: [],
+    householdConfig: { filingStatus: 'mfj', stateOfResidence: 'FL', taxYear: '2027', fiTargetBaseUsd: 2800000, outsideNetWorthUsd: 350000 },
+    asOfDate: '2027-01-15'
+  });
+  const snapCliff = exportLiveHouseholdMcpSnapshot({
+    accounts: [{ accountId: realId, accountName: 'Fidelity Taxable', owner: 'Rich', taxBucket: 'Taxable' }],
+    holdings: [_mockHolding(realId, 'Taxable', 'VTI', 'EQ_US_CORE', 120000, 100000, 400)],
+    txns: [],
+    householdConfig: { filingStatus: 'mfj', stateOfResidence: 'FL', taxYear: '2027', fiTargetBaseUsd: 2800000, outsideNetWorthUsd: 350000 },
+    privacyMode: 'CLIFF_PRESERVING',
+    asOfDate: '2027-01-15'
+  });
+
+  const passed = Boolean(
+    snapFull.credentialsClean === true &&
+    snapFull.fiAndOutsideContext &&
+    snapFull.fiAndOutsideContext.outsideNetWorthUsd === 350000 &&
+    snapCliff.zeroPiiClean === true &&
+    !JSON.stringify(snapCliff).includes(realId) &&
+    snapCliff.fiAndOutsideContext &&
+    snapCliff.fiAndOutsideContext.fiTargets.baseUsd === 2800000
+  );
+  return {
+    id: 'T232',
+    name: 'Wave A: MCP Snapshot 2027 Tax Year Compatibility & fiAndOutsideContext Privacy Scrubbing',
+    passed,
+    expected: '2027FullClean=true, CliffZeroPII=true, Outside=350000, FiBase=2800000',
+    actual: `FullClean=${snapFull.credentialsClean}, CliffClean=${snapCliff.zeroPiiClean}, Out=${snapFull.fiAndOutsideContext && snapFull.fiAndOutsideContext.outsideNetWorthUsd}`
+  };
+}
+
+function _testT233_WaveAResourcePayloadsGlossaryAndPolicy() {
+  const glossary = getPlainEnglishGlossary('');
+  const pack27 = resolveStatutoryTaxPack('2027', { asOfDate: '2027-02-01' });
+  const pack26 = resolveStatutoryTaxPack('2026', { asOfDate: '2026-11-30' });
+
+  const passed = Boolean(
+    glossary && Array.isArray(glossary.items) && glossary.items.length >= 10 &&
+    pack26.status === 'OK' && pack26.pack.packId === 'US-2026.v4' &&
+    pack27.status === 'OK' && pack27.pack.packId === 'US-2027.v1' &&
+    Object.keys(pack27.pack.citations || {}).length >= 6
+  );
+  return {
+    id: 'T233',
+    name: 'Wave A: Plain-English Glossary & Policy Resource Payloads Ready for MCP Resources',
+    passed,
+    expected: 'Glossary>=10Items, Pack26=US-2026.v4, Pack27=US-2027.v1(>=6 Citations)',
+    actual: `Glossary=${glossary && glossary.items ? glossary.items.length : 0}, P26=${pack26.pack && pack26.pack.packId}, P27=${pack27.pack && pack27.pack.packId}`
+  };
+}
+
+function _testT234_V3170WaveAReleaseGate() {
+  const hash = computeCanonicalConfigHash();
+  const v26 = validateTaxPackWithCitations(resolveStatutoryTaxPack('2026').pack);
+  const v27 = validateTaxPackWithCitations(resolveStatutoryTaxPack('2027').pack);
+  const passed = isSemverAtLeast(CONFIG.VERSION, '3.17.0') &&
+    v26.valid && v27.valid &&
+    typeof resolveHouseholdFiAndOutsideContext === 'function' &&
+    typeof autoExportLatestHouseholdSnapshotToDrive === 'function' &&
+    getPortfolioOsEngineRegistry().length === 14 &&
+    /^[0-9a-f]{64}$/.test(hash);
+  return {
+    id: 'T234',
+    name: 'v3.17.0 Wave A Release Gate (234 Core + 12 Ingestion = 246 Tests, 2026+2027 Tax Packs)',
+    passed,
+    expected: 'VERSION>=3.17.0, 2026+2027TaxPacksValid=true, FI+DriveAutoExport=true, 64-hex Hash',
+    actual: `v${CONFIG.VERSION}, TP=${v26.valid}/${v27.valid}, Reg=${getPortfolioOsEngineRegistry().length}, SHA=${hash.slice(0, 8)}`
   };
 }
 

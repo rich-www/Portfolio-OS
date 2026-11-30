@@ -178,27 +178,56 @@ function createPortfolioOsMcpHandler(opts) {
   const o = opts || {};
   const rootDir = o.rootDir || path.resolve(__dirname, '..');
   const sandbox = o.sandbox || loadPortfolioOsEngineContext(rootDir);
-  const state = o.state || loadSnapshotState(sandbox, o.snapshotPath, o.preloadedSnap);
   const privacyMode = _normalizeMcpPrivacyMode(o.privacyMode);
 
-  // Build bidirectional pseudonymous account map via canonical HouseholdSnapshot builder (LLM-04 / LLM-07)
+  let state = null;
   let builtSnapshotInfo = null;
-  if (typeof sandbox.buildHouseholdSnapshotWithLocalMap === 'function') {
-    builtSnapshotInfo = sandbox.buildHouseholdSnapshotWithLocalMap({
-      accounts: state.accounts,
-      holdings: state.holdings,
-      txns: state.txns,
-      prices: state.prices,
-      policyParams: state.policyParams,
-      householdConfig: state.householdConfig || undefined,
-      asOfDate: state.snapshotAsOf,
-      privacyMode
-    });
+  let snapshotAsOf = '';
+  let snapshotHash = '';
+  let pseudoToRealMap = {};
+  let realToPseudoMap = {};
+  let lastMtimeMs = null;
+
+  function _rebuildSnapshotState(nextState) {
+    state = nextState;
+    builtSnapshotInfo = null;
+    if (typeof sandbox.buildHouseholdSnapshotWithLocalMap === 'function') {
+      builtSnapshotInfo = sandbox.buildHouseholdSnapshotWithLocalMap({
+        accounts: state.accounts,
+        holdings: state.holdings,
+        txns: state.txns,
+        prices: state.prices,
+        policyParams: state.policyParams,
+        householdConfig: state.householdConfig || undefined,
+        asOfDate: state.snapshotAsOf,
+        privacyMode
+      });
+    }
+    snapshotAsOf = state.snapshotAsOf || (builtSnapshotInfo && builtSnapshotInfo.snapshot && builtSnapshotInfo.snapshot.asOf) || new Date().toISOString().slice(0, 10);
+    snapshotHash = state.snapshotHash || (builtSnapshotInfo && builtSnapshotInfo.snapshot && builtSnapshotInfo.snapshot.snapshotHash) || '';
+    pseudoToRealMap = (builtSnapshotInfo && builtSnapshotInfo.pseudoToRealMap) || {};
+    realToPseudoMap = (builtSnapshotInfo && builtSnapshotInfo.realToPseudoMap) || {};
   }
-  const snapshotAsOf = state.snapshotAsOf || (builtSnapshotInfo && builtSnapshotInfo.snapshot && builtSnapshotInfo.snapshot.asOf) || new Date().toISOString().slice(0, 10);
-  const snapshotHash = state.snapshotHash || (builtSnapshotInfo && builtSnapshotInfo.snapshot && builtSnapshotInfo.snapshot.snapshotHash) || '';
-  const pseudoToRealMap = (builtSnapshotInfo && builtSnapshotInfo.pseudoToRealMap) || {};
-  const realToPseudoMap = (builtSnapshotInfo && builtSnapshotInfo.realToPseudoMap) || {};
+
+  function refreshStateIfNeeded() {
+    if (o.state) {
+      if (!state) _rebuildSnapshotState(o.state);
+      return;
+    }
+    if (o.snapshotPath && fs.existsSync(o.snapshotPath)) {
+      const st = fs.statSync(o.snapshotPath);
+      if (lastMtimeMs === null || st.mtimeMs !== lastMtimeMs) {
+        lastMtimeMs = st.mtimeMs;
+        _rebuildSnapshotState(loadSnapshotState(sandbox, o.snapshotPath, null));
+      }
+      return;
+    }
+    if (!state) {
+      _rebuildSnapshotState(loadSnapshotState(sandbox, o.snapshotPath, o.preloadedSnap));
+    }
+  }
+
+  refreshStateIfNeeded();
 
   // Generate MCP tools strictly from the canonical core/engine_registry.js read tools
   const tools = buildMcpToolSpecsFromRegistry();
@@ -221,7 +250,156 @@ function createPortfolioOsMcpHandler(opts) {
     return val;
   }
 
+  function _sanitizeMcpTextPayload(objOrVal) {
+    if (privacyMode === 'FULL_HOUSEHOLD') {
+      const masked = typeof sandbox.maskUnredactedOperationalDeep === 'function' ? sandbox.maskUnredactedOperationalDeep(objOrVal) : objOrVal;
+      const txt = JSON.stringify(masked, null, 2);
+      const sec = typeof sandbox.scanForHardSecrets === 'function' ? sandbox.scanForHardSecrets(txt) : { clean: true };
+      if (!sec.clean) {
+        throw new Error('Hard-secret gate blocked MCP response.');
+      }
+      return txt;
+    }
+    const pseudoMapped = _mapAccountIdsToPseudo(objOrVal);
+    const cleaned = typeof sandbox.scrubStringsDeep === 'function' ? sandbox.scrubStringsDeep(pseudoMapped) : pseudoMapped;
+    const txt = JSON.stringify(cleaned, null, 2);
+    const pii = sandbox.scanForPiiLeaks(txt);
+    const sfx = sandbox.scanForNonSyntheticAccountSuffixes(txt);
+    if (!pii.clean || !sfx.clean) {
+      throw new Error('Zero-PII gate blocked MCP response.');
+    }
+    return txt;
+  }
+
+  const MCP_RESOURCES = [
+    {
+      uri: 'portfolio-os://household/snapshot',
+      name: 'Live HouseholdSnapshot v1',
+      description: 'Deterministic PortfolioOS_HouseholdSnapshot_v1 JSON with per-account cash reconciliation, precomputed digest, FI targets, accounts, and tax lots.',
+      mimeType: 'application/json'
+    },
+    {
+      uri: 'portfolio-os://policy/ips-config',
+      name: 'Active IPS Policy & Statutory Tax Pack',
+      description: 'Active Policy_Config parameters, Household Profile, FI targets / outside net-worth metadata, and active cited IRS tax pack summary.',
+      mimeType: 'application/json'
+    },
+    {
+      uri: 'portfolio-os://reference/glossary',
+      name: 'Plain-English Investing & Tax Glossary',
+      description: 'Beginner-friendly definitions of Portfolio OS guardrails, wash-sale rules, SpecID, limit collars, and tax terms.',
+      mimeType: 'application/json'
+    }
+  ];
+
+  const MCP_PROMPTS = [
+    {
+      name: 'monthly_10min_session',
+      description: 'Run a calm 10-minute monthly check-in grounded in ⚡ Today, wash-sale firewalls, and cash reconciliation.',
+      arguments: [{ name: 'depositUsd', description: 'Optional new cash deposit amount ($)', required: false }]
+    },
+    {
+      name: 'explain_cash_and_trade',
+      description: 'Explain how deployable cash vs CASH_P4 wave reserve was determined for an account and walk through exact buy orders.',
+      arguments: [{ name: 'accountId', description: 'Optional Account ID (e.g. ACCT-TAX-01 or real ID)', required: false }]
+    },
+    {
+      name: 'year_end_tax_and_roth_review',
+      description: 'Run December checklist, Backdoor Roth pro-rata check, Q4 safe harbor, and 0% LTCG / ACA / IRMAA headroom review.',
+      arguments: [{ name: 'proposedRothConversionUsd', description: 'Optional Roth conversion amount ($)', required: false }]
+    },
+    {
+      name: 'stage_with_broker_mcp',
+      description: 'Dual-MCP Brain + Hands workflow: pull deterministic Portfolio OS tickets and stage human-approved Limit orders on a connected broker MCP.',
+      arguments: [{ name: 'waveNumber', description: 'Optional staged wave number (defaults to next due wave)', required: false }]
+    }
+  ];
+
+  function readResource(uri) {
+    refreshStateIfNeeded();
+    const ageInfo = _computeSnapshotAgeInfo(snapshotAsOf, o.referenceDate);
+    if (uri === 'portfolio-os://household/snapshot') {
+      const snapObj = Object.assign({}, (builtSnapshotInfo && builtSnapshotInfo.snapshot) || { schema: 'PortfolioOS_HouseholdSnapshot_v1', accounts: state.accounts }, {
+        source: state.source,
+        privacyMode,
+        snapshotAsOf: ageInfo.snapshotAsOf,
+        snapshotHash
+      });
+      if (ageInfo.staleWarning) snapObj.snapshotStaleWarning = ageInfo.staleWarning;
+      return {
+        contents: [{ uri, mimeType: 'application/json', text: _sanitizeMcpTextPayload(snapObj) }]
+      };
+    }
+    if (uri === 'portfolio-os://policy/ips-config') {
+      const resolvedTp = typeof sandbox.resolveStatutoryTaxPack === 'function'
+        ? sandbox.resolveStatutoryTaxPack(undefined, { householdConfig: state.householdConfig, policyParams: state.policyParams, asOfDate: snapshotAsOf })
+        : null;
+      const fiContext = typeof sandbox.resolveHouseholdFiAndOutsideContext === 'function'
+        ? sandbox.resolveHouseholdFiAndOutsideContext({ householdConfig: state.householdConfig, policyParams: state.policyParams })
+        : null;
+      const cfgPayload = {
+        engineVersion: readSandboxGlobal(sandbox, 'CONFIG.VERSION'),
+        policyVersion: readSandboxGlobal(sandbox, 'CONFIG.POLICY_VERSION'),
+        privacyMode,
+        snapshotAsOf: ageInfo.snapshotAsOf,
+        policyParams: state.policyParams || {},
+        householdProfile: state.householdConfig || {},
+        fiAndOutsideContext: fiContext,
+        activeTaxPack: resolvedTp ? {
+          status: resolvedTp.status,
+          requestedYear: resolvedTp.requestedYear,
+          resolvedYear: resolvedTp.resolvedYear,
+          packId: resolvedTp.pack && resolvedTp.pack.packId,
+          citations: resolvedTp.pack && resolvedTp.pack.citations
+        } : null
+      };
+      return {
+        contents: [{ uri, mimeType: 'application/json', text: _sanitizeMcpTextPayload(cfgPayload) }]
+      };
+    }
+    if (uri === 'portfolio-os://reference/glossary') {
+      const glossary = typeof sandbox.getPlainEnglishGlossary === 'function'
+        ? sandbox.getPlainEnglishGlossary('')
+        : { items: [] };
+      return {
+        contents: [{ uri, mimeType: 'application/json', text: _sanitizeMcpTextPayload(glossary) }]
+      };
+    }
+    throw new Error(`Unknown MCP resource URI: ${uri}`);
+  }
+
+  function getPrompt(name, args) {
+    refreshStateIfNeeded();
+    const a = args || {};
+    const def = MCP_PROMPTS.find(p => p.name === name);
+    if (!def) throw new Error(`Unknown MCP prompt: ${name}`);
+    let text = '';
+    if (name === 'monthly_10min_session') {
+      const depClause = a.depositUsd ? ` Also route $${Number(a.depositUsd) || 0} of new cash using \`preview_buy_tickets\`.` : '';
+      text = `Run my calm 10-minute Portfolio OS session as of ${snapshotAsOf}. Call \`get_today\` first, inspect any blockers (\`RESOLVE_BLOCKER_FIRST\`) or unreconciled Taxable sales (\`check_unreconciled_sales\`), check wash-sale locks (\`scan_wash_sales\`), and tell me clearly whether I need to place any order in Google Sheets ⚡ Today or can safely close the workbook.${depClause}`;
+    } else if (name === 'explain_cash_and_trade') {
+      const acctTarget = privacyMode === 'FULL_HOUSEHOLD'
+        ? String(a.accountId || 'my target Taxable account')
+        : String(realToPseudoMap[String(a.accountId || '').trim()] || a.accountId || 'my target Taxable account');
+      text = `Call \`get_today\` and \`inspect_lots\` for ${acctTarget}. Explain step-by-step how deployable cash vs \`CASH_SETTLE\` (30d dividend clock), \`CASH_CONTRIB\` (5d deposit clock), and \`CASH_P4\` reserve was computed, verify zero wash-sale locks via \`scan_wash_sales\`, and walk through the exact \`preview_buy_tickets\` order.`;
+    } else if (name === 'year_end_tax_and_roth_review') {
+      const convAmt = parseFloat(a.proposedRothConversionUsd) || 25000;
+      text = `Run my year-end tax and retirement review as of ${snapshotAsOf}. Call \`scan_tax_harvest_and_q4\`, \`check_contribution_eligibility\`, and \`plan_roth_and_aca_cliffs\` (testing $${convAmt.toFixed(0)} Roth conversion), flag any MISSING_INPUT fields strictly as \`NEEDS_INPUT\`, and check 0% LTCG, ACA 400% FPL, and IRMAA cliffs.`;
+    } else if (name === 'stage_with_broker_mcp') {
+      const waveNote = a.waveNumber ? ` (Wave ${parseInt(a.waveNumber, 10)})` : '';
+      text = `Dual-MCP Brain + Hands workflow${waveNote}: Portfolio OS MCP is the deterministic household brain; any connected Brokerage MCP (e.g., Schwab MCP / SnapTrade) is strictly the execution hands.\n1) Call \`get_today\` and \`preview_staged_waves\` / \`preview_buy_tickets\` on \`portfolio-os\` first. NEVER recalculate IPS weights or override \`RESOLVE_BLOCKER_FIRST\`, \`CRITICAL_WASH_BLOCK\`, or \`PHASE4_BLACKOUT\`.\n2) Only for approved tickets with a valid \`ticketSha256\`, query live Bid/Ask quotes on the Brokerage MCP to verify the spread fits Portfolio OS's limit collar.\n3) Stage \`LIMIT\` orders (\`DAY\`, \`SPECIFIC_LOT\` on sells; NEVER automate cash transfers) requiring explicit human confirmation inside the broker UI before submission.`;
+    }
+    const cleanText = privacyMode === 'CLIFF_PRESERVING' && typeof sandbox.scrubRawAccountNumbersInText === 'function'
+      ? sandbox.scrubRawAccountNumbersInText(text)
+      : (typeof sandbox.maskUnredactedOperationalText === 'function' ? sandbox.maskUnredactedOperationalText(text) : text);
+    return {
+      description: def.description,
+      messages: [{ role: 'user', content: { type: 'text', text: cleanText } }]
+    };
+  }
+
   function executeTool(name, args) {
+    refreshStateIfNeeded();
     const a = Object.assign({}, args || {});
     const resolved = getPortfolioOsRegistryEntry(name);
     if (!resolved || !resolved.entry) {
@@ -265,39 +443,21 @@ function createPortfolioOsMcpHandler(opts) {
       enriched.privacyNote = 'FULL_HOUSEHOLD default active: real account names and lot details are included (hard secrets/SSNs stripped). Pass --privacy cliff-preserving for ACCT-* pseudonyms.';
     }
 
-    let cleanedResult;
-    if (privacyMode === 'FULL_HOUSEHOLD') {
-      cleanedResult = typeof sandbox.maskUnredactedOperationalDeep === 'function' ? sandbox.maskUnredactedOperationalDeep(enriched) : enriched;
-      const txt = JSON.stringify(cleanedResult, null, 2);
-      const sec = typeof sandbox.scanForHardSecrets === 'function' ? sandbox.scanForHardSecrets(txt) : { clean: true };
-      if (!sec.clean) {
-        throw new Error('Hard-secret gate blocked MCP tool response.');
-      }
-      return { content: [{ type: 'text', text: txt }] };
-    }
-
-    const pseudoMapped = _mapAccountIdsToPseudo(enriched);
-    cleanedResult = typeof sandbox.scrubStringsDeep === 'function' ? sandbox.scrubStringsDeep(pseudoMapped) : pseudoMapped;
-    const txt = JSON.stringify(cleanedResult, null, 2);
-    const pii = sandbox.scanForPiiLeaks(txt);
-    const sfx = sandbox.scanForNonSyntheticAccountSuffixes(txt);
-    if (!pii.clean || !sfx.clean) {
-      throw new Error('Zero-PII gate blocked MCP tool response.');
-    }
-    return { content: [{ type: 'text', text: txt }] };
+    return { content: [{ type: 'text', text: _sanitizeMcpTextPayload(enriched) }] };
   }
 
   return function handleMessage(msg) {
     if (!msg || typeof msg !== 'object') return null;
     const id = msg.id !== undefined ? msg.id : null;
     try {
+      refreshStateIfNeeded();
       if (msg.method === 'initialize') {
         return {
           jsonrpc: '2.0',
           id,
           result: {
             protocolVersion: '2024-11-05',
-            capabilities: { tools: {} },
+            capabilities: { tools: {}, resources: {}, prompts: {} },
             serverInfo: {
               name: 'portfolio-os-mcp',
               version: readSandboxGlobal(sandbox, 'CONFIG.VERSION'),
@@ -312,6 +472,16 @@ function createPortfolioOsMcpHandler(opts) {
       if (msg.method === 'tools/list') return { jsonrpc: '2.0', id, result: { tools } };
       if (msg.method === 'tools/call') {
         const res = executeTool(msg.params && msg.params.name, msg.params && msg.params.arguments);
+        return { jsonrpc: '2.0', id, result: res };
+      }
+      if (msg.method === 'resources/list') return { jsonrpc: '2.0', id, result: { resources: MCP_RESOURCES } };
+      if (msg.method === 'resources/read') {
+        const res = readResource(msg.params && msg.params.uri);
+        return { jsonrpc: '2.0', id, result: res };
+      }
+      if (msg.method === 'prompts/list') return { jsonrpc: '2.0', id, result: { prompts: MCP_PROMPTS } };
+      if (msg.method === 'prompts/get') {
+        const res = getPrompt(msg.params && msg.params.name, msg.params && msg.params.arguments);
         return { jsonrpc: '2.0', id, result: res };
       }
       return { jsonrpc: '2.0', id, error: { code: -32601, message: `Method not found: ${msg.method}` } };

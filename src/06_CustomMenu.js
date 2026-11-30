@@ -1736,6 +1736,12 @@ function buildAiSettingsAndProfileHtml(params) {
             <label><strong>Primary Age (Yr-End):</strong><br/>
               <input id="hhAge1" type="number" value="${esc(inv0.ageAtYearEnd || '')}" style="width:100%; padding:4px; box-sizing:border-box;" />
             </label>
+            <label><strong>Target FI Portfolio ($):</strong><br/>
+              <input id="hhFiBase" type="number" placeholder="e.g., 2500000" value="${esc(hh.fiTargetBaseUsd || '')}" style="width:100%; padding:4px; box-sizing:border-box;" />
+            </label>
+            <label><strong>Outside Net Worth ($ — excl. from trades):</strong><br/>
+              <input id="hhOutsideNw" type="number" placeholder="Home equity / 529 / outside" value="${esc(hh.outsideNetWorthUsd || '')}" style="width:100%; padding:4px; box-sizing:border-box;" />
+            </label>
           </div>
           <div style="margin-top:8px; display:grid; grid-template-columns:1fr 1fr; gap:7px;">
             <label><strong>Spouse/Partner Age (blank if Single):</strong><br/>
@@ -1768,6 +1774,8 @@ function buildAiSettingsAndProfileHtml(params) {
             projectedMagi: parseFloat(document.getElementById('hhMagi').value) || undefined,
             earnedIncomeUsd: parseFloat(document.getElementById('hhEarned').value) || undefined,
             annualSpendingNeedUsd: parseFloat(document.getElementById('hhSpend').value) || undefined,
+            fiTargetBaseUsd: parseFloat(document.getElementById('hhFiBase').value) || undefined,
+            outsideNetWorthUsd: parseFloat(document.getElementById('hhOutsideNw').value) || undefined,
             investors: inv
           }
         };

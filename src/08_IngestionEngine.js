@@ -152,6 +152,9 @@ function runSimpleFinSync(mockPayload) {
       if (typeof runStagedWaveTicketGenerator === 'function') {
         try { runStagedWaveTicketGenerator(null); } catch (e) { }
       }
+      if (typeof autoExportLatestHouseholdSnapshotToDrive === 'function') {
+        try { autoExportLatestHouseholdSnapshotToDrive({ ss }); } catch (e) { }
+      }
     }
 
     return {
@@ -1355,6 +1358,10 @@ function processCustodianLotDrops() {
           0, 0, 'System Watchdog'
         ]]);
       }
+    }
+
+    if (processedCount > 0 && typeof autoExportLatestHouseholdSnapshotToDrive === 'function') {
+      try { autoExportLatestHouseholdSnapshotToDrive({ ss, folderId: archiveFolderId, driveFolder: archiveFolder }); } catch (e) { }
     }
 
     return { processedCount, fifoAnomalies };
@@ -3999,6 +4006,7 @@ function previewAndApplyPastedCustodianLotCsv(params) {
     try {
       if (typeof verifyTaxableShareTotals === 'function') verifyTaxableShareTotals(hSheet, null, ss.getSheetByName(CONFIG.TABS.DASHBOARD));
       if (typeof runIndependentReconciliation === 'function') reconPostApply = runIndependentReconciliation({ ss, logAlways: false });
+      if (typeof autoExportLatestHouseholdSnapshotToDrive === 'function') autoExportLatestHouseholdSnapshotToDrive({ ss });
     } catch (e) { }
   }
 
@@ -4602,5 +4610,110 @@ function createIngestionSourceRegistry(options) {
     CUSTODIAN_CSV: csv
   };
 }
+
+/**
+ * Wave A (v3.17.0): Auto-exports `latest_household_snapshot.json` into Google Drive
+ * (archive or backup folder) after SimpleFIN syncs or CSV imports so Google Drive for Desktop
+ * keeps local `portfolio_os_mcp_server.js --snapshot` sessions fresh with zero manual copy steps.
+ */
+function autoExportLatestHouseholdSnapshotToDrive(options) {
+  const opts = options || {};
+  const ss = opts.ss || (!__POS_UNIT_TEST_ISOLATION__ && typeof SpreadsheetApp !== 'undefined' && SpreadsheetApp.getActiveSpreadsheet ? SpreadsheetApp.getActiveSpreadsheet() : null);
+  let props = null;
+  if (opts.propsStore && typeof opts.propsStore === 'object') {
+    props = { getProperty: (k) => (opts.propsStore[k] !== undefined ? String(opts.propsStore[k]) : '') };
+  } else if (!__POS_UNIT_TEST_ISOLATION__ && typeof PropertiesService !== 'undefined' && PropertiesService.getScriptProperties) {
+    try { props = PropertiesService.getScriptProperties(); } catch (e) { props = null; }
+  }
+
+  let folderId = String(opts.folderId || '').trim();
+  if (!folderId && props) {
+    folderId = String(props.getProperty(CONFIG.INGESTION.SCRIPT_PROPS.DRIVE_ARCHIVE_FOLDER_ID) || props.getProperty(CONFIG.INGESTION.SCRIPT_PROPS.DRIVE_BACKUP_FOLDER_ID) || '').trim();
+  }
+
+  const fileName = 'latest_household_snapshot.json';
+  const privacyMode = opts.privacyMode || (typeof resolveAiCopilotSettings === 'function'
+    ? resolveAiCopilotSettings({ propsStore: opts.propsStore }).privacyMode
+    : 'FULL_HOUSEHOLD');
+
+  let snap = null;
+  if (typeof exportLiveHouseholdMcpSnapshot === 'function') {
+    snap = exportLiveHouseholdMcpSnapshot({
+      ss,
+      privacyMode,
+      accounts: opts.accounts,
+      holdings: opts.holdings,
+      txns: opts.txns,
+      prices: opts.prices,
+      policyParams: opts.policyParams,
+      householdConfig: opts.householdConfig,
+      asOfDate: opts.asOfDate,
+      propsStore: opts.propsStore
+    });
+  } else if (typeof buildHouseholdSnapshot === 'function') {
+    snap = buildHouseholdSnapshot({
+      ss,
+      privacyMode,
+      accounts: opts.accounts,
+      holdings: opts.holdings,
+      txns: opts.txns,
+      prices: opts.prices,
+      policyParams: opts.policyParams,
+      householdConfig: opts.householdConfig,
+      asOfDate: opts.asOfDate
+    });
+  }
+  if (!snap || typeof snap !== 'object') {
+    return { ok: false, skippedReason: 'SNAPSHOT_BUILD_UNAVAILABLE', fileName };
+  }
+
+  const jsonText = JSON.stringify(snap, null, 2);
+  let driveFolder = opts.driveFolder || null;
+  if (!driveFolder && !opts.dryRun && folderId && typeof DriveApp !== 'undefined' && DriveApp.getFolderById) {
+    driveFolder = DriveApp.getFolderById(folderId);
+  }
+  if (opts.dryRun || !driveFolder) {
+    return {
+      ok: Boolean(opts.dryRun),
+      dryRun: Boolean(opts.dryRun),
+      skippedReason: opts.dryRun ? '' : 'NO_DRIVE_FOLDER_CONFIGURED',
+      fileName,
+      privacyMode: snap.privacyMode || privacyMode,
+      snapshotHash: snap.snapshotHash || '',
+      byteLength: jsonText.length
+    };
+  }
+
+  if (typeof driveFolder.getFilesByName === 'function') {
+    const existing = driveFolder.getFilesByName(fileName);
+    if (existing && existing.hasNext && existing.hasNext()) {
+      const existingFile = existing.next();
+      if (existingFile && typeof existingFile.setContent === 'function') {
+        existingFile.setContent(jsonText);
+        return {
+          ok: true,
+          mode: 'UPDATED_IN_PLACE',
+          fileName,
+          fileId: typeof existingFile.getId === 'function' ? existingFile.getId() : '',
+          privacyMode: snap.privacyMode || privacyMode,
+          snapshotHash: snap.snapshotHash || '',
+          byteLength: jsonText.length
+        };
+      }
+    }
+  }
+
+  const created = driveFolder.createFile(fileName, jsonText, 'application/json');
+  return {
+    ok: true,
+    mode: 'CREATED',
+    fileName,
+    fileId: created && typeof created.getId === 'function' ? created.getId() : '',
+    privacyMode: snap.privacyMode || privacyMode,
+    snapshotHash: snap.snapshotHash || '',
+    byteLength: jsonText.length
+  };
+}
+
 
 

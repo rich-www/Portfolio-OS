@@ -36,24 +36,26 @@ if ($bO -ne $bC) {
   throw "Brace mismatch in bundle: open=$bO close=$bC"
 }
 
-# OSS-05 Parity Gate: Validate taxpacks/2026.json against embedded CONFIG.STATUTORY_TAX_PACKS['2026']
-$taxJsonPath = Join-Path $root 'taxpacks\2026.json'
-if (-not (Test-Path $taxJsonPath)) { throw "Missing canonical taxpacks/2026.json" }
-$taxJson = Get-Content -Raw -Encoding UTF8 -Path $taxJsonPath | ConvertFrom-Json
+# OSS-05 Parity Gate: Validate taxpacks/2026.json and taxpacks/2027.json against embedded CONFIG.STATUTORY_TAX_PACKS
 $cfgRaw = Get-Content -Raw -Encoding UTF8 -Path (Join-Path $root 'src\00_Config.js')
-if ($cfgRaw -notmatch [regex]::Escape("packId: '$($taxJson.packId)'") -or $cfgRaw -notmatch [regex]::Escape("stateRateModel: '$($taxJson.stateRateModel)'")) {
-  throw "OSS-05 Tax pack parity mismatch between taxpacks/2026.json ($($taxJson.packId)) and src/00_Config.js"
-}
-if ($cfgRaw -notmatch [regex]::Escape("oasdiWageBase: $($taxJson.retirementCaps.oasdiWageBase)") -or $cfgRaw -notmatch [regex]::Escape("rothCatchUpWageThreshold: $($taxJson.retirementCaps.rothCatchUpWageThreshold)") -or $cfgRaw -notmatch [regex]::Escape("hdhpMinDeductible: { self: $($taxJson.retirementCaps.hdhpMinDeductible.self), family: $($taxJson.retirementCaps.hdhpMinDeductible.family) }")) {
-  throw "OSS-05 Tax pack parity mismatch on v3.10 retirementCaps fields between taxpacks/2026.json and src/00_Config.js"
-}
-foreach ($st in @('mfj', 'single', 'mfs', 'hoh')) {
-  if ($null -eq $taxJson.ordinaryBrackets.$st -or $null -eq $taxJson.ltcgBrackets.$st) {
-    throw "taxpacks/2026.json missing filing status '$st'"
+foreach ($yr in @('2026', '2027')) {
+  $taxJsonPath = Join-Path $root "taxpacks\$yr.json"
+  if (-not (Test-Path $taxJsonPath)) { throw "Missing canonical taxpacks/$yr.json" }
+  $taxJson = Get-Content -Raw -Encoding UTF8 -Path $taxJsonPath | ConvertFrom-Json
+  if ($cfgRaw -notmatch [regex]::Escape("packId: '$($taxJson.packId)'") -or $cfgRaw -notmatch [regex]::Escape("stateRateModel: '$($taxJson.stateRateModel)'")) {
+    throw "OSS-05 Tax pack parity mismatch between taxpacks/$yr.json ($($taxJson.packId)) and src/00_Config.js"
   }
-}
-if (($taxJson.states | Get-Member -MemberType NoteProperty).Count -ne 51) {
-  throw "taxpacks/2026.json must contain 51 states (50 US States + DC)"
+  if ($cfgRaw -notmatch [regex]::Escape("oasdiWageBase: $($taxJson.retirementCaps.oasdiWageBase)") -or $cfgRaw -notmatch [regex]::Escape("rothCatchUpWageThreshold: $($taxJson.retirementCaps.rothCatchUpWageThreshold)") -or $cfgRaw -notmatch [regex]::Escape("hdhpMinDeductible: { self: $($taxJson.retirementCaps.hdhpMinDeductible.self), family: $($taxJson.retirementCaps.hdhpMinDeductible.family) }")) {
+    throw "OSS-05 Tax pack parity mismatch on retirementCaps fields between taxpacks/$yr.json and src/00_Config.js"
+  }
+  foreach ($st in @('mfj', 'single', 'mfs', 'hoh')) {
+    if ($null -eq $taxJson.ordinaryBrackets.$st -or $null -eq $taxJson.ltcgBrackets.$st) {
+      throw "taxpacks/$yr.json missing filing status '$st'"
+    }
+  }
+  if (($taxJson.states | Get-Member -MemberType NoteProperty).Count -ne 51) {
+    throw "taxpacks/$yr.json must contain 51 states (50 US States + DC)"
+  }
 }
 
 # R39-01 Static Gate: Forbid bare sandbox.CONFIG reads in tests/*.js, mcp/*.js, core/*.js, or bin/*.js

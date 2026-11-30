@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.17.0] - 2026-11-30
+
+### Wave A — `2027` Tax Pack, Configurable `OSS-10` FI/Outside Net Worth, Zero-Click Drive Auto-Snapshot & First-Class MCP `Resources` / `Prompts`
+- **Official `2027` Statutory Tax Pack (`taxpacks/2027.json`, `00_Config.js`, `scripts/build_bundle.ps1`, `tests/run_headless_ci.js`):**
+  - Added complete `US-2027.v1` statutory dataset covering all 4 federal filing statuses (`MFJ`, `Single`, `MFS`, `HOH`), 50 US States + DC, IRS Rev. Proc. 2026-35 inflation brackets & `§ 199A` thresholds, IRS Notice 2026-66 retirement caps (`$25,500` `§ 402(g)`, `$75,000` `§ 415(c)`), IRS Rev. Proc. 2026-24 HSA caps (`$4,500` self / `$9,000` family), SSA 2027 OASDI base (`$192,300`), and 2027 ACA `400%` FPL / CMS IRMAA cliffs (`2028+` gracefully triggers missing-pack / carry-forward handling).
+- **`OSS-10`: Configurable FI Targets & Optional `outsideAssetsAndCashflow` (`00_Config.js`, `01_SheetBuilder.js`, `12_AiCopilotBridge.js`, `13_AiAgentCopilot.js`, `06_CustomMenu.js`):**
+  - Added `resolveHouseholdFiAndOutsideContext()`, replaced all legacy hardcoded Dashboard (`A25:C26`, `G25:J26`, Chart Table 8) and Tab `07` FI tier formulas with live configurable targets (defaulting to `25 × annualSpendingNeedUsd` or `$2.50M` neutral base), added `#hhFiBase` and `#hhOutsideNw` controls in **`Household tax profile & AI privacy`**, and exposed `fiAndOutsideContext` inside `PortfolioOS_HouseholdSnapshot_v1` while keeping outside net worth strictly excluded (`tradeEngineExcluded: true`) from investable asset totals and ETF trade math.
+- **Zero-Click Drive Auto-Snapshot & Local MCP `mtime` Hot-Reload (`08_IngestionEngine.js`, `mcp/portfolio_os_mcp_server.js`):**
+  - Wired `autoExportLatestHouseholdSnapshotToDrive()` after `runSimpleFinSync()`, `processCustodianLotDrops()`, and `previewAndApplyPastedCustodianLotCsv()` to automatically create/overwrite `latest_household_snapshot.json` in the configured Drive folder (`DRIVE_ARCHIVE_FOLDER_ID` or `DRIVE_LOT_DROP_FOLDER_ID`) respecting the household's privacy setting.
+  - Updated `mcp/portfolio_os_mcp_server.js` (`refreshStateIfNeeded()`) to automatically hot-reload `--snapshot` files on `fs.statSync().mtimeMs` changes so Google Drive for Desktop syncs immediately appear in **Claude Desktop / Gemini CLI / Cursor** without restarting the MCP server.
+- **First-Class MCP `resources/*` & `prompts/*` + Dual-MCP Brief (`mcp/portfolio_os_mcp_server.js`, `docs/06_AI_Wealth_Landscape_&_Architecture_Brief.md`, `07_TestHarness_T1_T14.js`, `tests/run_headless_ci.js`):**
+  - Added `resources/list` + `resources/read` (`portfolio-os://household/snapshot`, `portfolio-os://policy/ips-config`, `portfolio-os://reference/glossary`) and `prompts/list` + `prompts/get` (`monthly_10min_session`, `explain_cash_and_trade`, `year_end_tax_and_roth_review`, and Dual-MCP `"Brain + Hands"` `stage_with_broker_mcp`), plus `_sanitizeMcpTextPayload()` across tool responses.
+  - Added Zero-PII [06 — AI Wealth Landscape & Dual-MCP Architecture Brief](./docs/06_AI_Wealth_Landscape_&_Architecture_Brief.md), added acceptance tests `T227`–`T234` (`234` Core + `12` Ingestion = `246` tests), updated `T131`/`T153`/`T184` for native `2027`, and added MCP resources/prompts/hot-reload smoke tests to `run_headless_ci.js`.
+
+---
+
 ## [3.16.0] - 2026-11-30
 
 ### Simplified & Hardened (External Paid Chat + `14`-Tool Local MCP Only; `FULL_HOUSEHOLD` Default + Dynamic Privacy Toggle)

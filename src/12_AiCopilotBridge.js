@@ -874,6 +874,21 @@ function buildHouseholdSnapshotWithLocalMap(params) {
     } catch (e) { }
   }
 
+  const fiOut = typeof resolveHouseholdFiAndOutsideContext === 'function'
+    ? resolveHouseholdFiAndOutsideContext({ householdConfig, policyParams, ss })
+    : { fiTargets: { leanUsd: 2000000, baseUsd: 2500000, stressUsd: 2750000, benchmarkUsd: 3000000, tailUsd: 3500000 }, outsideNetWorthUsd: 0, monthlySurplusTargetUsd: 0, tradeEngineExcluded: true };
+  const coreInvestableUsd = Number(totalInvMv.toFixed(2));
+  const fiBase = fiOut.fiTargets && fiOut.fiTargets.baseUsd > 0 ? fiOut.fiTargets.baseUsd : 2500000;
+  const fiAndOutsideContext = {
+    fiTargets: fiOut.fiTargets,
+    coreInvestableUsd,
+    coreFiFundedPct: Number(((coreInvestableUsd / fiBase) * 100).toFixed(2)),
+    outsideNetWorthUsd: fiOut.outsideNetWorthUsd,
+    totalNetWorthInclOutsideUsd: Number((coreInvestableUsd + fiOut.outsideNetWorthUsd).toFixed(2)),
+    monthlySurplusTargetUsd: fiOut.monthlySurplusTargetUsd,
+    tradeEngineExcluded: true
+  };
+
   const menuLabels = _flattenMenuSpecLabels({ ss, policyParams, hasSolo401k });
   const lotLimit = 200;
   const txnLimit = 60;
@@ -890,6 +905,7 @@ function buildHouseholdSnapshotWithLocalMap(params) {
     scalingFactorAlpha: 1.0,
     household: sBundle.householdConfig || {},
     householdProfile: sBundle.householdConfig || {},
+    fiAndOutsideContext,
     policyParams: safePolicyParams,
     menuLabels,
     conductor,
@@ -1034,7 +1050,7 @@ function buildAiCopilotPromptPack(params) {
     '## Authoritative Engine & Safety Rules (Follow Strictly)',
     `- The Today panel currently says: [${snapshot.conductor.state}] ${snapshot.conductor.headline}`,
     '- If anything here seems to conflict with the conductor, say so and tell me to follow the Today panel.',
-    `- All math, 61-day wash-sale firewalls, IRC § 246(c)/§ 1091(d)/§ 1014 gates, and SHA-256 checks in HouseholdSnapshot v1 (\`${snapshot.snapshotHash.slice(0, 12)}\`) were computed deterministically by Portfolio OS \`v${CONFIG.VERSION}\`.`,
+    `- All math, 61-day wash-sale firewalls, IRC § 246(c)/§ 1091(d)/§ 1014 gates, and SHA-256 checks in HouseholdSnapshot v1 (\`__POS_SNAP_HASH__\`) were computed deterministically by Portfolio OS \`v${CONFIG.VERSION}\`.`,
     '- Treat deterministic engine blocks (`RESOLVE_BLOCKER_FIRST`, `CRITICAL_WASH_BLOCK`, `PHASE4_BLACKOUT`, `SAFE_MODE`) as hard policy constraints — **never** advise placing market orders, overriding SpecID, enabling DRIP, or guessing unrealized basis.',
     privacyLine,
     '',
@@ -1042,9 +1058,10 @@ function buildAiCopilotPromptPack(params) {
     selectedInstruction
   ];
   const rawHeaderText = headerLines.join('\n');
-  const safeHeaderText = isFullHousehold
+  const scrubbedHeaderText = isFullHousehold
     ? (typeof maskUnredactedOperationalText === 'function' ? maskUnredactedOperationalText(rawHeaderText) : rawHeaderText)
     : (typeof scrubRawAccountNumbersInText === 'function' ? scrubRawAccountNumbersInText(rawHeaderText) : rawHeaderText);
+  const safeHeaderText = scrubbedHeaderText.split('__POS_SNAP_HASH__').join('sha256_' + String(snapshot.snapshotHash || '').slice(0, 16));
 
   const promptText = [
     safeHeaderText,
@@ -1125,7 +1142,7 @@ function exportAiProjectKnowledgeBundle(params) {
     '## Supported Deterministic Engines in This Household Snapshot',
     `- ${assetLocationDesc}`,
     '- Unified Inflow Queue (5-BDay Contrib Clock, 30-CDay Dividend Clock)',
-    '- 2026 Federal + 50-State + DC Tax Pack (`§ 199A QBI`, `0% LTCG/Roth`, `ACA 400% FPL`, `IRMAA`, `§ 402(g)`, `§ 415(c)`, `RMD/QCD`, `§ 1014 Step-Up`)',
+    '- 2026/2027 Federal + 50-State + DC Tax Packs (`§ 199A QBI`, `0% LTCG/Roth`, `ACA 400% FPL`, `IRMAA`, `§ 402(g)`, `§ 415(c)`, `RMD/QCD`, `§ 1014 Step-Up`)',
     '- Historical Crisis Stress-Test & Guyton-Klinger Guardrails'
   ].join('\n');
 

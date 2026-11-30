@@ -152,7 +152,10 @@ function validatePolicyAndHouseholdUpdates(polUpdates, hhUpdates) {
     PRIOR_YEAR_AGI: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100000000) ? { ok: true, value: v } : { ok: false, error: 'PRIOR_YEAR_AGI must be a finite number >= 0.' },
     FED_WITHHOLDING_YTD: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100000000) ? { ok: true, value: v } : { ok: false, error: 'FED_WITHHOLDING_YTD must be a finite number >= 0.' },
     SE_NET_EARNINGS_YTD: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100000000) ? { ok: true, value: v } : { ok: false, error: 'SE_NET_EARNINGS_YTD must be a finite number >= 0.' },
-    EMERGENCY_RESERVE_FLOOR: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100000000) ? { ok: true, value: v } : { ok: false, error: 'EMERGENCY_RESERVE_FLOOR must be a finite number >= 0.' }
+    EMERGENCY_RESERVE_FLOOR: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100000000) ? { ok: true, value: v } : { ok: false, error: 'EMERGENCY_RESERVE_FLOOR must be a finite number >= 0.' },
+    FI_TARGET_LEAN_USD: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 500000000) ? { ok: true, value: v } : { ok: false, error: 'FI_TARGET_LEAN_USD must be a finite number >= 0.' },
+    FI_TARGET_BASE_USD: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 500000000) ? { ok: true, value: v } : { ok: false, error: 'FI_TARGET_BASE_USD must be a finite number >= 0.' },
+    FI_TARGET_BENCHMARK_USD: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 500000000) ? { ok: true, value: v } : { ok: false, error: 'FI_TARGET_BENCHMARK_USD must be a finite number >= 0.' }
   };
 
   const HH_RULES = {
@@ -186,7 +189,10 @@ function validatePolicyAndHouseholdUpdates(polUpdates, hhUpdates) {
     projectedMagi: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100000000) ? { ok: true, value: v } : { ok: false, error: 'projectedMagi must be a finite number >= 0.' },
     projectedTaxableIncome: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100000000) ? { ok: true, value: v } : { ok: false, error: 'projectedTaxableIncome must be a finite number >= 0.' },
     earnedIncomeUsd: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100000000) ? { ok: true, value: v } : { ok: false, error: 'earnedIncomeUsd must be a finite number >= 0.' },
-    annualSpendingNeedUsd: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100000000) ? { ok: true, value: v } : { ok: false, error: 'annualSpendingNeedUsd must be a finite number >= 0.' }
+    annualSpendingNeedUsd: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100000000) ? { ok: true, value: v } : { ok: false, error: 'annualSpendingNeedUsd must be a finite number >= 0.' },
+    fiTargetBaseUsd: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 500000000) ? { ok: true, value: v } : { ok: false, error: 'fiTargetBaseUsd must be a finite number >= 0.' },
+    outsideNetWorthUsd: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 500000000) ? { ok: true, value: v } : { ok: false, error: 'outsideNetWorthUsd must be a finite number >= 0.' },
+    monthlySurplusTargetUsd: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 10000000) ? { ok: true, value: v } : { ok: false, error: 'monthlySurplusTargetUsd must be a finite number >= 0.' }
   };
 
   for (const [k, rawVal] of Object.entries(pol)) {

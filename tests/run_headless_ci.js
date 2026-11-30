@@ -138,20 +138,26 @@ try {
       }
     }
   }
-  // ENH-D2 / ENH-D5: Validate external declarative policy.json & cited 2026 statutory taxpack in CI
+  // ENH-D2 / ENH-D5: Validate external declarative policy.json & cited 2026/2027 statutory taxpacks in CI
   const polPath = path.join(rootDir, 'config_templates', 'policy.ips-1.4.8.json');
-  const taxPath = path.join(rootDir, 'taxpacks', '2026.json');
   if (fs.existsSync(polPath) && typeof sandbox.validatePolicyJsonSchema === 'function') {
     const polCheck = sandbox.validatePolicyJsonSchema(JSON.parse(fs.readFileSync(polPath, 'utf8')));
     if (!polCheck.valid) runtimeError = new Error('Invalid policy.ips-1.4.8.json: ' + polCheck.errors.join(', '));
   }
-  if (fs.existsSync(taxPath) && typeof sandbox.validateTaxPackWithCitations === 'function') {
-    const rawTaxPack = JSON.parse(fs.readFileSync(taxPath, 'utf8'));
-    const taxCheck = sandbox.validateTaxPackWithCitations(rawTaxPack);
-    if (!taxCheck.valid) runtimeError = new Error('Invalid taxpacks/2026.json: ' + taxCheck.errors.join(', '));
-    const embeddedTaxPack = readSandboxGlobal(sandbox, 'CONFIG.STATUTORY_TAX_PACKS["2026"]');
-    if (JSON.stringify(rawTaxPack) !== JSON.stringify(embeddedTaxPack)) {
-      runtimeError = new Error('OSS-05 Tax pack parity mismatch: taxpacks/2026.json !== CONFIG.STATUTORY_TAX_PACKS["2026"]');
+  for (const yr of ['2026', '2027']) {
+    const taxPath = path.join(rootDir, 'taxpacks', `${yr}.json`);
+    if (!fs.existsSync(taxPath)) {
+      runtimeError = new Error(`OSS-05 Missing taxpacks/${yr}.json`);
+      continue;
+    }
+    if (typeof sandbox.validateTaxPackWithCitations === 'function') {
+      const rawTaxPack = JSON.parse(fs.readFileSync(taxPath, 'utf8'));
+      const taxCheck = sandbox.validateTaxPackWithCitations(rawTaxPack);
+      if (!taxCheck.valid) runtimeError = new Error(`Invalid taxpacks/${yr}.json: ` + taxCheck.errors.join(', '));
+      const embeddedTaxPack = readSandboxGlobal(sandbox, `CONFIG.STATUTORY_TAX_PACKS["${yr}"]`);
+      if (JSON.stringify(rawTaxPack) !== JSON.stringify(embeddedTaxPack)) {
+        runtimeError = new Error(`OSS-05 Tax pack parity mismatch: taxpacks/${yr}.json !== CONFIG.STATUTORY_TAX_PACKS["${yr}"]`);
+      }
     }
   }
   // R39-01 & R39-02 Static Source Gates
@@ -335,6 +341,57 @@ try {
     if (!secResp || !secResp.result || !secResp.result.content[0].text.includes('[REDACTED_API_KEY]')) {
       runtimeError = new Error('v3.16.0 MCP FULL_HOUSEHOLD failed to redact embedded API key secret');
     }
+
+    // Wave A (v3.17.0): Verify MCP capabilities (tools+resources+prompts), resources/read, prompts/get & mtime hot-reload
+    const caps = (initResp && initResp.result && initResp.result.capabilities) || {};
+    const resListResp = mcp({ jsonrpc: '2.0', id: 23, method: 'resources/list' });
+    const resUris = ((resListResp && resListResp.result && resListResp.result.resources) || []).map(r => r.uri);
+    const snapResRead = mcp({ jsonrpc: '2.0', id: 24, method: 'resources/read', params: { uri: 'portfolio-os://household/snapshot' } });
+    const ipsResRead = mcp({ jsonrpc: '2.0', id: 25, method: 'resources/read', params: { uri: 'portfolio-os://policy/ips-config' } });
+    const glosResRead = mcp({ jsonrpc: '2.0', id: 26, method: 'resources/read', params: { uri: 'portfolio-os://reference/glossary' } });
+    const promListResp = mcp({ jsonrpc: '2.0', id: 27, method: 'prompts/list' });
+    const promNames = ((promListResp && promListResp.result && promListResp.result.prompts) || []).map(p => p.name);
+    const brokerProm = mcp({ jsonrpc: '2.0', id: 28, method: 'prompts/get', params: { name: 'stage_with_broker_mcp', arguments: { waveNumber: 2 } } });
+    const sessionProm = mcp({ jsonrpc: '2.0', id: 29, method: 'prompts/get', params: { name: 'monthly_10min_session', arguments: { depositUsd: 3500 } } });
+    const ipsParsed = ipsResRead && ipsResRead.result ? JSON.parse(ipsResRead.result.contents[0].text) : null;
+    if (!caps.resources || !caps.prompts || resUris.length !== 3 || promNames.length !== 4 ||
+        !snapResRead.result || !ipsParsed || !ipsParsed.fiAndOutsideContext || !glosResRead.result ||
+        !brokerProm.result || !brokerProm.result.messages[0].content.text.includes('ticketSha256') ||
+        !sessionProm.result || !sessionProm.result.messages[0].content.text.includes('3500')) {
+      runtimeError = new Error('Wave A MCP resources/* or prompts/* verification failed');
+    }
+
+    const os = require('os');
+    const tmpSnapPath = path.join(os.tmpdir(), `pos_wavea_hotreload_${process.pid}_${Date.now()}.json`);
+    try {
+      const baseSnap = sandbox.exportLiveHouseholdMcpSnapshot({
+        accounts: [{ accountId: 'ACCT-TAX-01', accountName: 'Taxable 1', taxBucket: 'Taxable', phase0Cleared: true }],
+        holdings: [{ lotId: 'L1', accountId: 'ACCT-TAX-01', taxBucket: 'Taxable', ticker: 'VTI', slotId: 'EQ_US_CORE', shares: 100, price: 340, marketValue: 34000, costBasis: 30000 }],
+        txns: [],
+        asOfDate: '2027-01-10'
+      });
+      fs.writeFileSync(tmpSnapPath, JSON.stringify(baseSnap), 'utf8');
+      const hotMcp = createPortfolioOsMcpHandler({ rootDir, snapshotPath: tmpSnapPath });
+      const rBefore = JSON.parse(hotMcp({ jsonrpc: '2.0', id: 30, method: 'resources/read', params: { uri: 'portfolio-os://household/snapshot' } }).result.contents[0].text);
+      const nextSnap = sandbox.exportLiveHouseholdMcpSnapshot({
+        accounts: [
+          { accountId: 'ACCT-TAX-01', accountName: 'Taxable 1', taxBucket: 'Taxable', phase0Cleared: true },
+          { accountId: 'ACCT-ROTH-01', accountName: 'Roth 1', taxBucket: 'Tax-Free', phase0Cleared: true }
+        ],
+        holdings: [{ lotId: 'L1', accountId: 'ACCT-TAX-01', taxBucket: 'Taxable', ticker: 'VTI', slotId: 'EQ_US_CORE', shares: 100, price: 340, marketValue: 34000, costBasis: 30000 }],
+        txns: [],
+        asOfDate: '2027-01-11'
+      });
+      fs.writeFileSync(tmpSnapPath, JSON.stringify(nextSnap), 'utf8');
+      const futureTime = new Date(Date.now() + 5000);
+      fs.utimesSync(tmpSnapPath, futureTime, futureTime);
+      const rAfter = JSON.parse(hotMcp({ jsonrpc: '2.0', id: 31, method: 'resources/read', params: { uri: 'portfolio-os://household/snapshot' } }).result.contents[0].text);
+      if ((rBefore.accounts || []).length !== 1 || (rAfter.accounts || []).length !== 2 || rAfter.snapshotAsOf !== '2027-01-11') {
+        runtimeError = new Error(`Wave A MCP mtime hot-reload failed: before=${(rBefore.accounts || []).length}, after=${(rAfter.accounts || []).length}, asOf=${rAfter.snapshotAsOf}`);
+      }
+    } finally {
+      if (fs.existsSync(tmpSnapPath)) fs.unlinkSync(tmpSnapPath);
+    }
   }
 
   // Zero-PII Regex Gate across ALL src/*.js + core/engine_registry.js + mcp/*.js + evals + tracked markdown docs (strict synthetic allowlist)
@@ -348,7 +405,7 @@ try {
       if (ef.endsWith('.js') || ef.endsWith('.json')) checkFiles.push(path.join(evalsDir, ef));
     }
   }
-  for (const rel of ['README.md', 'CHANGELOG.md', '00_Governance_Docs/Stage4_Live_Trade_Execution_Runbook_v1.4.8.md', '01_Operating_Workbook/README_Workbook_Setup.md', 'docs/01_Getting_Started_&_Setup_Guide.md', 'docs/02_Operator_Playbook_&_SOPs.md', 'docs/03_Open_Source_Release_&_Privacy_Guide.md', 'docs/04_AI_Copilot_&_MCP_Guide.md', 'docs/05_Switching_From_Betterment_or_Wealthfront.md', 'docs/OPEN_SOURCE_QUICKSTART_AND_UPGRADE_GUIDE.md']) {
+  for (const rel of ['README.md', 'CHANGELOG.md', '00_Governance_Docs/Stage4_Live_Trade_Execution_Runbook_v1.4.8.md', '01_Operating_Workbook/README_Workbook_Setup.md', 'docs/01_Getting_Started_&_Setup_Guide.md', 'docs/02_Operator_Playbook_&_SOPs.md', 'docs/03_Open_Source_Release_&_Privacy_Guide.md', 'docs/04_AI_Copilot_&_MCP_Guide.md', 'docs/05_Switching_From_Betterment_or_Wealthfront.md', 'docs/06_AI_Wealth_Landscape_&_Architecture_Brief.md', 'docs/OPEN_SOURCE_QUICKSTART_AND_UPGRADE_GUIDE.md']) {
     const abs = path.join(rootDir, rel);
     if (fs.existsSync(abs)) checkFiles.push(abs);
   }

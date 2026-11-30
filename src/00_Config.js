@@ -12,7 +12,7 @@
 var __POS_UNIT_TEST_ISOLATION__ = false;
 
 const CONFIG = {
-  VERSION: '3.16.0',
+  VERSION: '3.17.0',
   SCHEMA_VERSION: 3,
   POLICY_VERSION: '1.4.8',
   LAST_UPDATED: '2026-11-30',
@@ -77,7 +77,7 @@ const CONFIG = {
     TAXABLE_REBALANCE_SOLVER: 'Tax-budgeted taxable rebalance solver',
     SURVIVOR_AND_SS_OPTIMIZER: 'Survivor & Social Security optimizer',
     CONCENTRATED_UNWIND_PLANNER: 'Concentrated position multi-year unwind',
-    RUN_CORE_TESTS: 'Run core acceptance suite (T1-T226)',
+    RUN_CORE_TESTS: 'Run core acceptance suite (T1-T234)',
     RUN_INGESTION_TESTS: 'Run ingestion acceptance tests (I-1 to I-12)',
     BUILD_RESET_WORKBOOK: 'Build / reset workbook structure'
   },
@@ -743,6 +743,167 @@ const CONFIG = {
         rothIraPhaseout: { mfj: [242000, 252000], single: [153000, 168000], hoh: [153000, 168000], mfs: [0, 10000] },
         tradIraDeductiblePhaseoutCovered: { mfj: [129000, 149000], single: [81000, 91000], hoh: [81000, 91000], mfs: [0, 10000] },
         tradIraDeductiblePhaseoutSpouseOnly: { mfj: [242000, 252000] }
+      },
+      states: {
+        AL: { ordRate: 0.0500, ltcgRate: 0.0500, topRate: 0.0500, treasuryExempt: true },
+        AK: { ordRate: 0.0000, ltcgRate: 0.0000, topRate: 0.0000, treasuryExempt: true },
+        AZ: { ordRate: 0.0250, ltcgRate: 0.0250, topRate: 0.0250, treasuryExempt: true },
+        AR: { ordRate: 0.0390, ltcgRate: 0.0195, topRate: 0.0390, treasuryExempt: true },
+        CA: { ordRate: 0.0930, ltcgRate: 0.0930, topRate: 0.1330, treasuryExempt: true },
+        CO: { ordRate: 0.0440, ltcgRate: 0.0440, topRate: 0.0440, treasuryExempt: true },
+        CT: { ordRate: 0.0550, ltcgRate: 0.0550, topRate: 0.0699, treasuryExempt: true },
+        DE: { ordRate: 0.0660, ltcgRate: 0.0660, topRate: 0.0660, treasuryExempt: true },
+        DC: { ordRate: 0.0850, ltcgRate: 0.0850, topRate: 0.1075, treasuryExempt: true },
+        FL: { ordRate: 0.0000, ltcgRate: 0.0000, topRate: 0.0000, treasuryExempt: true },
+        GA: { ordRate: 0.0519, ltcgRate: 0.0519, topRate: 0.0519, treasuryExempt: true },
+        HI: { ordRate: 0.0825, ltcgRate: 0.0725, topRate: 0.1100, treasuryExempt: true },
+        ID: { ordRate: 0.0530, ltcgRate: 0.0530, topRate: 0.0530, treasuryExempt: true },
+        IL: { ordRate: 0.0495, ltcgRate: 0.0495, topRate: 0.0495, treasuryExempt: true },
+        IN: { ordRate: 0.0295, ltcgRate: 0.0295, topRate: 0.0295, treasuryExempt: true },
+        IA: { ordRate: 0.0380, ltcgRate: 0.0380, topRate: 0.0380, treasuryExempt: true },
+        KS: { ordRate: 0.0558, ltcgRate: 0.0558, topRate: 0.0558, treasuryExempt: true },
+        KY: { ordRate: 0.0350, ltcgRate: 0.0350, topRate: 0.0350, treasuryExempt: true },
+        LA: { ordRate: 0.0300, ltcgRate: 0.0300, topRate: 0.0300, treasuryExempt: true },
+        ME: { ordRate: 0.0715, ltcgRate: 0.0715, topRate: 0.0715, treasuryExempt: true },
+        MD: { ordRate: 0.0500, ltcgRate: 0.0500, topRate: 0.0575, treasuryExempt: true },
+        MA: { ordRate: 0.0500, ltcgRate: 0.0500, topRate: 0.0900, treasuryExempt: true },
+        MI: { ordRate: 0.0425, ltcgRate: 0.0425, topRate: 0.0425, treasuryExempt: true },
+        MN: { ordRate: 0.0785, ltcgRate: 0.0785, topRate: 0.0985, treasuryExempt: true },
+        MS: { ordRate: 0.0400, ltcgRate: 0.0400, topRate: 0.0400, treasuryExempt: true },
+        MO: { ordRate: 0.0470, ltcgRate: 0.0470, topRate: 0.0470, treasuryExempt: true },
+        MT: { ordRate: 0.0590, ltcgRate: 0.0410, topRate: 0.0590, treasuryExempt: true },
+        NE: { ordRate: 0.0455, ltcgRate: 0.0455, topRate: 0.0455, treasuryExempt: true },
+        NV: { ordRate: 0.0000, ltcgRate: 0.0000, topRate: 0.0000, treasuryExempt: true },
+        NH: { ordRate: 0.0000, ltcgRate: 0.0000, topRate: 0.0000, treasuryExempt: true },
+        NJ: { ordRate: 0.0637, ltcgRate: 0.0637, topRate: 0.1075, treasuryExempt: true },
+        NM: { ordRate: 0.0490, ltcgRate: 0.0294, topRate: 0.0590, treasuryExempt: true },
+        NY: { ordRate: 0.0685, ltcgRate: 0.0685, topRate: 0.1090, treasuryExempt: true },
+        NC: { ordRate: 0.0399, ltcgRate: 0.0399, topRate: 0.0399, treasuryExempt: true },
+        ND: { ordRate: 0.0195, ltcgRate: 0.0117, topRate: 0.0250, treasuryExempt: true },
+        OH: { ordRate: 0.0275, ltcgRate: 0.0275, topRate: 0.0275, treasuryExempt: true },
+        OK: { ordRate: 0.0475, ltcgRate: 0.0475, topRate: 0.0475, treasuryExempt: true },
+        OR: { ordRate: 0.0875, ltcgRate: 0.0875, topRate: 0.0990, treasuryExempt: true },
+        PA: { ordRate: 0.0307, ltcgRate: 0.0307, topRate: 0.0307, treasuryExempt: true },
+        RI: { ordRate: 0.0475, ltcgRate: 0.0475, topRate: 0.0599, treasuryExempt: true },
+        SC: { ordRate: 0.0600, ltcgRate: 0.0336, topRate: 0.0600, treasuryExempt: true },
+        SD: { ordRate: 0.0000, ltcgRate: 0.0000, topRate: 0.0000, treasuryExempt: true },
+        TN: { ordRate: 0.0000, ltcgRate: 0.0000, topRate: 0.0000, treasuryExempt: true },
+        TX: { ordRate: 0.0000, ltcgRate: 0.0000, topRate: 0.0000, treasuryExempt: true },
+        UT: { ordRate: 0.0450, ltcgRate: 0.0450, topRate: 0.0450, treasuryExempt: true },
+        VT: { ordRate: 0.0660, ltcgRate: 0.0396, topRate: 0.0875, treasuryExempt: true },
+        VA: { ordRate: 0.0575, ltcgRate: 0.0575, topRate: 0.0575, treasuryExempt: true },
+        WA: { ordRate: 0.0000, ltcgRate: 0.0700, topRate: 0.0700, treasuryExempt: true },
+        WV: { ordRate: 0.0482, ltcgRate: 0.0482, topRate: 0.0482, treasuryExempt: true },
+        WI: { ordRate: 0.0530, ltcgRate: 0.0371, topRate: 0.0765, treasuryExempt: true },
+        WY: { ordRate: 0.0000, ltcgRate: 0.0000, topRate: 0.0000, treasuryExempt: true }
+      }
+    },
+    '2027': {
+      taxYear: 2027,
+      packId: 'US-2027.v1',
+      stateRateModel: 'SIMPLIFIED_FLAT_RATE',
+      citations: {
+        standardDeduction: 'IRS Rev. Proc. 2026-35 (2027 Inflation Adjustments, Basic & Aged 65+ Standard Deductions)',
+        ordinaryBrackets: 'IRC Sec. 1(j); IRS Rev. Proc. 2026-35 (2027 Federal Income Tax Rate Tables — MFJ/Single/MFS/HOH)',
+        ltcgBrackets: 'IRC Sec. 1(h) & Sec. 1411 NIIT; IRS Rev. Proc. 2026-35 (2027 Capital Gains & Qualified Dividends)',
+        sec199A: 'IRC Sec. 199A(d)(3); IRS Rev. Proc. 2026-35 (2027 Qualified Business Income Thresholds)',
+        retirementCaps: 'IRS Notice 2026-66 (§ 402(g) $25,500, § 415(c) $75,000, IRA $7,500/$1,100, QCD $114,000, § 414(v)(7) $155,000 Roth Catch-Up), SSA 2027 OASDI Base ($192,300), IRS Rev. Proc. 2026-24 (2027 HSA $4,500/$9,000 & HDHP Limits)',
+        cliffs: 'CMS 2027 Medicare Part B/D IRMAA Notice ($224k/$112k Tier 1), HHS 2026 FPL ($15,960 + $5,680/person) for 2027 Plan Year IRC § 36B ACA 400% FPL Cliff ($86,560 2-person)',
+        states: '31 U.S.C. § 3124 (US Treasury state tax exemption) & 2026-2027 Enacted State Revenue Simplified Flat/Top Marginal Schedules (50 US States + DC)'
+      },
+      standardDeduction: { mfj: 33200, single: 16600, mfs: 16600, hoh: 24925 },
+      senior65AddOnPerPerson: { mfj: 1700, single: 2100, hoh: 2100, mfs: 1700 },
+      ordinaryBrackets: {
+        mfj: [
+          { upTo: 25600, rate: 0.10 },
+          { upTo: 104050, rate: 0.12 },
+          { upTo: 218250, rate: 0.22 },
+          { upTo: 416650, rate: 0.24 },
+          { upTo: 529100, rate: 0.32 },
+          { upTo: 793650, rate: 0.35 },
+          { upTo: null, rate: 0.37 }
+        ],
+        single: [
+          { upTo: 12800, rate: 0.10 },
+          { upTo: 52025, rate: 0.12 },
+          { upTo: 109125, rate: 0.22 },
+          { upTo: 208325, rate: 0.24 },
+          { upTo: 264550, rate: 0.32 },
+          { upTo: 661375, rate: 0.35 },
+          { upTo: null, rate: 0.37 }
+        ],
+        mfs: [
+          { upTo: 12800, rate: 0.10 },
+          { upTo: 52025, rate: 0.12 },
+          { upTo: 109125, rate: 0.22 },
+          { upTo: 208325, rate: 0.24 },
+          { upTo: 264550, rate: 0.32 },
+          { upTo: 396825, rate: 0.35 },
+          { upTo: null, rate: 0.37 }
+        ],
+        hoh: [
+          { upTo: 18250, rate: 0.10 },
+          { upTo: 69650, rate: 0.12 },
+          { upTo: 109100, rate: 0.22 },
+          { upTo: 208300, rate: 0.24 },
+          { upTo: 264550, rate: 0.32 },
+          { upTo: 661350, rate: 0.35 },
+          { upTo: null, rate: 0.37 }
+        ]
+      },
+      ltcgBrackets: {
+        mfj: [
+          { upTo: 102100, rate: 0.00 },
+          { upTo: 633600, rate: 0.15 },
+          { upTo: null, rate: 0.20 }
+        ],
+        single: [
+          { upTo: 51050, rate: 0.00 },
+          { upTo: 563200, rate: 0.15 },
+          { upTo: null, rate: 0.20 }
+        ],
+        mfs: [
+          { upTo: 51050, rate: 0.00 },
+          { upTo: 316800, rate: 0.15 },
+          { upTo: null, rate: 0.20 }
+        ],
+        hoh: [
+          { upTo: 68350, rate: 0.00 },
+          { upTo: 598400, rate: 0.15 },
+          { upTo: null, rate: 0.20 }
+        ]
+      },
+      niit: { rate: 0.038, threshold: { mfj: 250000, single: 200000, mfs: 125000, hoh: 200000 } },
+      sec199A: {
+        sstbStart: { mfj: 416600, single: 208300, mfs: 208325, hoh: 208300 },
+        sstbEnd: { mfj: 566600, single: 283300, mfs: 283325, hoh: 283300 }
+      },
+      retirementCaps: {
+        elective402g: 25500,
+        catchUp50: 8500,
+        superCatchUp60To63: 11750,
+        definedContribution415c: 75000,
+        iraLimit: 7500,
+        iraCatchUp50: 1100,
+        hsaFamily: 9000,
+        hsaSelf: 4500,
+        hsaCatchUp55: 1000,
+        qcdPerPerson: 114000,
+        oasdiWageBase: 192300,
+        rothCatchUpWageThreshold: 155000,
+        hdhpMinDeductible: { self: 1750, family: 3500 },
+        hdhpMaxOop: { self: 8700, family: 17400 }
+      },
+      cliffs: {
+        irmaaTier1Magi: { mfj: 224000, single: 112000, hoh: 112000, mfs: 112000 },
+        fpl100BaseConus: 15960,
+        fpl100PerAdditionalPerson: 5680,
+        aca400Fpl2PersonConus: 86560,
+        charitableAgiFloorPct: 0.005,
+        charitableMaxBenefitRate: 0.35,
+        rothIraPhaseout: { mfj: [250000, 260000], single: [158000, 173000], hoh: [158000, 173000], mfs: [0, 10000] },
+        tradIraDeductiblePhaseoutCovered: { mfj: [133000, 153000], single: [83000, 93000], hoh: [83000, 93000], mfs: [0, 10000] },
+        tradIraDeductiblePhaseoutSpouseOnly: { mfj: [250000, 260000] }
       },
       states: {
         AL: { ordRate: 0.0500, ltcgRate: 0.0500, topRate: 0.0500, treasuryExempt: true },
@@ -1808,10 +1969,10 @@ function loadPolicyParams(ssOrOverride, explicitOverrideMap) {
           for (const r of rows) {
             const key = String(r[0] || '').trim();
             const val = r[1];
-            if (key && Object.prototype.hasOwnProperty.call(map, key) && val !== '' && val !== null && val !== undefined) {
+            if (key && (Object.prototype.hasOwnProperty.call(map, key) || /^FI_TARGET_(?:LEAN|BASE|STRESS|BENCHMARK|TAIL)_USD$/.test(key)) && val !== '' && val !== null && val !== undefined) {
               if (typeof map[key] === 'boolean') {
                 map[key] = (val === true || String(val).trim().toUpperCase() === 'TRUE');
-              } else if (typeof map[key] === 'number') {
+              } else if (typeof map[key] === 'number' || /^FI_TARGET_(?:LEAN|BASE|STRESS|BENCHMARK|TAIL)_USD$/.test(key)) {
                 const n = parseFloat(val);
                 if (!isNaN(n)) map[key] = n;
               } else if (val instanceof Date && !isNaN(val.getTime())) {
@@ -3357,6 +3518,87 @@ function resolvePlannerInputs(plannerId, providedValues, options) {
     badge: (isDemo || assumed.length > 0) ? 'Example numbers' : ''
   };
 }
+
+function _fmtMillionsLabel(valUsd) {
+  const n = Math.max(0, parseFloat(valUsd) || 0);
+  if (n >= 1000000) return `$${(n / 1000000).toFixed(2)}M`;
+  return `$${Math.round(n / 1000)}k`;
+}
+
+/**
+ * OSS-10: Resolves household Financial Independence (FI) capital targets & optional outside
+ * net-worth / cashflow metadata (strictly excluded from ETF weights & trade ticket math).
+ */
+function resolveHouseholdFiAndOutsideContext(options) {
+  const o = options || {};
+  const hh = o.householdConfig || (typeof getEffectiveHouseholdConfig === 'function' ? getEffectiveHouseholdConfig() : CONFIG.HOUSEHOLD_CONFIG) || {};
+  const pol = o.policyParams || ((o.ss && typeof loadPolicyParams === 'function') ? loadPolicyParams(o.ss) : {}) || {};
+
+  const spendingUsd = Math.max(0, parseFloat(hh.annualSpendingNeedUsd) || 0);
+  let defaults;
+  if (spendingUsd > 0) {
+    const baseFromSpend = Math.round(spendingUsd * 25);
+    defaults = {
+      leanUsd: Math.round(baseFromSpend * 0.80),
+      baseUsd: baseFromSpend,
+      stressUsd: Math.round(baseFromSpend * 1.08),
+      benchmarkUsd: Math.round(baseFromSpend * 1.15),
+      tailUsd: Math.round(baseFromSpend * 1.33)
+    };
+  } else {
+    defaults = {
+      leanUsd: 2000000,
+      baseUsd: 2500000,
+      stressUsd: 2750000,
+      benchmarkUsd: 3000000,
+      tailUsd: 3500000
+    };
+  }
+
+  const hhFi = hh.fiTargets && typeof hh.fiTargets === 'object' ? hh.fiTargets : {};
+  const explicitBase = Math.max(0, parseFloat(pol.FI_TARGET_BASE_USD !== undefined ? pol.FI_TARGET_BASE_USD : hh.fiTargetBaseUsd) || 0);
+  if (explicitBase > 0 && !hhFi.leanUsd) defaults.leanUsd = Math.round(explicitBase * 0.80);
+  if (explicitBase > 0) defaults.baseUsd = Math.round(explicitBase);
+  if (explicitBase > 0 && !hhFi.stressUsd) defaults.stressUsd = Math.round(explicitBase * 1.08);
+  if (explicitBase > 0 && !hhFi.benchmarkUsd && !(parseFloat(pol.FI_TARGET_BENCHMARK_USD) > 0)) defaults.benchmarkUsd = Math.round(explicitBase * 1.15);
+  if (explicitBase > 0 && !hhFi.tailUsd) defaults.tailUsd = Math.round(explicitBase * 1.33);
+
+  const pick = (polKey, hhVal, fallback) => {
+    const pv = parseFloat(pol[polKey]);
+    if (isFinite(pv) && pv > 0) return Math.round(pv);
+    const hv = parseFloat(hhVal);
+    if (isFinite(hv) && hv > 0) return Math.round(hv);
+    return Math.round(fallback);
+  };
+
+  const fiTargets = {
+    leanUsd: pick('FI_TARGET_LEAN_USD', hhFi.leanUsd, defaults.leanUsd),
+    baseUsd: pick('FI_TARGET_BASE_USD', hhFi.baseUsd, defaults.baseUsd),
+    stressUsd: pick('FI_TARGET_STRESS_USD', hhFi.stressUsd, defaults.stressUsd),
+    benchmarkUsd: pick('FI_TARGET_BENCHMARK_USD', hhFi.benchmarkUsd, defaults.benchmarkUsd),
+    tailUsd: pick('FI_TARGET_TAIL_USD', hhFi.tailUsd, defaults.tailUsd)
+  };
+  const labels = {
+    leanShort: _fmtMillionsLabel(fiTargets.leanUsd),
+    baseShort: _fmtMillionsLabel(fiTargets.baseUsd),
+    stressShort: _fmtMillionsLabel(fiTargets.stressUsd),
+    benchmarkShort: _fmtMillionsLabel(fiTargets.benchmarkUsd),
+    tailShort: _fmtMillionsLabel(fiTargets.tailUsd)
+  };
+
+  const outObj = hh.outsideAssetsAndCashflow && typeof hh.outsideAssetsAndCashflow === 'object' ? hh.outsideAssetsAndCashflow : {};
+  const outsideNetWorthUsd = Number(Math.max(0, parseFloat(outObj.outsideNetWorthUsd !== undefined ? outObj.outsideNetWorthUsd : hh.outsideNetWorthUsd) || 0).toFixed(2));
+  const monthlySurplusTargetUsd = Number(Math.max(0, parseFloat(outObj.monthlySurplusTargetUsd !== undefined ? outObj.monthlySurplusTargetUsd : hh.monthlySurplusTargetUsd) || 0).toFixed(2));
+
+  return {
+    fiTargets,
+    labels,
+    outsideNetWorthUsd,
+    monthlySurplusTargetUsd,
+    tradeEngineExcluded: true
+  };
+}
+
 
 
 

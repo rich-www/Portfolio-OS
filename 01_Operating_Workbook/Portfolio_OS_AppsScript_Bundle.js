@@ -13,7 +13,7 @@
 var __POS_UNIT_TEST_ISOLATION__ = false;
 
 const CONFIG = {
-  VERSION: '3.16.0',
+  VERSION: '3.17.0',
   SCHEMA_VERSION: 3,
   POLICY_VERSION: '1.4.8',
   LAST_UPDATED: '2026-11-30',
@@ -78,7 +78,7 @@ const CONFIG = {
     TAXABLE_REBALANCE_SOLVER: 'Tax-budgeted taxable rebalance solver',
     SURVIVOR_AND_SS_OPTIMIZER: 'Survivor & Social Security optimizer',
     CONCENTRATED_UNWIND_PLANNER: 'Concentrated position multi-year unwind',
-    RUN_CORE_TESTS: 'Run core acceptance suite (T1-T226)',
+    RUN_CORE_TESTS: 'Run core acceptance suite (T1-T234)',
     RUN_INGESTION_TESTS: 'Run ingestion acceptance tests (I-1 to I-12)',
     BUILD_RESET_WORKBOOK: 'Build / reset workbook structure'
   },
@@ -744,6 +744,167 @@ const CONFIG = {
         rothIraPhaseout: { mfj: [242000, 252000], single: [153000, 168000], hoh: [153000, 168000], mfs: [0, 10000] },
         tradIraDeductiblePhaseoutCovered: { mfj: [129000, 149000], single: [81000, 91000], hoh: [81000, 91000], mfs: [0, 10000] },
         tradIraDeductiblePhaseoutSpouseOnly: { mfj: [242000, 252000] }
+      },
+      states: {
+        AL: { ordRate: 0.0500, ltcgRate: 0.0500, topRate: 0.0500, treasuryExempt: true },
+        AK: { ordRate: 0.0000, ltcgRate: 0.0000, topRate: 0.0000, treasuryExempt: true },
+        AZ: { ordRate: 0.0250, ltcgRate: 0.0250, topRate: 0.0250, treasuryExempt: true },
+        AR: { ordRate: 0.0390, ltcgRate: 0.0195, topRate: 0.0390, treasuryExempt: true },
+        CA: { ordRate: 0.0930, ltcgRate: 0.0930, topRate: 0.1330, treasuryExempt: true },
+        CO: { ordRate: 0.0440, ltcgRate: 0.0440, topRate: 0.0440, treasuryExempt: true },
+        CT: { ordRate: 0.0550, ltcgRate: 0.0550, topRate: 0.0699, treasuryExempt: true },
+        DE: { ordRate: 0.0660, ltcgRate: 0.0660, topRate: 0.0660, treasuryExempt: true },
+        DC: { ordRate: 0.0850, ltcgRate: 0.0850, topRate: 0.1075, treasuryExempt: true },
+        FL: { ordRate: 0.0000, ltcgRate: 0.0000, topRate: 0.0000, treasuryExempt: true },
+        GA: { ordRate: 0.0519, ltcgRate: 0.0519, topRate: 0.0519, treasuryExempt: true },
+        HI: { ordRate: 0.0825, ltcgRate: 0.0725, topRate: 0.1100, treasuryExempt: true },
+        ID: { ordRate: 0.0530, ltcgRate: 0.0530, topRate: 0.0530, treasuryExempt: true },
+        IL: { ordRate: 0.0495, ltcgRate: 0.0495, topRate: 0.0495, treasuryExempt: true },
+        IN: { ordRate: 0.0295, ltcgRate: 0.0295, topRate: 0.0295, treasuryExempt: true },
+        IA: { ordRate: 0.0380, ltcgRate: 0.0380, topRate: 0.0380, treasuryExempt: true },
+        KS: { ordRate: 0.0558, ltcgRate: 0.0558, topRate: 0.0558, treasuryExempt: true },
+        KY: { ordRate: 0.0350, ltcgRate: 0.0350, topRate: 0.0350, treasuryExempt: true },
+        LA: { ordRate: 0.0300, ltcgRate: 0.0300, topRate: 0.0300, treasuryExempt: true },
+        ME: { ordRate: 0.0715, ltcgRate: 0.0715, topRate: 0.0715, treasuryExempt: true },
+        MD: { ordRate: 0.0500, ltcgRate: 0.0500, topRate: 0.0575, treasuryExempt: true },
+        MA: { ordRate: 0.0500, ltcgRate: 0.0500, topRate: 0.0900, treasuryExempt: true },
+        MI: { ordRate: 0.0425, ltcgRate: 0.0425, topRate: 0.0425, treasuryExempt: true },
+        MN: { ordRate: 0.0785, ltcgRate: 0.0785, topRate: 0.0985, treasuryExempt: true },
+        MS: { ordRate: 0.0400, ltcgRate: 0.0400, topRate: 0.0400, treasuryExempt: true },
+        MO: { ordRate: 0.0470, ltcgRate: 0.0470, topRate: 0.0470, treasuryExempt: true },
+        MT: { ordRate: 0.0590, ltcgRate: 0.0410, topRate: 0.0590, treasuryExempt: true },
+        NE: { ordRate: 0.0455, ltcgRate: 0.0455, topRate: 0.0455, treasuryExempt: true },
+        NV: { ordRate: 0.0000, ltcgRate: 0.0000, topRate: 0.0000, treasuryExempt: true },
+        NH: { ordRate: 0.0000, ltcgRate: 0.0000, topRate: 0.0000, treasuryExempt: true },
+        NJ: { ordRate: 0.0637, ltcgRate: 0.0637, topRate: 0.1075, treasuryExempt: true },
+        NM: { ordRate: 0.0490, ltcgRate: 0.0294, topRate: 0.0590, treasuryExempt: true },
+        NY: { ordRate: 0.0685, ltcgRate: 0.0685, topRate: 0.1090, treasuryExempt: true },
+        NC: { ordRate: 0.0399, ltcgRate: 0.0399, topRate: 0.0399, treasuryExempt: true },
+        ND: { ordRate: 0.0195, ltcgRate: 0.0117, topRate: 0.0250, treasuryExempt: true },
+        OH: { ordRate: 0.0275, ltcgRate: 0.0275, topRate: 0.0275, treasuryExempt: true },
+        OK: { ordRate: 0.0475, ltcgRate: 0.0475, topRate: 0.0475, treasuryExempt: true },
+        OR: { ordRate: 0.0875, ltcgRate: 0.0875, topRate: 0.0990, treasuryExempt: true },
+        PA: { ordRate: 0.0307, ltcgRate: 0.0307, topRate: 0.0307, treasuryExempt: true },
+        RI: { ordRate: 0.0475, ltcgRate: 0.0475, topRate: 0.0599, treasuryExempt: true },
+        SC: { ordRate: 0.0600, ltcgRate: 0.0336, topRate: 0.0600, treasuryExempt: true },
+        SD: { ordRate: 0.0000, ltcgRate: 0.0000, topRate: 0.0000, treasuryExempt: true },
+        TN: { ordRate: 0.0000, ltcgRate: 0.0000, topRate: 0.0000, treasuryExempt: true },
+        TX: { ordRate: 0.0000, ltcgRate: 0.0000, topRate: 0.0000, treasuryExempt: true },
+        UT: { ordRate: 0.0450, ltcgRate: 0.0450, topRate: 0.0450, treasuryExempt: true },
+        VT: { ordRate: 0.0660, ltcgRate: 0.0396, topRate: 0.0875, treasuryExempt: true },
+        VA: { ordRate: 0.0575, ltcgRate: 0.0575, topRate: 0.0575, treasuryExempt: true },
+        WA: { ordRate: 0.0000, ltcgRate: 0.0700, topRate: 0.0700, treasuryExempt: true },
+        WV: { ordRate: 0.0482, ltcgRate: 0.0482, topRate: 0.0482, treasuryExempt: true },
+        WI: { ordRate: 0.0530, ltcgRate: 0.0371, topRate: 0.0765, treasuryExempt: true },
+        WY: { ordRate: 0.0000, ltcgRate: 0.0000, topRate: 0.0000, treasuryExempt: true }
+      }
+    },
+    '2027': {
+      taxYear: 2027,
+      packId: 'US-2027.v1',
+      stateRateModel: 'SIMPLIFIED_FLAT_RATE',
+      citations: {
+        standardDeduction: 'IRS Rev. Proc. 2026-35 (2027 Inflation Adjustments, Basic & Aged 65+ Standard Deductions)',
+        ordinaryBrackets: 'IRC Sec. 1(j); IRS Rev. Proc. 2026-35 (2027 Federal Income Tax Rate Tables — MFJ/Single/MFS/HOH)',
+        ltcgBrackets: 'IRC Sec. 1(h) & Sec. 1411 NIIT; IRS Rev. Proc. 2026-35 (2027 Capital Gains & Qualified Dividends)',
+        sec199A: 'IRC Sec. 199A(d)(3); IRS Rev. Proc. 2026-35 (2027 Qualified Business Income Thresholds)',
+        retirementCaps: 'IRS Notice 2026-66 (§ 402(g) $25,500, § 415(c) $75,000, IRA $7,500/$1,100, QCD $114,000, § 414(v)(7) $155,000 Roth Catch-Up), SSA 2027 OASDI Base ($192,300), IRS Rev. Proc. 2026-24 (2027 HSA $4,500/$9,000 & HDHP Limits)',
+        cliffs: 'CMS 2027 Medicare Part B/D IRMAA Notice ($224k/$112k Tier 1), HHS 2026 FPL ($15,960 + $5,680/person) for 2027 Plan Year IRC § 36B ACA 400% FPL Cliff ($86,560 2-person)',
+        states: '31 U.S.C. § 3124 (US Treasury state tax exemption) & 2026-2027 Enacted State Revenue Simplified Flat/Top Marginal Schedules (50 US States + DC)'
+      },
+      standardDeduction: { mfj: 33200, single: 16600, mfs: 16600, hoh: 24925 },
+      senior65AddOnPerPerson: { mfj: 1700, single: 2100, hoh: 2100, mfs: 1700 },
+      ordinaryBrackets: {
+        mfj: [
+          { upTo: 25600, rate: 0.10 },
+          { upTo: 104050, rate: 0.12 },
+          { upTo: 218250, rate: 0.22 },
+          { upTo: 416650, rate: 0.24 },
+          { upTo: 529100, rate: 0.32 },
+          { upTo: 793650, rate: 0.35 },
+          { upTo: null, rate: 0.37 }
+        ],
+        single: [
+          { upTo: 12800, rate: 0.10 },
+          { upTo: 52025, rate: 0.12 },
+          { upTo: 109125, rate: 0.22 },
+          { upTo: 208325, rate: 0.24 },
+          { upTo: 264550, rate: 0.32 },
+          { upTo: 661375, rate: 0.35 },
+          { upTo: null, rate: 0.37 }
+        ],
+        mfs: [
+          { upTo: 12800, rate: 0.10 },
+          { upTo: 52025, rate: 0.12 },
+          { upTo: 109125, rate: 0.22 },
+          { upTo: 208325, rate: 0.24 },
+          { upTo: 264550, rate: 0.32 },
+          { upTo: 396825, rate: 0.35 },
+          { upTo: null, rate: 0.37 }
+        ],
+        hoh: [
+          { upTo: 18250, rate: 0.10 },
+          { upTo: 69650, rate: 0.12 },
+          { upTo: 109100, rate: 0.22 },
+          { upTo: 208300, rate: 0.24 },
+          { upTo: 264550, rate: 0.32 },
+          { upTo: 661350, rate: 0.35 },
+          { upTo: null, rate: 0.37 }
+        ]
+      },
+      ltcgBrackets: {
+        mfj: [
+          { upTo: 102100, rate: 0.00 },
+          { upTo: 633600, rate: 0.15 },
+          { upTo: null, rate: 0.20 }
+        ],
+        single: [
+          { upTo: 51050, rate: 0.00 },
+          { upTo: 563200, rate: 0.15 },
+          { upTo: null, rate: 0.20 }
+        ],
+        mfs: [
+          { upTo: 51050, rate: 0.00 },
+          { upTo: 316800, rate: 0.15 },
+          { upTo: null, rate: 0.20 }
+        ],
+        hoh: [
+          { upTo: 68350, rate: 0.00 },
+          { upTo: 598400, rate: 0.15 },
+          { upTo: null, rate: 0.20 }
+        ]
+      },
+      niit: { rate: 0.038, threshold: { mfj: 250000, single: 200000, mfs: 125000, hoh: 200000 } },
+      sec199A: {
+        sstbStart: { mfj: 416600, single: 208300, mfs: 208325, hoh: 208300 },
+        sstbEnd: { mfj: 566600, single: 283300, mfs: 283325, hoh: 283300 }
+      },
+      retirementCaps: {
+        elective402g: 25500,
+        catchUp50: 8500,
+        superCatchUp60To63: 11750,
+        definedContribution415c: 75000,
+        iraLimit: 7500,
+        iraCatchUp50: 1100,
+        hsaFamily: 9000,
+        hsaSelf: 4500,
+        hsaCatchUp55: 1000,
+        qcdPerPerson: 114000,
+        oasdiWageBase: 192300,
+        rothCatchUpWageThreshold: 155000,
+        hdhpMinDeductible: { self: 1750, family: 3500 },
+        hdhpMaxOop: { self: 8700, family: 17400 }
+      },
+      cliffs: {
+        irmaaTier1Magi: { mfj: 224000, single: 112000, hoh: 112000, mfs: 112000 },
+        fpl100BaseConus: 15960,
+        fpl100PerAdditionalPerson: 5680,
+        aca400Fpl2PersonConus: 86560,
+        charitableAgiFloorPct: 0.005,
+        charitableMaxBenefitRate: 0.35,
+        rothIraPhaseout: { mfj: [250000, 260000], single: [158000, 173000], hoh: [158000, 173000], mfs: [0, 10000] },
+        tradIraDeductiblePhaseoutCovered: { mfj: [133000, 153000], single: [83000, 93000], hoh: [83000, 93000], mfs: [0, 10000] },
+        tradIraDeductiblePhaseoutSpouseOnly: { mfj: [250000, 260000] }
       },
       states: {
         AL: { ordRate: 0.0500, ltcgRate: 0.0500, topRate: 0.0500, treasuryExempt: true },
@@ -1809,10 +1970,10 @@ function loadPolicyParams(ssOrOverride, explicitOverrideMap) {
           for (const r of rows) {
             const key = String(r[0] || '').trim();
             const val = r[1];
-            if (key && Object.prototype.hasOwnProperty.call(map, key) && val !== '' && val !== null && val !== undefined) {
+            if (key && (Object.prototype.hasOwnProperty.call(map, key) || /^FI_TARGET_(?:LEAN|BASE|STRESS|BENCHMARK|TAIL)_USD$/.test(key)) && val !== '' && val !== null && val !== undefined) {
               if (typeof map[key] === 'boolean') {
                 map[key] = (val === true || String(val).trim().toUpperCase() === 'TRUE');
-              } else if (typeof map[key] === 'number') {
+              } else if (typeof map[key] === 'number' || /^FI_TARGET_(?:LEAN|BASE|STRESS|BENCHMARK|TAIL)_USD$/.test(key)) {
                 const n = parseFloat(val);
                 if (!isNaN(n)) map[key] = n;
               } else if (val instanceof Date && !isNaN(val.getTime())) {
@@ -3359,6 +3520,87 @@ function resolvePlannerInputs(plannerId, providedValues, options) {
   };
 }
 
+function _fmtMillionsLabel(valUsd) {
+  const n = Math.max(0, parseFloat(valUsd) || 0);
+  if (n >= 1000000) return `$${(n / 1000000).toFixed(2)}M`;
+  return `$${Math.round(n / 1000)}k`;
+}
+
+/**
+ * OSS-10: Resolves household Financial Independence (FI) capital targets & optional outside
+ * net-worth / cashflow metadata (strictly excluded from ETF weights & trade ticket math).
+ */
+function resolveHouseholdFiAndOutsideContext(options) {
+  const o = options || {};
+  const hh = o.householdConfig || (typeof getEffectiveHouseholdConfig === 'function' ? getEffectiveHouseholdConfig() : CONFIG.HOUSEHOLD_CONFIG) || {};
+  const pol = o.policyParams || ((o.ss && typeof loadPolicyParams === 'function') ? loadPolicyParams(o.ss) : {}) || {};
+
+  const spendingUsd = Math.max(0, parseFloat(hh.annualSpendingNeedUsd) || 0);
+  let defaults;
+  if (spendingUsd > 0) {
+    const baseFromSpend = Math.round(spendingUsd * 25);
+    defaults = {
+      leanUsd: Math.round(baseFromSpend * 0.80),
+      baseUsd: baseFromSpend,
+      stressUsd: Math.round(baseFromSpend * 1.08),
+      benchmarkUsd: Math.round(baseFromSpend * 1.15),
+      tailUsd: Math.round(baseFromSpend * 1.33)
+    };
+  } else {
+    defaults = {
+      leanUsd: 2000000,
+      baseUsd: 2500000,
+      stressUsd: 2750000,
+      benchmarkUsd: 3000000,
+      tailUsd: 3500000
+    };
+  }
+
+  const hhFi = hh.fiTargets && typeof hh.fiTargets === 'object' ? hh.fiTargets : {};
+  const explicitBase = Math.max(0, parseFloat(pol.FI_TARGET_BASE_USD !== undefined ? pol.FI_TARGET_BASE_USD : hh.fiTargetBaseUsd) || 0);
+  if (explicitBase > 0 && !hhFi.leanUsd) defaults.leanUsd = Math.round(explicitBase * 0.80);
+  if (explicitBase > 0) defaults.baseUsd = Math.round(explicitBase);
+  if (explicitBase > 0 && !hhFi.stressUsd) defaults.stressUsd = Math.round(explicitBase * 1.08);
+  if (explicitBase > 0 && !hhFi.benchmarkUsd && !(parseFloat(pol.FI_TARGET_BENCHMARK_USD) > 0)) defaults.benchmarkUsd = Math.round(explicitBase * 1.15);
+  if (explicitBase > 0 && !hhFi.tailUsd) defaults.tailUsd = Math.round(explicitBase * 1.33);
+
+  const pick = (polKey, hhVal, fallback) => {
+    const pv = parseFloat(pol[polKey]);
+    if (isFinite(pv) && pv > 0) return Math.round(pv);
+    const hv = parseFloat(hhVal);
+    if (isFinite(hv) && hv > 0) return Math.round(hv);
+    return Math.round(fallback);
+  };
+
+  const fiTargets = {
+    leanUsd: pick('FI_TARGET_LEAN_USD', hhFi.leanUsd, defaults.leanUsd),
+    baseUsd: pick('FI_TARGET_BASE_USD', hhFi.baseUsd, defaults.baseUsd),
+    stressUsd: pick('FI_TARGET_STRESS_USD', hhFi.stressUsd, defaults.stressUsd),
+    benchmarkUsd: pick('FI_TARGET_BENCHMARK_USD', hhFi.benchmarkUsd, defaults.benchmarkUsd),
+    tailUsd: pick('FI_TARGET_TAIL_USD', hhFi.tailUsd, defaults.tailUsd)
+  };
+  const labels = {
+    leanShort: _fmtMillionsLabel(fiTargets.leanUsd),
+    baseShort: _fmtMillionsLabel(fiTargets.baseUsd),
+    stressShort: _fmtMillionsLabel(fiTargets.stressUsd),
+    benchmarkShort: _fmtMillionsLabel(fiTargets.benchmarkUsd),
+    tailShort: _fmtMillionsLabel(fiTargets.tailUsd)
+  };
+
+  const outObj = hh.outsideAssetsAndCashflow && typeof hh.outsideAssetsAndCashflow === 'object' ? hh.outsideAssetsAndCashflow : {};
+  const outsideNetWorthUsd = Number(Math.max(0, parseFloat(outObj.outsideNetWorthUsd !== undefined ? outObj.outsideNetWorthUsd : hh.outsideNetWorthUsd) || 0).toFixed(2));
+  const monthlySurplusTargetUsd = Number(Math.max(0, parseFloat(outObj.monthlySurplusTargetUsd !== undefined ? outObj.monthlySurplusTargetUsd : hh.monthlySurplusTargetUsd) || 0).toFixed(2));
+
+  return {
+    fiTargets,
+    labels,
+    outsideNetWorthUsd,
+    monthlySurplusTargetUsd,
+    tradeEngineExcluded: true
+  };
+}
+
+
 
 
 
@@ -4363,8 +4605,12 @@ function _buildExecutiveDashboardTab(sheet, rolesOverride) {
     .setBackground('#1b365d').setFontColor('#ffffff').setFontWeight('bold').setFontSize(11).setHorizontalAlignment('center');
   sheet.setRowHeight(24, 24);
 
+  const fiCtx = typeof resolveHouseholdFiAndOutsideContext === 'function'
+    ? resolveHouseholdFiAndOutsideContext({ ss: sheet.getParent ? sheet.getParent() : null })
+    : { fiTargets: { leanUsd: 2000000, baseUsd: 2500000, stressUsd: 2750000, benchmarkUsd: 3000000, tailUsd: 3500000 }, labels: { leanShort: '$2.00M', baseShort: '$2.50M', stressShort: '$2.75M', benchmarkShort: '$3.00M', tailShort: '$3.50M' }, outsideNetWorthUsd: 0 };
+  const outsideSeg = fiCtx.outsideNetWorthUsd > 0 ? ` & " | Outside: " & TEXT(${Math.round(fiCtx.outsideNetWorthUsd)},"$#,##0")` : '';
   sheet.getRange('A25:C26').merge().setFormula(
-    '="ALL-IN LIQUID NET WORTH: " & TEXT(F18+F20+F21, "$#,##0") & CHAR(10) & "Core: " & TEXT(F18,"$#,##0") & " | Emerg: " & TEXT(F20,"$#,##0") & " | Sat: " & TEXT(F21,"$#,##0")'
+    '="ALL-IN LIQUID NET WORTH: " & TEXT(F18+F20+F21, "$#,##0")' + outsideSeg + ' & CHAR(10) & "Core: " & TEXT(F18,"$#,##0") & " | Emerg: " & TEXT(F20,"$#,##0") & " | Sat: " & TEXT(F21,"$#,##0")'
   ).setBackground('#f0f4f8').setFontWeight('bold').setHorizontalAlignment('center').setVerticalAlignment('middle');
 
   sheet.getRange('D25:F26').merge().setFormula(
@@ -4372,7 +4618,7 @@ function _buildExecutiveDashboardTab(sheet, rolesOverride) {
   ).setBackground('#f0f4f8').setFontWeight('bold').setHorizontalAlignment('center').setVerticalAlignment('middle');
 
   sheet.getRange('G25:J26').merge().setFormula(
-    `="TAXABLE BASIS: " & TEXT(${tb.basis}, "$#,##0") & " | NET UNREALIZED G/L: " & TEXT(${tb.gain}-${tb.loss}, "+$#,##0;-$#,##0;$0") & CHAR(10) & "FI FUNDED: " & TEXT(F18/3566000, "0.0%") & " Ref ($3.57M) | " & TEXT(F18/4326000, "0.0%") & " Base ($4.33M) | " & TEXT(F18/5000000, "0.0%") & " Bench ($5.0M)"`
+    `="TAXABLE BASIS: " & TEXT(${tb.basis}, "$#,##0") & " | NET UNREALIZED G/L: " & TEXT(${tb.gain}-${tb.loss}, "+$#,##0;-$#,##0;$0") & CHAR(10) & "FI FUNDED: " & TEXT(F18/${fiCtx.fiTargets.leanUsd}, "0.0%") & " Lean (${fiCtx.labels.leanShort}) | " & TEXT(F18/${fiCtx.fiTargets.baseUsd}, "0.0%") & " Base (${fiCtx.labels.baseShort}) | " & TEXT(F18/${fiCtx.fiTargets.benchmarkUsd}, "0.0%") & " Bench (${fiCtx.labels.benchmarkShort})"`
   ).setBackground('#f0f4f8').setFontWeight('bold').setHorizontalAlignment('center').setVerticalAlignment('middle');
 
   sheet.getRange('A27:C27').merge().setFormula(
@@ -4404,6 +4650,9 @@ function _buildDashboardCharts(sheet) {
   sheet.setRowHeights(30, 65, 21);
 
   const ss = sheet.getParent ? sheet.getParent() : null;
+  const fiCtx = typeof resolveHouseholdFiAndOutsideContext === 'function'
+    ? resolveHouseholdFiAndOutsideContext({ ss })
+    : { fiTargets: { leanUsd: 2000000, baseUsd: 2500000, stressUsd: 2750000, benchmarkUsd: 3000000, tailUsd: 3500000 }, labels: { leanShort: '$2.00M', baseShort: '$2.50M', stressShort: '$2.75M', benchmarkShort: '$3.00M', tailShort: '$3.50M' } };
   const acctMaster = "'02_Accounts_Master'";
   const hLots = "'03_Holdings_&_Lots'";
   const mstar = (typeof getMorningstarCategoryMapping === 'function')
@@ -4534,11 +4783,11 @@ function _buildDashboardCharts(sheet) {
   const g5 = t8Start + 5;
   sheet.getRange(t8Start, 1, 6, 3).setValues([
     ['FI Scenario Goal', 'Funded %', 'Remaining %'],
-    ['Reference (100% SS: $3.57M)', '=MIN(1, F18/3566000)', `=MAX(0, 1-B${g1})`],
-    ['Baseline (65% SS: $4.33M)', '=MIN(1, F18/4326000)', `=MAX(0, 1-B${g2})`],
-    ['Stress Case (50% SS: $4.65M)', '=MIN(1, F18/4651000)', `=MAX(0, 1-B${g3})`],
-    ['Benchmark Goal ($5.00M)', '=MIN(1, F18/5000000)', `=MAX(0, 1-B${g4})`],
-    ['Tail Case (0% SS: $5.74M)', '=MIN(1, F18/5736000)', `=MAX(0, 1-B${g5})`]
+    [`Lean FI (100% SS: ${fiCtx.labels.leanShort})`, `=MIN(1, F18/${fiCtx.fiTargets.leanUsd})`, `=MAX(0, 1-B${g1})`],
+    [`Baseline FI (65% SS: ${fiCtx.labels.baseShort})`, `=MIN(1, F18/${fiCtx.fiTargets.baseUsd})`, `=MAX(0, 1-B${g2})`],
+    [`Stress Case (50% SS: ${fiCtx.labels.stressShort})`, `=MIN(1, F18/${fiCtx.fiTargets.stressUsd})`, `=MAX(0, 1-B${g3})`],
+    [`Benchmark Goal (${fiCtx.labels.benchmarkShort})`, `=MIN(1, F18/${fiCtx.fiTargets.benchmarkUsd})`, `=MAX(0, 1-B${g4})`],
+    [`Tail Case (0% SS: ${fiCtx.labels.tailShort})`, `=MIN(1, F18/${fiCtx.fiTargets.tailUsd})`, `=MAX(0, 1-B${g5})`]
   ]);
   sheet.getRange(t8Start, 1, 1, 3).setBackground('#e8eef5').setFontWeight('bold');
   sheet.getRange(g1, 2, 5, 2).setNumberFormat('0.0%');
@@ -4875,12 +5124,15 @@ function _buildLiquidityTaxPlannersTab(sheet) {
 
   const fv0 = `(${dash}!$F$18*(1+$D$21)^20 + $B$22*(1+$D$21)^(20-$D$22) + $B$21*(((1+$D$21)^20 - 1)/$D$21))`;
   const fvWithTax = `(${dash}!$F$18*(1+$D$21)^20 + $B$22*(1+$D$21)^(20-$D$22) + ($B$21+$D$20)*(((1+$D$21)^20 - 1)/$D$21))`;
+  const fiTaxCtx = typeof resolveHouseholdFiAndOutsideContext === 'function'
+    ? resolveHouseholdFiAndOutsideContext({ ss: sheet.getParent ? sheet.getParent() : null })
+    : { fiTargets: { leanUsd: 2000000, baseUsd: 2500000, stressUsd: 2750000, benchmarkUsd: 3000000, tailUsd: 3500000 } };
   const tiers = [
-    ['Reference (100% SS)', 70000, 3566000, 0.0153, `=${fv0}`, `=${fvWithTax}`, '=IF(F27>=C27, "ON TRACK", "SHORTFALL")'],
-    ['Baseline (65% SS)', 45500, 4326000, 0.0271, `=${fv0}`, `=${fvWithTax}`, '=IF(F28>=C28, "ON TRACK", "SHORTFALL")'],
-    ['Operational Benchmark', 45500, 5000000, 0.0359, `=${fv0}`, `=${fvWithTax}`, '=IF(F29>=C29, "ON TRACK", "SHORTFALL")'],
-    ['Stress (50% SS)', 35000, 4651000, 0.0315, `=${fv0}`, `=${fvWithTax}`, '=IF(F30>=C30, "ON TRACK", "SHORTFALL")'],
-    ['Tail (0% SS)', 0, 5736000, 0.0442, `=${fv0}`, `=${fvWithTax}`, '=IF(F31>=C31, "ON TRACK (WITH TAX CONTRIB)", "CLOSE VIA FLEX SPENDING")']
+    ['Lean FI (100% SS)', 70000, fiTaxCtx.fiTargets.leanUsd, 0.0153, `=${fv0}`, `=${fvWithTax}`, '=IF(F27>=C27, "ON TRACK", "SHORTFALL")'],
+    ['Baseline FI (65% SS)', 45500, fiTaxCtx.fiTargets.baseUsd, 0.0271, `=${fv0}`, `=${fvWithTax}`, '=IF(F28>=C28, "ON TRACK", "SHORTFALL")'],
+    ['Operational Benchmark', 45500, fiTaxCtx.fiTargets.benchmarkUsd, 0.0359, `=${fv0}`, `=${fvWithTax}`, '=IF(F29>=C29, "ON TRACK", "SHORTFALL")'],
+    ['Stress (50% SS)', 35000, fiTaxCtx.fiTargets.stressUsd, 0.0315, `=${fv0}`, `=${fvWithTax}`, '=IF(F30>=C30, "ON TRACK", "SHORTFALL")'],
+    ['Tail (0% SS)', 0, fiTaxCtx.fiTargets.tailUsd, 0.0442, `=${fv0}`, `=${fvWithTax}`, '=IF(F31>=C31, "ON TRACK (WITH TAX CONTRIB)", "CLOSE VIA FLEX SPENDING")']
   ];
   sheet.getRange(27, 1, tiers.length, 7).setValues(tiers);
   sheet.getRange('B27:C31').setNumberFormat('$#,##0');
@@ -18651,6 +18903,12 @@ function buildAiSettingsAndProfileHtml(params) {
             <label><strong>Primary Age (Yr-End):</strong><br/>
               <input id="hhAge1" type="number" value="${esc(inv0.ageAtYearEnd || '')}" style="width:100%; padding:4px; box-sizing:border-box;" />
             </label>
+            <label><strong>Target FI Portfolio ($):</strong><br/>
+              <input id="hhFiBase" type="number" placeholder="e.g., 2500000" value="${esc(hh.fiTargetBaseUsd || '')}" style="width:100%; padding:4px; box-sizing:border-box;" />
+            </label>
+            <label><strong>Outside Net Worth ($ — excl. from trades):</strong><br/>
+              <input id="hhOutsideNw" type="number" placeholder="Home equity / 529 / outside" value="${esc(hh.outsideNetWorthUsd || '')}" style="width:100%; padding:4px; box-sizing:border-box;" />
+            </label>
           </div>
           <div style="margin-top:8px; display:grid; grid-template-columns:1fr 1fr; gap:7px;">
             <label><strong>Spouse/Partner Age (blank if Single):</strong><br/>
@@ -18683,6 +18941,8 @@ function buildAiSettingsAndProfileHtml(params) {
             projectedMagi: parseFloat(document.getElementById('hhMagi').value) || undefined,
             earnedIncomeUsd: parseFloat(document.getElementById('hhEarned').value) || undefined,
             annualSpendingNeedUsd: parseFloat(document.getElementById('hhSpend').value) || undefined,
+            fiTargetBaseUsd: parseFloat(document.getElementById('hhFiBase').value) || undefined,
+            outsideNetWorthUsd: parseFloat(document.getElementById('hhOutsideNw').value) || undefined,
             investors: inv
           }
         };
@@ -19619,7 +19879,15 @@ function runAllAcceptanceTests(headless) {
       _runIsolatedTest('T223', 'LLM-09: Legacy BYOK Model-Pack Removal & Clean Settings Normalization', _testT223_Llm09ModelPackAutoMigrationAndFreshness),
       _runIsolatedTest('T224', 'IngestionSource Port Contract & SimpleFIN / Custodian CSV Adapters', _testT224_IngestionSourcePortAndAdapters),
       _runIsolatedTest('T225', 'Agent UI Grounding: Dynamic Privacy Dropdown, Ask-AI-Why Action & Zero API-Key Inputs', _testT225_AgentUiModelPresetsNoScaleAndRehydration),
-      _runIsolatedTest('T226', 'v3.16.0 Release Gate (226 Core + 12 Ingestion = 238 Tests, External Chat + 14-Tool MCP)', _testT226_V3150ReleaseGate)
+      _runIsolatedTest('T226', 'v3.16.0 Release Gate (226 Core + 12 Ingestion = 238 Tests, External Chat + 14-Tool MCP)', _testT226_V3150ReleaseGate),
+      _runIsolatedTest('T227', 'Wave A: Official 2027 Statutory Tax Pack (Rev. Proc. 2026-35 / Notice 2026-66) & Native Execution', _testT227_WaveA2027StatutoryTaxPackAndPlanners),
+      _runIsolatedTest('T228', 'Wave A: OSS-10 Configurable FI Targets & Outside Net-Worth Isolation from Trades', _testT228_WaveAOss10ConfigurableFiAndOutsideIsolation),
+      _runIsolatedTest('T229', 'Wave A: Profile Modal FI/Outside Inputs, Validator & HouseholdSnapshot fiAndOutsideContext', _testT229_WaveASettingsAndSnapshotFiOutsideRoundTrip),
+      _runIsolatedTest('T230', 'Wave A: autoExportLatestHouseholdSnapshotToDrive() Create, Update-in-Place & Skip Guard', _testT230_WaveADriveAutoSnapshotExportAndInPlaceUpdate),
+      _runIsolatedTest('T231', 'Wave A: Dashboard & Tab 07 Dynamic FI Formula Generation (Zero Hardcoded 3566000/4326000)', _testT231_WaveADashboardAndTab07DynamicFiRender),
+      _runIsolatedTest('T232', 'Wave A: MCP Snapshot 2027 Tax Year Compatibility & fiAndOutsideContext Privacy Scrubbing', _testT232_WaveAMcpSnapshot2027AndOutsidePrivacy),
+      _runIsolatedTest('T233', 'Wave A: Plain-English Glossary & Policy Resource Payloads Ready for MCP Resources', _testT233_WaveAResourcePayloadsGlossaryAndPolicy),
+      _runIsolatedTest('T234', 'v3.17.0 Wave A Release Gate (234 Core + 12 Ingestion = 246 Tests, 2026+2027 Tax Packs)', _testT234_V3170WaveAReleaseGate)
     ];
   } finally {
     __POS_UNIT_TEST_ISOLATION__ = false;
@@ -24282,25 +24550,28 @@ function _testT130_V3603OverdueWaveVerifyFillsAndDemoSteadyState() {
 
 function _testT131_V3604And09TaxPack4StatusAnd2027RolloverGuard() {
   const val26 = validateTaxPackWithCitations(resolveStatutoryTaxPack('2026').pack);
+  const val27 = validateTaxPackWithCitations(resolveStatutoryTaxPack('2027').pack);
   const hohRates = resolveHouseholdTaxRates({ taxYear: 2026, filingStatus: 'hoh', projectedMagi: 80000 });
   const mfsRates = resolveHouseholdTaxRates({ taxYear: 2026, filingStatus: 'mfs', projectedMagi: 150000 });
-  const r27Fail = resolveStatutoryTaxPack('2027');
-  const opt27Paused = evaluateZeroPctLtcgAndRothOptimizer({ taxYear: '2027', projectedOrdinaryAgi: 50000 });
-  const r27Carry = resolveStatutoryTaxPack('2027', { carryForward: true, inflationFactor: 1.027 });
+  const r27Ok = resolveStatutoryTaxPack('2027');
+  const r28Fail = resolveStatutoryTaxPack('2028');
+  const opt28Paused = evaluateZeroPctLtcgAndRothOptimizer({ taxYear: '2028', projectedOrdinaryAgi: 50000 });
+  const r28Carry = resolveStatutoryTaxPack('2028', { carryForward: true, inflationFactor: 1.027 });
 
-  const passed = val26.valid === true &&
+  const passed = val26.valid === true && val27.valid === true &&
     hohRates.fedLtcgRate === 0 && hohRates.fedOrdRate === 0.12 &&
     mfsRates.niitApplies === true &&
-    r27Fail.status === 'TAX_PACK_MISSING_FOR_YEAR' && r27Fail.paused === true &&
-    opt27Paused.taxPackPaused === true && opt27Paused.effectiveRoom0Pct === 0 &&
-    r27Carry.status === 'AMBER_CARRY_FORWARD' && r27Carry.paused === false &&
-    r27Carry.pack.ltcgBrackets.mfj[0].upTo > 98900;
+    r27Ok.status === 'OK' && r27Ok.paused === false &&
+    r28Fail.status === 'TAX_PACK_MISSING_FOR_YEAR' && r28Fail.paused === true &&
+    opt28Paused.taxPackPaused === true && opt28Paused.effectiveRoom0Pct === 0 &&
+    r28Carry.status === 'AMBER_CARRY_FORWARD' && r28Carry.paused === false &&
+    r28Carry.pack.ltcgBrackets.mfj[0].upTo > 102100;
   return {
     id: 'T131',
-    name: 'V36-04/09 (OSS-05): All-4-Status Tax Pack Schema & 2027 Fail-Closed vs Carry-Forward Guard',
+    name: 'V36-04/09 (OSS-05): All-4-Status 2026+2027 Tax Packs & 2028 Fail-Closed vs Carry-Forward',
     passed,
-    expected: '4-StatusValid=true, HOH=0%/12%, MFS_NIIT=true, 2027_Default=PAUSED, CarryFwd=AMBER(>98900)',
-    actual: `Val=${val26.valid}, HOH=${hohRates.fedLtcgRate}/${hohRates.fedOrdRate}, MFS_NIIT=${mfsRates.niitApplies}, 27=${r27Fail.status}/${r27Carry.status}`
+    expected: '2026&2027Valid=true, 2027=OK, HOH=0%/12%, MFS_NIIT=true, 2028_Default=PAUSED, CarryFwd=AMBER(>102100)',
+    actual: `Val=${val26.valid}/${val27.valid}, 27=${r27Ok.status}, HOH=${hohRates.fedLtcgRate}/${hohRates.fedOrdRate}, MFS_NIIT=${mfsRates.niitApplies}, 28=${r28Fail.status}/${r28Carry.status}`
   };
 }
 
@@ -25233,15 +25504,25 @@ function _testT152_R3901TaxPackV4AndSemverParity() {
 function _testT153_R3902CalendarTaxYearRolloverAndStaleSetting() {
   const accounts = CONFIG.DEFAULT_ACCOUNTS.map(a => Object.assign({}, a, { phase0Cleared: true }));
   const holdings = [_mockHolding('ACCT-TAX-02', 'Taxable', 'VTI', 'EQ_US_CORE', 150000)];
-  const staleCheck = resolveActiveTaxYear({ asOfDate: '2027-01-05', householdConfig: { taxYear: '2026' } });
+  const staleCheck = resolveActiveTaxYear({ asOfDate: '2028-01-05', householdConfig: { taxYear: '2026' } });
   const decPlan = resolveActiveTaxYear({ asOfDate: '2026-12-15', planningTaxYear: '2026', householdConfig: { taxYear: '2026' } });
+  const yr27Native = evaluateOperatorNextSteps({
+    accounts,
+    holdings,
+    txns: [],
+    householdConfig: { taxYear: '2027' },
+    asOfDate: '2027-01-05',
+    skipAutoRecon: true,
+    skipSpecIdCheck: true,
+    checkQuarterlyDrift: false
+  });
 
   const janBlocked = evaluateOperatorNextSteps({
     accounts,
     holdings,
     txns: [],
     householdConfig: { taxYear: '2026' },
-    asOfDate: '2027-01-05',
+    asOfDate: '2028-01-05',
     skipAutoRecon: true,
     skipSpecIdCheck: true,
     checkQuarterlyDrift: false
@@ -25252,16 +25533,17 @@ function _testT153_R3902CalendarTaxYearRolloverAndStaleSetting() {
     txns: [],
     householdConfig: { taxYear: '2026' },
     policyParams: { TAX_PACK_CARRY_FORWARD: true, PHASE4_ACTIVE: false },
-    asOfDate: '2027-01-05',
+    asOfDate: '2028-01-05',
     skipAutoRecon: true,
     skipSpecIdCheck: true,
     checkQuarterlyDrift: false
   });
 
-  const passed = staleCheck.activeTaxYear === '2027' &&
+  const passed = staleCheck.activeTaxYear === '2028' &&
     staleCheck.taxYearSettingStale === true &&
     staleCheck.warningCode === 'TAX_YEAR_SETTING_STALE' &&
     decPlan.activeTaxYear === '2026' &&
+    yr27Native.state !== 'RESOLVE_BLOCKER_FIRST' &&
     janBlocked.state === 'RESOLVE_BLOCKER_FIRST' &&
     (janBlocked.blockers || []).some(b => b.code === 'TAX_PACK_MISSING_FOR_YEAR') &&
     (janBlocked.warnings || []).some(w => w.code === 'TAX_YEAR_SETTING_STALE') &&
@@ -25271,10 +25553,10 @@ function _testT153_R3902CalendarTaxYearRolloverAndStaleSetting() {
 
   return {
     id: 'T153',
-    name: 'R39-02: Calendar-Anchored activeTaxYear (2027-01-05 Blocker, Carry-Forward & Stale Setting)',
+    name: 'R39-02: Calendar-Anchored activeTaxYear (2027 Native OK, 2028-01-05 Blocker & Carry-Forward)',
     passed,
-    expected: '2027-01-05 -> Block(TAX_PACK_MISSING_FOR_YEAR)+Warn(STALE), CarryFwd -> Amber+Unblocked',
-    actual: `JanState=${janBlocked.state}, Carry=${janCarry.taxPackStatus}, Yr=${staleCheck.activeTaxYear}(Stale=${staleCheck.taxYearSettingStale})`
+    expected: '2027=NativeOK, 2028-01-05 -> Block(TAX_PACK_MISSING_FOR_YEAR)+Warn(STALE), CarryFwd -> Amber+Unblocked',
+    actual: `27State=${yr27Native.state}, Jan28State=${janBlocked.state}, Carry=${janCarry.taxPackStatus}, Yr=${staleCheck.activeTaxYear}`
   };
 }
 
@@ -26648,33 +26930,36 @@ function _testT184_R31204PlannerTaxYearRoutingAndPause() {
   const accounts = CONFIG.DEFAULT_ACCOUNTS.map(a => Object.assign({}, a, { phase0Cleared: true }));
   const holdings = [Object.assign(_mockHolding('ACCT-TAX-02', 'Taxable', 'VTI', 'EQ_US_CORE', 50000, 40000, 500), { lotId: 'L1', shares: 147, price: 340.02 })];
 
-  const rebalPaused = solveTaxBudgetedTaxableRebalance({ accounts, holdings, householdCfg: hhStale, asOfDate: '2027-01-05', carryForwardTaxPack: false });
-  const ltcgPaused = evaluateZeroPctLtcgAndRothOptimizer({ householdCfg: hhStale, asOfDate: '2027-01-05', carryForwardTaxPack: false });
-  const rmdPaused = evaluateRmdQcdAndDecumulationPlan({ householdCfg: hhStale, asOfDate: '2027-01-05', carryForwardTaxPack: false });
-  const hsaPaused = evaluateHsaReceiptReserveLedger({ householdCfg: hhStale, asOfDate: '2027-01-05', hsaEstablishedDate: '2020-01-01', receipts: [], carryForwardTaxPack: false });
-  const roboPaused = evaluateRoboMigrationPortfolio({ accounts, holdings, householdCfg: hhStale, asOfDate: '2027-01-05', carryForwardTaxPack: false });
+  const ltcgNative27 = evaluateZeroPctLtcgAndRothOptimizer({ householdCfg: hhStale, asOfDate: '2027-01-05', carryForwardTaxPack: false, projectedOrdinaryAgi: 60000, enrolledInAcaMarketplace: true });
 
-  const allPaused2027 = [rebalPaused, ltcgPaused, rmdPaused, hsaPaused, roboPaused].every(r =>
-    r && r.activeTaxYear === '2027' && r.status === 'TAX_PACK_MISSING_FOR_YEAR'
+  const rebalPaused = solveTaxBudgetedTaxableRebalance({ accounts, holdings, householdCfg: hhStale, asOfDate: '2028-01-05', carryForwardTaxPack: false });
+  const ltcgPaused = evaluateZeroPctLtcgAndRothOptimizer({ householdCfg: hhStale, asOfDate: '2028-01-05', carryForwardTaxPack: false });
+  const rmdPaused = evaluateRmdQcdAndDecumulationPlan({ householdCfg: hhStale, asOfDate: '2028-01-05', carryForwardTaxPack: false });
+  const hsaPaused = evaluateHsaReceiptReserveLedger({ householdCfg: hhStale, asOfDate: '2028-01-05', hsaEstablishedDate: '2020-01-01', receipts: [], carryForwardTaxPack: false });
+  const roboPaused = evaluateRoboMigrationPortfolio({ accounts, holdings, householdCfg: hhStale, asOfDate: '2028-01-05', carryForwardTaxPack: false });
+
+  const allPaused2028 = [rebalPaused, ltcgPaused, rmdPaused, hsaPaused, roboPaused].every(r =>
+    r && r.activeTaxYear === '2028' && r.status === 'TAX_PACK_MISSING_FOR_YEAR'
   );
 
-  const rebalCf = solveTaxBudgetedTaxableRebalance({ accounts, holdings, householdCfg: hhStale, asOfDate: '2027-01-05', carryForwardTaxPack: true });
-  const ltcgCf = evaluateZeroPctLtcgAndRothOptimizer({ householdCfg: hhStale, asOfDate: '2027-01-05', carryForwardTaxPack: true, projectedOrdinaryAgi: 60000, enrolledInAcaMarketplace: true });
-  const rmdCf = evaluateRmdQcdAndDecumulationPlan({ householdCfg: hhStale, asOfDate: '2027-01-05', carryForwardTaxPack: true });
-  const hsaCf = evaluateHsaReceiptReserveLedger({ householdCfg: hhStale, asOfDate: '2027-01-05', hsaEstablishedDate: '2020-01-01', receipts: [{ receiptId: 'R1', date: '2026-06-01', amount: 500 }], carryForwardTaxPack: true });
-  const roboCf = evaluateRoboMigrationPortfolio({ accounts, holdings, householdCfg: hhStale, asOfDate: '2027-01-05', carryForwardTaxPack: true });
+  const rebalCf = solveTaxBudgetedTaxableRebalance({ accounts, holdings, householdCfg: hhStale, asOfDate: '2028-01-05', carryForwardTaxPack: true });
+  const ltcgCf = evaluateZeroPctLtcgAndRothOptimizer({ householdCfg: hhStale, asOfDate: '2028-01-05', carryForwardTaxPack: true, projectedOrdinaryAgi: 60000, enrolledInAcaMarketplace: true });
+  const rmdCf = evaluateRmdQcdAndDecumulationPlan({ householdCfg: hhStale, asOfDate: '2028-01-05', carryForwardTaxPack: true });
+  const hsaCf = evaluateHsaReceiptReserveLedger({ householdCfg: hhStale, asOfDate: '2028-01-05', hsaEstablishedDate: '2020-01-01', receipts: [{ receiptId: 'R1', date: '2026-06-01', amount: 500 }], carryForwardTaxPack: true });
+  const roboCf = evaluateRoboMigrationPortfolio({ accounts, holdings, householdCfg: hhStale, asOfDate: '2028-01-05', carryForwardTaxPack: true });
 
-  const allCarry2027 = [rebalCf, ltcgCf, rmdCf, hsaCf, roboCf].every(r => r && r.activeTaxYear === '2027' && r.taxPackStatus === 'AMBER_CARRY_FORWARD') &&
-    ltcgCf.acaCheck && ltcgCf.acaCheck.fpl400Ceiling > 84600 &&
-    rmdCf.taxYear === 2027;
+  const allCarry2028 = [rebalCf, ltcgCf, rmdCf, hsaCf, roboCf].every(r => r && r.activeTaxYear === '2028' && r.taxPackStatus === 'AMBER_CARRY_FORWARD') &&
+    ltcgNative27 && ltcgNative27.taxPackStatus !== 'AMBER_CARRY_FORWARD' && ltcgNative27.taxPackPaused !== true &&
+    ltcgCf.acaCheck && ltcgCf.acaCheck.fpl400Ceiling > 86560 &&
+    rmdCf.taxYear === 2028;
 
-  const passed = allPaused2027 && allCarry2027;
+  const passed = allPaused2028 && allCarry2028;
   return {
     id: 'T184',
-    name: 'R312-04: Planner Active Tax-Year Routing (asOf 2027-01-05) & Missing Pack Pause',
+    name: 'R312-04: Planner Active Tax-Year Routing (2027 Native OK, 2028-01-05 Missing Pack Pause)',
     passed,
-    expected: 'All 5 planners resolve activeTaxYear=2027, fail closed when un-carried, carry-forward on opt-in',
-    actual: `Paused2027=${allPaused2027}, Carry2027=${allCarry2027}`
+    expected: '2027 native OK; all 5 planners resolve activeTaxYear=2028, fail closed when un-carried, carry-forward on opt-in',
+    actual: `Native27=${Boolean(ltcgNative27 && !ltcgNative27.taxPackPaused)}, Paused2028=${allPaused2028}, Carry2028=${allCarry2028}`
   };
 }
 
@@ -28649,6 +28934,350 @@ function _testT226_V3150ReleaseGate() {
   };
 }
 
+function _testT227_WaveA2027StatutoryTaxPackAndPlanners() {
+  const res27 = resolveStatutoryTaxPack('2027');
+  const p27 = res27 && res27.pack;
+  const val27 = validateTaxPackWithCitations(p27);
+  const rates27 = resolveHouseholdTaxRates({ taxYear: 2027, filingStatus: 'mfj', projectedMagi: 250000, projectedTaxableIncome: 100000 });
+  const opt27 = evaluateZeroPctLtcgAndRothOptimizer({ taxYear: '2027', projectedOrdinaryAgi: 60000, enrolledInAcaMarketplace: true, asOfDate: '2027-02-01' });
+
+  const passed = Boolean(
+    res27.status === 'OK' &&
+    res27.paused === false &&
+    val27.valid === true &&
+    val27.stateCount === 51 &&
+    p27.packId === 'US-2027.v1' &&
+    p27.standardDeduction.mfj === 33200 &&
+    p27.ltcgBrackets.mfj[0].upTo === 102100 &&
+    p27.retirementCaps.elective402g === 25500 &&
+    p27.retirementCaps.definedContribution415c === 75000 &&
+    p27.retirementCaps.hsaSelf === 4500 &&
+    p27.retirementCaps.hsaFamily === 9000 &&
+    p27.retirementCaps.oasdiWageBase === 192300 &&
+    p27.cliffs.aca400Fpl2PersonConus === 86560 &&
+    rates27.fedLtcgRate === 0 &&
+    opt27 && !opt27.taxPackPaused && opt27.acaCheck && opt27.acaCheck.fpl400Ceiling === 86560
+  );
+  return {
+    id: 'T227',
+    name: 'Wave A: Official 2027 Statutory Tax Pack (Rev. Proc. 2026-35 / Notice 2026-66) & Native Execution',
+    passed,
+    expected: 'US-2027.v1 Valid(51 states), StdDed=33200, LTCG0=102100, 402g=25500, HSA=4500/9000, ACA=86560',
+    actual: `Status=${res27.status}, Pack=${p27 && p27.packId}, Val=${val27.valid}(${val27.stateCount}), 0%Ltcg=${rates27.fedLtcgRate}, Aca27=${opt27 && opt27.acaCheck && opt27.acaCheck.fpl400Ceiling}`
+  };
+}
+
+function _testT228_WaveAOss10ConfigurableFiAndOutsideIsolation() {
+  const neutralFi = resolveHouseholdFiAndOutsideContext({ householdConfig: { filingStatus: 'mfj', annualSpendingNeedUsd: 0 }, policyParams: {} });
+  const customFi = resolveHouseholdFiAndOutsideContext({
+    householdConfig: { fiTargetBaseUsd: 4000000, outsideNetWorthUsd: 650000, monthlySurplusTargetUsd: 4200 }
+  });
+  const spendDerived = resolveHouseholdFiAndOutsideContext({ householdConfig: { annualSpendingNeedUsd: 100000 } });
+
+  const accounts = CONFIG.DEFAULT_ACCOUNTS.map(a => Object.assign({}, a, { phase0Cleared: true }));
+  const holdingsBase = [
+    _mockHolding('ACCT-TAX-02', 'Taxable', 'CASH_CONTRIB', 'CASH_CONTRIB', 5000, 5000, 2),
+    _mockHolding('ACCT-TAX-02', 'Taxable', 'VTI', 'EQ_US_CORE', 120000, 100000, 400)
+  ];
+  const tZeroOutside = generateAccountConstrainedOrders({
+    targetAccount: accounts[3],
+    deployableCash: 5000,
+    holdings: holdingsBase,
+    txns: [],
+    prices: CONFIG.REFERENCE_PRICES,
+    householdCfg: { filingStatus: 'mfj', outsideNetWorthUsd: 0 }
+  });
+  const tWithOutside = generateAccountConstrainedOrders({
+    targetAccount: accounts[3],
+    deployableCash: 5000,
+    holdings: holdingsBase,
+    txns: [],
+    prices: CONFIG.REFERENCE_PRICES,
+    householdCfg: { filingStatus: 'mfj', outsideNetWorthUsd: 2500000 }
+  });
+
+  const passed = Boolean(
+    neutralFi.fiTargets.baseUsd === 2500000 &&
+    customFi.fiTargets.baseUsd === 4000000 &&
+    customFi.fiTargets.leanUsd === 3200000 &&
+    customFi.outsideNetWorthUsd === 650000 &&
+    customFi.monthlySurplusTargetUsd === 4200 &&
+    customFi.tradeEngineExcluded === true &&
+    spendDerived.fiTargets.baseUsd === 2500000 &&
+    JSON.stringify(tZeroOutside.orders) === JSON.stringify(tWithOutside.orders)
+  );
+  return {
+    id: 'T228',
+    name: 'Wave A: OSS-10 Configurable FI Targets & Outside Net-Worth Isolation from Trades',
+    passed,
+    expected: 'Neutral=2.5M, Custom=4.0M(Lean 3.2M), Spend25x=2.5M, OrdersIdenticalWith$2.5MOutside=true',
+    actual: `Neutral=${neutralFi.fiTargets.baseUsd}, Custom=${customFi.fiTargets.baseUsd}, OrdersMatch=${JSON.stringify(tZeroOutside.orders) === JSON.stringify(tWithOutside.orders)}`
+  };
+}
+
+function _testT229_WaveASettingsAndSnapshotFiOutsideRoundTrip() {
+  const valOk = validatePolicyAndHouseholdUpdates(
+    { FI_TARGET_BASE_USD: 3200000 },
+    { fiTargetBaseUsd: 3200000, outsideNetWorthUsd: 450000, monthlySurplusTargetUsd: 3500 }
+  );
+  const valBad = validatePolicyAndHouseholdUpdates({}, { outsideNetWorthUsd: -100 });
+  const settingsHtml = buildAiSettingsAndProfileHtml({
+    props: { LOCAL_HOUSEHOLD_JSON: JSON.stringify({ householdConfig: { fiTargetBaseUsd: 3200000, outsideNetWorthUsd: 450000 } }) }
+  });
+  const snap = buildHouseholdSnapshot({
+    accounts: CONFIG.DEFAULT_ACCOUNTS,
+    holdings: [_mockHolding('ACCT-TAX-01', 'Taxable', 'VTI', 'EQ_US_CORE', 100000, 80000, 400)],
+    txns: [],
+    householdConfig: { filingStatus: 'mfj', stateOfResidence: 'FL', fiTargetBaseUsd: 3200000, outsideNetWorthUsd: 450000, monthlySurplusTargetUsd: 3500 },
+    asOfDate: '2026-11-30'
+  });
+
+  const fiOut = snap.fiAndOutsideContext || {};
+  const passed = Boolean(
+    valOk.ok && !valBad.ok &&
+    valOk.householdUpdates.fiTargetBaseUsd === 3200000 &&
+    valOk.householdUpdates.outsideNetWorthUsd === 450000 &&
+    settingsHtml.html.includes('id="hhFiBase"') &&
+    settingsHtml.html.includes('id="hhOutsideNw"') &&
+    fiOut.fiTargets && fiOut.fiTargets.baseUsd === 3200000 &&
+    fiOut.outsideNetWorthUsd === 450000 &&
+    fiOut.coreInvestableUsd === 100000 &&
+    fiOut.totalNetWorthInclOutsideUsd === 550000 &&
+    fiOut.tradeEngineExcluded === true
+  );
+  return {
+    id: 'T229',
+    name: 'Wave A: Profile Modal FI/Outside Inputs, Validator & HouseholdSnapshot fiAndOutsideContext',
+    passed,
+    expected: 'Valid=true, NegativeRefused=true, ModalInputs=true, SnapshotTotal=550000(Excl=true)',
+    actual: `Val=${valOk.ok}/!${valBad.ok}, Total=${fiOut.totalNetWorthInclOutsideUsd}, Core=${fiOut.coreInvestableUsd}`
+  };
+}
+
+function _testT230_WaveADriveAutoSnapshotExportAndInPlaceUpdate() {
+  const skipRes = autoExportLatestHouseholdSnapshotToDrive({
+    accounts: CONFIG.DEFAULT_ACCOUNTS,
+    holdings: [_mockHolding('ACCT-TAX-01', 'Taxable', 'VTI', 'EQ_US_CORE', 50000)],
+    txns: [],
+    propsStore: {},
+    asOfDate: '2026-11-30'
+  });
+
+  const filesStore = {};
+  const mockFolder = {
+    getFilesByName(name) {
+      const hit = filesStore[name] || null;
+      let used = false;
+      return {
+        hasNext: () => Boolean(hit && !used),
+        next: () => {
+          used = true;
+          return hit;
+        }
+      };
+    },
+    createFile(name, content) {
+      const rec = {
+        id: 'MOCK_FILE_1',
+        name,
+        content,
+        getId: () => 'MOCK_FILE_1',
+        setContent: (next) => { rec.content = next; }
+      };
+      filesStore[name] = rec;
+      return rec;
+    }
+  };
+
+  const firstWrite = autoExportLatestHouseholdSnapshotToDrive({
+    driveFolder: mockFolder,
+    accounts: CONFIG.DEFAULT_ACCOUNTS,
+    holdings: [_mockHolding('ACCT-TAX-01', 'Taxable', 'VTI', 'EQ_US_CORE', 50000)],
+    txns: [],
+    asOfDate: '2026-11-30'
+  });
+  const secondWrite = autoExportLatestHouseholdSnapshotToDrive({
+    driveFolder: mockFolder,
+    accounts: CONFIG.DEFAULT_ACCOUNTS,
+    holdings: [_mockHolding('ACCT-TAX-01', 'Taxable', 'VTI', 'EQ_US_CORE', 75000)],
+    txns: [],
+    asOfDate: '2026-11-30'
+  });
+  const savedSnap = filesStore['latest_household_snapshot.json'] ? JSON.parse(filesStore['latest_household_snapshot.json'].content) : null;
+
+  const passed = Boolean(
+    skipRes.ok === false && skipRes.skippedReason === 'NO_DRIVE_FOLDER_CONFIGURED' &&
+    firstWrite.ok === true && firstWrite.mode === 'CREATED' &&
+    secondWrite.ok === true && secondWrite.mode === 'UPDATED_IN_PLACE' &&
+    savedSnap && savedSnap.schema === 'PortfolioOS_HouseholdSnapshot_v1' &&
+    savedSnap.holdingsSummary && savedSnap.holdingsSummary.totalMarketValueUsd === 75000
+  );
+  return {
+    id: 'T230',
+    name: 'Wave A: autoExportLatestHouseholdSnapshotToDrive() Create, Update-in-Place & Skip Guard',
+    passed,
+    expected: 'Skip=NO_DRIVE_FOLDER_CONFIGURED, 1st=CREATED, 2nd=UPDATED_IN_PLACE(75000)',
+    actual: `Skip=${skipRes.skippedReason}, M1=${firstWrite.mode}, M2=${secondWrite.mode}, MV=${savedSnap && savedSnap.holdingsSummary && savedSnap.holdingsSummary.totalMarketValueUsd}`
+  };
+}
+
+function _testT231_WaveADashboardAndTab07DynamicFiRender() {
+  const polSheet = _mkFullMockSheet([['Title'], [''], ['Table 1A'], ['Param', 'Value'], ['FI_TARGET_BASE_USD', 3200000], ['PHASE4_ACTIVE', 'FALSE']]);
+  const govSheet = _mkFullMockSheet([['Log_ID', 'Date', 'Type', 'Summary', 'Val', 'Contrib', 'Who'], ['H2'], ['H3']]);
+  const acctSheet = _mkFullMockSheet([['Account_ID'], ['H2'], ['H3'], ['ACCT-TAX-01']]);
+  const capturedFormulas = [];
+  const captureValues = [];
+  const mkMockUiSheet = () => {
+    const base = _mkFullMockSheet([]);
+    base.getMaxRows = () => 180;
+    base.getMaxColumns = () => 10;
+    base.insertRowsAfter = () => {};
+    base.deleteColumns = () => {};
+    base.clear = () => {};
+    base.setTabColor = () => base;
+    base.setFrozenRows = () => base;
+    base.setFrozenColumns = () => base;
+    base.setColumnWidth = () => base;
+    base.setRowHeight = () => base;
+    base.setRowHeights = () => base;
+    base.getCharts = () => [];
+    base.removeChart = () => {};
+    base.insertChart = () => {};
+    base.newChart = () => ({
+      asPieChart: function(){return this;}, asBarChart: function(){return this;},
+      asColumnChart: function(){return this;}, asLineChart: function(){return this;},
+      setNumHeaders: function(){return this;}, setStacked: function(){return this;},
+      setChartType: function(){return this;}, addRange: function(){return this;},
+      setPosition: function(){return this;}, setOption: function(){return this;}, build: () => ({})
+    });
+    const origGetRange = base.getRange.bind(base);
+    base.getRange = (...args) => {
+      const rng = origGetRange(...args);
+      const origSetFormula = rng.setFormula.bind(rng);
+      const origSetValues = rng.setValues.bind(rng);
+      const origSetValue = rng.setValue.bind(rng);
+      rng.setFormula = (f) => { capturedFormulas.push(String(f)); return origSetFormula(f); };
+      rng.setFormulas = (fs) => { capturedFormulas.push(JSON.stringify(fs)); return rng; };
+      rng.setValues = (v) => { captureValues.push(v); return origSetValues(v); };
+      rng.setValue = (v) => { captureValues.push(v); return origSetValue(v); };
+      rng.setBorder = () => rng;
+      rng.merge = () => rng;
+      rng.setWrap = () => rng;
+      rng.setNote = () => rng;
+      rng.setNumberFormat = () => rng;
+      rng.setBackground = () => rng;
+      rng.setFontColor = () => rng;
+      rng.setFontWeight = () => rng;
+      rng.setFontSize = () => rng;
+      rng.setHorizontalAlignment = () => rng;
+      rng.setVerticalAlignment = () => rng;
+      return rng;
+    };
+    return base;
+  };
+  const dUi = mkMockUiSheet();
+  const tUi = mkMockUiSheet();
+  const mockSs = {
+    getSheetByName: (n) => n === CONFIG.TABS.POLICY_CONFIG ? polSheet
+      : (n === CONFIG.TABS.DASHBOARD ? dUi
+        : (n === CONFIG.TABS.GOVERNANCE_DECISION_LOG ? govSheet
+          : (n === CONFIG.TABS.ACCOUNTS_MASTER ? acctSheet : null)))
+  };
+  dUi.getParent = () => mockSs;
+  tUi.getParent = () => mockSs;
+
+  _buildExecutiveDashboardTab(dUi);
+  _buildLiquidityTaxPlannersTab(tUi);
+
+  const combinedText = capturedFormulas.concat(captureValues.map(v => JSON.stringify(v))).join('\n');
+  const noOldHardcoded = !combinedText.includes('3566000') && !combinedText.includes('4326000') && !combinedText.includes('$3.57M') && !combinedText.includes('$4.33M');
+  const hasDynamicCustom = combinedText.includes('3200000') && combinedText.includes('$3.20M');
+
+  const passed = noOldHardcoded && hasDynamicCustom;
+  return {
+    id: 'T231',
+    name: 'Wave A: Dashboard & Tab 07 Dynamic FI Formula Generation (Zero Hardcoded 3566000/4326000)',
+    passed,
+    expected: 'ZeroOldHardcoded=true, HasCustom3200000/$3.20M=true',
+    actual: `NoOld=${noOldHardcoded}, HasCustom=${hasDynamicCustom}`
+  };
+}
+
+function _testT232_WaveAMcpSnapshot2027AndOutsidePrivacy() {
+  const realId = 'FID' + '-BRK-' + '42';
+  const snapFull = exportLiveHouseholdMcpSnapshot({
+    accounts: [{ accountId: realId, accountName: 'Fidelity Taxable', owner: 'Rich', taxBucket: 'Taxable' }],
+    holdings: [_mockHolding(realId, 'Taxable', 'VTI', 'EQ_US_CORE', 120000, 100000, 400)],
+    txns: [],
+    householdConfig: { filingStatus: 'mfj', stateOfResidence: 'FL', taxYear: '2027', fiTargetBaseUsd: 2800000, outsideNetWorthUsd: 350000 },
+    asOfDate: '2027-01-15'
+  });
+  const snapCliff = exportLiveHouseholdMcpSnapshot({
+    accounts: [{ accountId: realId, accountName: 'Fidelity Taxable', owner: 'Rich', taxBucket: 'Taxable' }],
+    holdings: [_mockHolding(realId, 'Taxable', 'VTI', 'EQ_US_CORE', 120000, 100000, 400)],
+    txns: [],
+    householdConfig: { filingStatus: 'mfj', stateOfResidence: 'FL', taxYear: '2027', fiTargetBaseUsd: 2800000, outsideNetWorthUsd: 350000 },
+    privacyMode: 'CLIFF_PRESERVING',
+    asOfDate: '2027-01-15'
+  });
+
+  const passed = Boolean(
+    snapFull.credentialsClean === true &&
+    snapFull.fiAndOutsideContext &&
+    snapFull.fiAndOutsideContext.outsideNetWorthUsd === 350000 &&
+    snapCliff.zeroPiiClean === true &&
+    !JSON.stringify(snapCliff).includes(realId) &&
+    snapCliff.fiAndOutsideContext &&
+    snapCliff.fiAndOutsideContext.fiTargets.baseUsd === 2800000
+  );
+  return {
+    id: 'T232',
+    name: 'Wave A: MCP Snapshot 2027 Tax Year Compatibility & fiAndOutsideContext Privacy Scrubbing',
+    passed,
+    expected: '2027FullClean=true, CliffZeroPII=true, Outside=350000, FiBase=2800000',
+    actual: `FullClean=${snapFull.credentialsClean}, CliffClean=${snapCliff.zeroPiiClean}, Out=${snapFull.fiAndOutsideContext && snapFull.fiAndOutsideContext.outsideNetWorthUsd}`
+  };
+}
+
+function _testT233_WaveAResourcePayloadsGlossaryAndPolicy() {
+  const glossary = getPlainEnglishGlossary('');
+  const pack27 = resolveStatutoryTaxPack('2027', { asOfDate: '2027-02-01' });
+  const pack26 = resolveStatutoryTaxPack('2026', { asOfDate: '2026-11-30' });
+
+  const passed = Boolean(
+    glossary && Array.isArray(glossary.items) && glossary.items.length >= 10 &&
+    pack26.status === 'OK' && pack26.pack.packId === 'US-2026.v4' &&
+    pack27.status === 'OK' && pack27.pack.packId === 'US-2027.v1' &&
+    Object.keys(pack27.pack.citations || {}).length >= 6
+  );
+  return {
+    id: 'T233',
+    name: 'Wave A: Plain-English Glossary & Policy Resource Payloads Ready for MCP Resources',
+    passed,
+    expected: 'Glossary>=10Items, Pack26=US-2026.v4, Pack27=US-2027.v1(>=6 Citations)',
+    actual: `Glossary=${glossary && glossary.items ? glossary.items.length : 0}, P26=${pack26.pack && pack26.pack.packId}, P27=${pack27.pack && pack27.pack.packId}`
+  };
+}
+
+function _testT234_V3170WaveAReleaseGate() {
+  const hash = computeCanonicalConfigHash();
+  const v26 = validateTaxPackWithCitations(resolveStatutoryTaxPack('2026').pack);
+  const v27 = validateTaxPackWithCitations(resolveStatutoryTaxPack('2027').pack);
+  const passed = isSemverAtLeast(CONFIG.VERSION, '3.17.0') &&
+    v26.valid && v27.valid &&
+    typeof resolveHouseholdFiAndOutsideContext === 'function' &&
+    typeof autoExportLatestHouseholdSnapshotToDrive === 'function' &&
+    getPortfolioOsEngineRegistry().length === 14 &&
+    /^[0-9a-f]{64}$/.test(hash);
+  return {
+    id: 'T234',
+    name: 'v3.17.0 Wave A Release Gate (234 Core + 12 Ingestion = 246 Tests, 2026+2027 Tax Packs)',
+    passed,
+    expected: 'VERSION>=3.17.0, 2026+2027TaxPacksValid=true, FI+DriveAutoExport=true, 64-hex Hash',
+    actual: `v${CONFIG.VERSION}, TP=${v26.valid}/${v27.valid}, Reg=${getPortfolioOsEngineRegistry().length}, SHA=${hash.slice(0, 8)}`
+  };
+}
+
 function _displayTestResultsModal(results) {
   const ui = SpreadsheetApp.getUi();
   const allPassed = results.every(r => r.passed);
@@ -28820,6 +29449,9 @@ function runSimpleFinSync(mockPayload) {
       }
       if (typeof runStagedWaveTicketGenerator === 'function') {
         try { runStagedWaveTicketGenerator(null); } catch (e) { }
+      }
+      if (typeof autoExportLatestHouseholdSnapshotToDrive === 'function') {
+        try { autoExportLatestHouseholdSnapshotToDrive({ ss }); } catch (e) { }
       }
     }
 
@@ -30024,6 +30656,10 @@ function processCustodianLotDrops() {
           0, 0, 'System Watchdog'
         ]]);
       }
+    }
+
+    if (processedCount > 0 && typeof autoExportLatestHouseholdSnapshotToDrive === 'function') {
+      try { autoExportLatestHouseholdSnapshotToDrive({ ss, folderId: archiveFolderId, driveFolder: archiveFolder }); } catch (e) { }
     }
 
     return { processedCount, fifoAnomalies };
@@ -32668,6 +33304,7 @@ function previewAndApplyPastedCustodianLotCsv(params) {
     try {
       if (typeof verifyTaxableShareTotals === 'function') verifyTaxableShareTotals(hSheet, null, ss.getSheetByName(CONFIG.TABS.DASHBOARD));
       if (typeof runIndependentReconciliation === 'function') reconPostApply = runIndependentReconciliation({ ss, logAlways: false });
+      if (typeof autoExportLatestHouseholdSnapshotToDrive === 'function') autoExportLatestHouseholdSnapshotToDrive({ ss });
     } catch (e) { }
   }
 
@@ -33271,6 +33908,111 @@ function createIngestionSourceRegistry(options) {
     CUSTODIAN_CSV: csv
   };
 }
+
+/**
+ * Wave A (v3.17.0): Auto-exports `latest_household_snapshot.json` into Google Drive
+ * (archive or backup folder) after SimpleFIN syncs or CSV imports so Google Drive for Desktop
+ * keeps local `portfolio_os_mcp_server.js --snapshot` sessions fresh with zero manual copy steps.
+ */
+function autoExportLatestHouseholdSnapshotToDrive(options) {
+  const opts = options || {};
+  const ss = opts.ss || (!__POS_UNIT_TEST_ISOLATION__ && typeof SpreadsheetApp !== 'undefined' && SpreadsheetApp.getActiveSpreadsheet ? SpreadsheetApp.getActiveSpreadsheet() : null);
+  let props = null;
+  if (opts.propsStore && typeof opts.propsStore === 'object') {
+    props = { getProperty: (k) => (opts.propsStore[k] !== undefined ? String(opts.propsStore[k]) : '') };
+  } else if (!__POS_UNIT_TEST_ISOLATION__ && typeof PropertiesService !== 'undefined' && PropertiesService.getScriptProperties) {
+    try { props = PropertiesService.getScriptProperties(); } catch (e) { props = null; }
+  }
+
+  let folderId = String(opts.folderId || '').trim();
+  if (!folderId && props) {
+    folderId = String(props.getProperty(CONFIG.INGESTION.SCRIPT_PROPS.DRIVE_ARCHIVE_FOLDER_ID) || props.getProperty(CONFIG.INGESTION.SCRIPT_PROPS.DRIVE_BACKUP_FOLDER_ID) || '').trim();
+  }
+
+  const fileName = 'latest_household_snapshot.json';
+  const privacyMode = opts.privacyMode || (typeof resolveAiCopilotSettings === 'function'
+    ? resolveAiCopilotSettings({ propsStore: opts.propsStore }).privacyMode
+    : 'FULL_HOUSEHOLD');
+
+  let snap = null;
+  if (typeof exportLiveHouseholdMcpSnapshot === 'function') {
+    snap = exportLiveHouseholdMcpSnapshot({
+      ss,
+      privacyMode,
+      accounts: opts.accounts,
+      holdings: opts.holdings,
+      txns: opts.txns,
+      prices: opts.prices,
+      policyParams: opts.policyParams,
+      householdConfig: opts.householdConfig,
+      asOfDate: opts.asOfDate,
+      propsStore: opts.propsStore
+    });
+  } else if (typeof buildHouseholdSnapshot === 'function') {
+    snap = buildHouseholdSnapshot({
+      ss,
+      privacyMode,
+      accounts: opts.accounts,
+      holdings: opts.holdings,
+      txns: opts.txns,
+      prices: opts.prices,
+      policyParams: opts.policyParams,
+      householdConfig: opts.householdConfig,
+      asOfDate: opts.asOfDate
+    });
+  }
+  if (!snap || typeof snap !== 'object') {
+    return { ok: false, skippedReason: 'SNAPSHOT_BUILD_UNAVAILABLE', fileName };
+  }
+
+  const jsonText = JSON.stringify(snap, null, 2);
+  let driveFolder = opts.driveFolder || null;
+  if (!driveFolder && !opts.dryRun && folderId && typeof DriveApp !== 'undefined' && DriveApp.getFolderById) {
+    driveFolder = DriveApp.getFolderById(folderId);
+  }
+  if (opts.dryRun || !driveFolder) {
+    return {
+      ok: Boolean(opts.dryRun),
+      dryRun: Boolean(opts.dryRun),
+      skippedReason: opts.dryRun ? '' : 'NO_DRIVE_FOLDER_CONFIGURED',
+      fileName,
+      privacyMode: snap.privacyMode || privacyMode,
+      snapshotHash: snap.snapshotHash || '',
+      byteLength: jsonText.length
+    };
+  }
+
+  if (typeof driveFolder.getFilesByName === 'function') {
+    const existing = driveFolder.getFilesByName(fileName);
+    if (existing && existing.hasNext && existing.hasNext()) {
+      const existingFile = existing.next();
+      if (existingFile && typeof existingFile.setContent === 'function') {
+        existingFile.setContent(jsonText);
+        return {
+          ok: true,
+          mode: 'UPDATED_IN_PLACE',
+          fileName,
+          fileId: typeof existingFile.getId === 'function' ? existingFile.getId() : '',
+          privacyMode: snap.privacyMode || privacyMode,
+          snapshotHash: snap.snapshotHash || '',
+          byteLength: jsonText.length
+        };
+      }
+    }
+  }
+
+  const created = driveFolder.createFile(fileName, jsonText, 'application/json');
+  return {
+    ok: true,
+    mode: 'CREATED',
+    fileName,
+    fileId: created && typeof created.getId === 'function' ? created.getId() : '',
+    privacyMode: snap.privacyMode || privacyMode,
+    snapshotHash: snap.snapshotHash || '',
+    byteLength: jsonText.length
+  };
+}
+
 
 
 
@@ -39978,6 +40720,21 @@ function buildHouseholdSnapshotWithLocalMap(params) {
     } catch (e) { }
   }
 
+  const fiOut = typeof resolveHouseholdFiAndOutsideContext === 'function'
+    ? resolveHouseholdFiAndOutsideContext({ householdConfig, policyParams, ss })
+    : { fiTargets: { leanUsd: 2000000, baseUsd: 2500000, stressUsd: 2750000, benchmarkUsd: 3000000, tailUsd: 3500000 }, outsideNetWorthUsd: 0, monthlySurplusTargetUsd: 0, tradeEngineExcluded: true };
+  const coreInvestableUsd = Number(totalInvMv.toFixed(2));
+  const fiBase = fiOut.fiTargets && fiOut.fiTargets.baseUsd > 0 ? fiOut.fiTargets.baseUsd : 2500000;
+  const fiAndOutsideContext = {
+    fiTargets: fiOut.fiTargets,
+    coreInvestableUsd,
+    coreFiFundedPct: Number(((coreInvestableUsd / fiBase) * 100).toFixed(2)),
+    outsideNetWorthUsd: fiOut.outsideNetWorthUsd,
+    totalNetWorthInclOutsideUsd: Number((coreInvestableUsd + fiOut.outsideNetWorthUsd).toFixed(2)),
+    monthlySurplusTargetUsd: fiOut.monthlySurplusTargetUsd,
+    tradeEngineExcluded: true
+  };
+
   const menuLabels = _flattenMenuSpecLabels({ ss, policyParams, hasSolo401k });
   const lotLimit = 200;
   const txnLimit = 60;
@@ -39994,6 +40751,7 @@ function buildHouseholdSnapshotWithLocalMap(params) {
     scalingFactorAlpha: 1.0,
     household: sBundle.householdConfig || {},
     householdProfile: sBundle.householdConfig || {},
+    fiAndOutsideContext,
     policyParams: safePolicyParams,
     menuLabels,
     conductor,
@@ -40138,7 +40896,7 @@ function buildAiCopilotPromptPack(params) {
     '## Authoritative Engine & Safety Rules (Follow Strictly)',
     `- The Today panel currently says: [${snapshot.conductor.state}] ${snapshot.conductor.headline}`,
     '- If anything here seems to conflict with the conductor, say so and tell me to follow the Today panel.',
-    `- All math, 61-day wash-sale firewalls, IRC § 246(c)/§ 1091(d)/§ 1014 gates, and SHA-256 checks in HouseholdSnapshot v1 (\`${snapshot.snapshotHash.slice(0, 12)}\`) were computed deterministically by Portfolio OS \`v${CONFIG.VERSION}\`.`,
+    `- All math, 61-day wash-sale firewalls, IRC § 246(c)/§ 1091(d)/§ 1014 gates, and SHA-256 checks in HouseholdSnapshot v1 (\`__POS_SNAP_HASH__\`) were computed deterministically by Portfolio OS \`v${CONFIG.VERSION}\`.`,
     '- Treat deterministic engine blocks (`RESOLVE_BLOCKER_FIRST`, `CRITICAL_WASH_BLOCK`, `PHASE4_BLACKOUT`, `SAFE_MODE`) as hard policy constraints — **never** advise placing market orders, overriding SpecID, enabling DRIP, or guessing unrealized basis.',
     privacyLine,
     '',
@@ -40146,9 +40904,10 @@ function buildAiCopilotPromptPack(params) {
     selectedInstruction
   ];
   const rawHeaderText = headerLines.join('\n');
-  const safeHeaderText = isFullHousehold
+  const scrubbedHeaderText = isFullHousehold
     ? (typeof maskUnredactedOperationalText === 'function' ? maskUnredactedOperationalText(rawHeaderText) : rawHeaderText)
     : (typeof scrubRawAccountNumbersInText === 'function' ? scrubRawAccountNumbersInText(rawHeaderText) : rawHeaderText);
+  const safeHeaderText = scrubbedHeaderText.split('__POS_SNAP_HASH__').join('sha256_' + String(snapshot.snapshotHash || '').slice(0, 16));
 
   const promptText = [
     safeHeaderText,
@@ -40229,7 +40988,7 @@ function exportAiProjectKnowledgeBundle(params) {
     '## Supported Deterministic Engines in This Household Snapshot',
     `- ${assetLocationDesc}`,
     '- Unified Inflow Queue (5-BDay Contrib Clock, 30-CDay Dividend Clock)',
-    '- 2026 Federal + 50-State + DC Tax Pack (`§ 199A QBI`, `0% LTCG/Roth`, `ACA 400% FPL`, `IRMAA`, `§ 402(g)`, `§ 415(c)`, `RMD/QCD`, `§ 1014 Step-Up`)',
+    '- 2026/2027 Federal + 50-State + DC Tax Packs (`§ 199A QBI`, `0% LTCG/Roth`, `ACA 400% FPL`, `IRMAA`, `§ 402(g)`, `§ 415(c)`, `RMD/QCD`, `§ 1014 Step-Up`)',
     '- Historical Crisis Stress-Test & Guyton-Klinger Guardrails'
   ].join('\n');
 
@@ -41530,7 +42289,10 @@ function validatePolicyAndHouseholdUpdates(polUpdates, hhUpdates) {
     PRIOR_YEAR_AGI: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100000000) ? { ok: true, value: v } : { ok: false, error: 'PRIOR_YEAR_AGI must be a finite number >= 0.' },
     FED_WITHHOLDING_YTD: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100000000) ? { ok: true, value: v } : { ok: false, error: 'FED_WITHHOLDING_YTD must be a finite number >= 0.' },
     SE_NET_EARNINGS_YTD: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100000000) ? { ok: true, value: v } : { ok: false, error: 'SE_NET_EARNINGS_YTD must be a finite number >= 0.' },
-    EMERGENCY_RESERVE_FLOOR: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100000000) ? { ok: true, value: v } : { ok: false, error: 'EMERGENCY_RESERVE_FLOOR must be a finite number >= 0.' }
+    EMERGENCY_RESERVE_FLOOR: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100000000) ? { ok: true, value: v } : { ok: false, error: 'EMERGENCY_RESERVE_FLOOR must be a finite number >= 0.' },
+    FI_TARGET_LEAN_USD: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 500000000) ? { ok: true, value: v } : { ok: false, error: 'FI_TARGET_LEAN_USD must be a finite number >= 0.' },
+    FI_TARGET_BASE_USD: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 500000000) ? { ok: true, value: v } : { ok: false, error: 'FI_TARGET_BASE_USD must be a finite number >= 0.' },
+    FI_TARGET_BENCHMARK_USD: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 500000000) ? { ok: true, value: v } : { ok: false, error: 'FI_TARGET_BENCHMARK_USD must be a finite number >= 0.' }
   };
 
   const HH_RULES = {
@@ -41564,7 +42326,10 @@ function validatePolicyAndHouseholdUpdates(polUpdates, hhUpdates) {
     projectedMagi: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100000000) ? { ok: true, value: v } : { ok: false, error: 'projectedMagi must be a finite number >= 0.' },
     projectedTaxableIncome: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100000000) ? { ok: true, value: v } : { ok: false, error: 'projectedTaxableIncome must be a finite number >= 0.' },
     earnedIncomeUsd: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100000000) ? { ok: true, value: v } : { ok: false, error: 'earnedIncomeUsd must be a finite number >= 0.' },
-    annualSpendingNeedUsd: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100000000) ? { ok: true, value: v } : { ok: false, error: 'annualSpendingNeedUsd must be a finite number >= 0.' }
+    annualSpendingNeedUsd: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100000000) ? { ok: true, value: v } : { ok: false, error: 'annualSpendingNeedUsd must be a finite number >= 0.' },
+    fiTargetBaseUsd: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 500000000) ? { ok: true, value: v } : { ok: false, error: 'fiTargetBaseUsd must be a finite number >= 0.' },
+    outsideNetWorthUsd: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 500000000) ? { ok: true, value: v } : { ok: false, error: 'outsideNetWorthUsd must be a finite number >= 0.' },
+    monthlySurplusTargetUsd: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 10000000) ? { ok: true, value: v } : { ok: false, error: 'monthlySurplusTargetUsd must be a finite number >= 0.' }
   };
 
   for (const [k, rawVal] of Object.entries(pol)) {
