@@ -434,6 +434,7 @@ function evaluateOperatorNextSteps(params) {
 
 function _transformPayloadStringsDeep(value, transformFn, seen) {
   if (value === null || value === undefined) return value;
+  if (value instanceof Date) return !isNaN(value.getTime()) ? transformFn(value.toISOString().slice(0, 10)) : '';
   if (typeof value === 'string') return transformFn(value);
   if (typeof value !== 'object') return value;
   const activeSeen = seen || new Set();
@@ -469,22 +470,28 @@ function _flattenMenuSpecLabels(options) {
 }
 
 /**
- * LLM-04 & LLM-07 (v3.15.0): Canonical HouseholdSnapshot v1 builder shared by Copy-Paste,
- * Project/Gem Knowledge Pack, BYOK In-Sheet Copilot, and MCP (--snapshot / --live-url).
- * Defaults to CLIFF_PRESERVING (pseudonymous ACCT-* / OWNER-* IDs with exact 1.0x dollars);
- * removes all legacy HOMOMORPHIC_SCALED scaling paths and keeps localDisplayMap strictly in-sheet.
+ * LLM-04 & LLM-07 (v3.16.0): Canonical HouseholdSnapshot v1 builder shared by Copy-Paste,
+ * Project/Gem Knowledge Pack, and Local MCP (--snapshot / --live-url).
+ * Defaults to FULL_HOUSEHOLD (real account names/IDs/lots with hard secrets stripped) for private
+ * paid chat & local MCP, while supporting 1-click switch to CLIFF_PRESERVING (pseudonymous ACCT-* / 1.0x).
  */
 function buildHouseholdSnapshotWithLocalMap(params) {
   const p = params || {};
   const ss = p.ss || (!__POS_UNIT_TEST_ISOLATION__ && typeof SpreadsheetApp !== 'undefined' && SpreadsheetApp.getActiveSpreadsheet ? SpreadsheetApp.getActiveSpreadsheet() : null);
-  const reqPriv = String(p.privacyMode || 'CLIFF_PRESERVING').trim().toUpperCase();
-  const privacyMode = reqPriv === 'FULL_HOUSEHOLD' ? 'FULL_HOUSEHOLD' : 'CLIFF_PRESERVING';
+  const reqPriv = String(p.privacyMode || 'FULL_HOUSEHOLD').trim().toUpperCase();
+  const privacyMode = (reqPriv === 'CLIFF_PRESERVING' || reqPriv === 'RATIO_PRESERVING' || reqPriv === 'HOMOMORPHIC_SCALED' || reqPriv === 'ZERO_PII' || reqPriv === 'ZERO-PII')
+    ? 'CLIFF_PRESERVING'
+    : 'FULL_HOUSEHOLD';
   const isFullHousehold = privacyMode === 'FULL_HOUSEHOLD';
   const asOfDate = _resolveNextStepDateIso(p.asOfDate);
 
+  const toIsoDate = (d) => {
+    if (d instanceof Date && !isNaN(d.getTime())) return d.toISOString().slice(0, 10);
+    return d === undefined || d === null ? '' : String(d).slice(0, 10);
+  };
   let accounts = Array.isArray(p.accounts) ? p.accounts : [];
-  let holdings = Array.isArray(p.holdings) ? p.holdings : [];
-  let txns = Array.isArray(p.txns) ? p.txns : [];
+  let holdings = Array.isArray(p.holdings) ? p.holdings.map(h => (h && h.acquisitionDate instanceof Date) ? Object.assign({}, h, { acquisitionDate: toIsoDate(h.acquisitionDate) }) : h) : [];
+  let txns = Array.isArray(p.txns) ? p.txns.map(t => (t && t.tradeDate instanceof Date) ? Object.assign({}, t, { tradeDate: toIsoDate(t.tradeDate) }) : t) : [];
   let householdConfig = p.householdConfig || (typeof getEffectiveHouseholdConfig === 'function' ? getEffectiveHouseholdConfig() : CONFIG.HOUSEHOLD_CONFIG);
 
   if (ss) {
@@ -494,11 +501,11 @@ function buildHouseholdSnapshotWithLocalMap(params) {
     }
     if (!holdings.length && typeof _getLiveHoldings === 'function') {
       const hSh = ss.getSheetByName(CONFIG.TABS.HOLDINGS_LOTS);
-      if (hSh) holdings = _getLiveHoldings(hSh);
+      if (hSh) holdings = _getLiveHoldings(hSh).map(h => (h && h.acquisitionDate instanceof Date) ? Object.assign({}, h, { acquisitionDate: toIsoDate(h.acquisitionDate) }) : h);
     }
     if (!txns.length && typeof _getRecentTransactions === 'function') {
       const tSh = ss.getSheetByName(CONFIG.TABS.TRANSACTIONS_61D);
-      if (tSh) txns = _getRecentTransactions(tSh);
+      if (tSh) txns = _getRecentTransactions(tSh).map(t => (t && t.tradeDate instanceof Date) ? Object.assign({}, t, { tradeDate: toIsoDate(t.tradeDate) }) : t);
     }
   }
   if (!accounts.length && typeof resolveActiveAccountsConfig === 'function') {
@@ -653,6 +660,7 @@ function buildHouseholdSnapshotWithLocalMap(params) {
 
   const acctIdMap = Object.assign({}, sanitized.accountMap || {});
   const pseudoToRealMap = {};
+  const promptTokenReplacements = [];
   for (let i = 0; i < accounts.length; i++) {
     const rawA = accounts[i];
     const sanA = sAccts[i];
@@ -661,15 +669,90 @@ function buildHouseholdSnapshotWithLocalMap(params) {
         acctIdMap[rawA.accountId] = sanA.accountId;
       }
       pseudoToRealMap[sanA.accountId] = rawA.accountId;
+      promptTokenReplacements.push([rawA.accountId, sanA.accountId]);
+      if (rawA.accountName && rawA.accountName !== sanA.accountId) {
+        promptTokenReplacements.push([String(rawA.accountName), sanA.accountId]);
+      }
+      const numRaw = String(rawA.accountNumber || '').trim();
+      const digits4 = numRaw.replace(/[^0-9]/g, '').slice(-4);
+      if (numRaw && !/^REDACTED$/i.test(numRaw)) {
+        promptTokenReplacements.push([numRaw, sanA.accountId]);
+      }
+      if (digits4 && digits4.length === 4) {
+        promptTokenReplacements.push([`...${digits4}`, sanA.accountId]);
+        promptTokenReplacements.push([`…${digits4}`, sanA.accountId]);
+      }
     }
   }
+  promptTokenReplacements.sort((a, b) => b[0].length - a[0].length);
   const mapAcctIds = (val) => _transformPayloadStringsDeep(val, (str) => {
     let s = String(str);
-    for (const [rawId, pseudoId] of Object.entries(acctIdMap)) {
-      s = s.split(rawId).join(pseudoId);
+    for (const [rawTok, pseudoId] of promptTokenReplacements) {
+      if (rawTok) s = s.split(rawTok).join(pseudoId);
     }
     return s;
   });
+
+  // Per-account 4-bucket cash & Tab 04 clock reconciliation so External Paid Chats can answer exact "$X out of $Y" questions
+  const realAccountCashReconciliation = accounts.map(acct => {
+    const aId = String((acct && acct.accountId) || '').trim();
+    const acctLots = holdings.filter(h => h && String(h.accountId || '').trim() === aId);
+    let cashSettle30dDivUsd = 0;
+    let cashContrib5dUsd = 0;
+    let cashP4WaveReserveUsd = 0;
+    let cashEmergExcludedUsd = 0;
+    let otherCashSweepUsd = 0;
+    for (const h of acctLots) {
+      const tkr = String(h.ticker || '').trim().toUpperCase();
+      if (!tkr.startsWith('CASH')) continue;
+      const mv = Number((parseFloat(h.marketValue) || parseFloat(h.shares) || 0).toFixed(2));
+      if (tkr === 'CASH_SETTLE') cashSettle30dDivUsd = Number((cashSettle30dDivUsd + mv).toFixed(2));
+      else if (tkr === 'CASH_CONTRIB') cashContrib5dUsd = Number((cashContrib5dUsd + mv).toFixed(2));
+      else if (tkr === 'CASH_P4') cashP4WaveReserveUsd = Number((cashP4WaveReserveUsd + mv).toFixed(2));
+      else if (tkr === 'CASH_EMERG') cashEmergExcludedUsd = Number((cashEmergExcludedUsd + mv).toFixed(2));
+      else otherCashSweepUsd = Number((otherCashSweepUsd + mv).toFixed(2));
+    }
+    const totalCashUsd = Number((cashSettle30dDivUsd + cashContrib5dUsd + cashP4WaveReserveUsd + cashEmergExcludedUsd + otherCashSweepUsd).toFixed(2));
+    const qMatches = (realQueue.queueItems || []).filter(q => q && String(q.accountId || '').trim() === aId && q.sourceType !== 'STAGED_WAVE' && q.actionMode !== 'SCHEDULED_UPCOMING');
+    const deployableTodayUsd = Number(qMatches.reduce((s, q) => s + Math.max(0, parseFloat(q.deployableCash) || 0), 0).toFixed(2));
+    const acctTxns = txns.filter(t => t && String(t.accountId || '').trim() === aId);
+    const clocks = typeof computeNetPendingCashClocks === 'function' ? computeNetPendingCashClocks(acctTxns) : null;
+    const recentCashInflowsAndBuys = acctTxns
+      .filter(t => ['DIV_CASH', 'DIV_ORD', 'DIV_QUAL', 'DEP_CONTRIB', 'BUY', 'MMF_SWEEP'].includes(String(t.type || t.txnType || '').toUpperCase()))
+      .slice(0, 10)
+      .map(t => ({
+        tradeDate: toIsoDate(t.tradeDate),
+        type: String(t.type || t.txnType || ''),
+        ticker: String(t.ticker || ''),
+        amountUsd: Number((parseFloat(t.amount !== undefined ? t.amount : t.dollarAmount) || 0).toFixed(2))
+      }));
+    const parts = [];
+    if (cashSettle30dDivUsd > 0) parts.push(`$${cashSettle30dDivUsd.toFixed(2)} CASH_SETTLE (30d net dividends/interest)`);
+    if (cashContrib5dUsd > 0) parts.push(`$${cashContrib5dUsd.toFixed(2)} CASH_CONTRIB (5d net deposits)`);
+    if (cashP4WaveReserveUsd > 0) parts.push(`$${cashP4WaveReserveUsd.toFixed(2)} CASH_P4 (Protected Staged Wave Reserve)`);
+    if (cashEmergExcludedUsd > 0) parts.push(`$${cashEmergExcludedUsd.toFixed(2)} CASH_EMERG (Excluded Emergency Reserve)`);
+    const formulaExplanation = totalCashUsd > 0
+      ? `Total cash $${totalCashUsd.toFixed(2)} = ${parts.join(' + ') || ('$0 deployable + $' + totalCashUsd.toFixed(2) + ' other')}; Deployable Today = $${deployableTodayUsd.toFixed(2)}.`
+      : 'No cash rows recorded in Tab 03 for this account.';
+    return {
+      accountId: aId,
+      accountName: String((acct && acct.accountName) || aId),
+      taxBucket: String((acct && acct.taxBucket) || 'Taxable'),
+      totalCashUsd,
+      deployableTodayUsd,
+      cashSettle30dDivUsd,
+      cashContrib5dUsd,
+      cashP4WaveReserveUsd,
+      cashEmergExcludedUsd,
+      otherCashSweepUsd,
+      clock30dBreakdown: {
+        undeployedDivUsd: clocks ? Number((clocks.undeployedDiv || 0).toFixed(2)) : cashSettle30dDivUsd,
+        undeployedContribUsd: clocks ? Number((clocks.undeployedContrib || 0).toFixed(2)) : cashContrib5dUsd,
+        recentCashInflowsAndBuys
+      },
+      formulaExplanation
+    };
+  }).filter(r => r.totalCashUsd > 0 || r.deployableTodayUsd > 0 || (r.clock30dBreakdown.recentCashInflowsAndBuys || []).length > 0);
 
   const conductor = isFullHousehold ? realConductor : mapAcctIds(realConductor);
   const mappedQueueCards = (realQueue.queueItems || []).slice(0, 8).map(q => {
@@ -771,10 +854,30 @@ function buildHouseholdSnapshotWithLocalMap(params) {
     } catch (e) { }
   }
 
+  if (typeof computePendingSalesRealizedGlPreview === 'function') {
+    try {
+      const pendingSales = computePendingSalesRealizedGlPreview({ ss, holdings, txns, accounts, maxDays: 30 });
+      if (pendingSales && Array.isArray(pendingSales.items) && pendingSales.items.length > 0) {
+        precomputedDigest.unreconciledSalesPreview = pendingSales.items.map(it => ({
+          saleKey: it.saleKey,
+          tradeDate: toIsoDate(it.tradeDate),
+          accountId: it.accountId,
+          ticker: it.ticker,
+          shares: it.shares,
+          grossProceeds: it.grossProceeds,
+          basisStatus: it.basisStatus,
+          computedRealizedGL: it.computedRealizedGL,
+          resultingTxnType: it.resultingTxnType,
+          basisNote: it.basisNote || ''
+        }));
+      }
+    } catch (e) { }
+  }
+
   const menuLabels = _flattenMenuSpecLabels({ ss, policyParams, hasSolo401k });
   const lotLimit = 200;
   const txnLimit = 60;
-  const safePolicyParams = Object.assign({}, policyParams);
+  const safePolicyParams = _transformPayloadStringsDeep(Object.assign({}, policyParams), v => v);
   delete safePolicyParams.NOTIFICATION_EMAIL;
   const rawSnapshotCore = {
     contractVersion: '1.0.0',
@@ -798,6 +901,7 @@ function buildHouseholdSnapshotWithLocalMap(params) {
       deployableCashUsd: Number((realQueue.totalDeployableUsd || 0).toFixed(2)),
       byTaxBucket
     },
+    accountCashReconciliation: isFullHousehold ? realAccountCashReconciliation : mapAcctIds(realAccountCashReconciliation),
     cashAndWaveBreakdown: {
       isPhase4Active: effectivePhase4Active,
       nextScheduledWave: isFullHousehold ? (realConductor.nextFutureWave || null) : mapAcctIds(realConductor.nextFutureWave || null),
@@ -840,7 +944,7 @@ function buildHouseholdSnapshotWithLocalMap(params) {
   }
 
   const snapshot = Object.assign({}, scrubbedCore, {
-    exportedAt: p.exportedAt || new Date().toISOString(),
+    exportedAt: p.exportedAt || (asOfDate ? (asOfDate + 'T00:00:00.000Z') : new Date().toISOString()),
     snapshotHash,
     zeroPiiClean,
     credentialsClean
@@ -851,6 +955,7 @@ function buildHouseholdSnapshotWithLocalMap(params) {
     localDisplayMap: sanitized.localDisplayMap || {},
     realToPseudoMap: acctIdMap,
     pseudoToRealMap,
+    promptTokenReplacements,
     realConductor,
     sBundle,
     hasPartner,
@@ -870,7 +975,8 @@ function buildHouseholdSnapshot(params) {
 
 /**
  * ENH-H6-03 / LLM-04 & LLM-07: Generates a Prompt + HouseholdSnapshot v1 Context Pack
- * ready for external Claude / Gemini / ChatGPT. Defaults to CLIFF_PRESERVING (pseudonymous + 1.0x dollars).
+ * ready for external Claude / Gemini / ChatGPT. Defaults to FULL_HOUSEHOLD (hard secrets stripped);
+ * supports instant CLIFF_PRESERVING switching with automatic real-ID translation in userQuestion.
  */
 function buildAiCopilotPromptPack(params) {
   const p = params || {};
@@ -880,18 +986,26 @@ function buildAiCopilotPromptPack(params) {
   const isFullHousehold = snapshot.privacyMode === 'FULL_HOUSEHOLD';
 
   const rawUserQuestion = String(p.userQuestion || '').trim();
-  const cleanQuestion = rawUserQuestion
+  let translatedQuestion = rawUserQuestion;
+  if (!isFullHousehold && translatedQuestion && Array.isArray(built.promptTokenReplacements)) {
+    for (const [rawTok, pseudoId] of built.promptTokenReplacements) {
+      if (rawTok && pseudoId) {
+        translatedQuestion = translatedQuestion.split(rawTok).join(pseudoId);
+      }
+    }
+  }
+  const cleanQuestion = translatedQuestion
     ? (isFullHousehold
-      ? (typeof maskUnredactedOperationalText === 'function' ? maskUnredactedOperationalText(rawUserQuestion) : rawUserQuestion).trim()
-      : (typeof scrubRawAccountNumbersInText === 'function' ? scrubRawAccountNumbersInText(rawUserQuestion) : rawUserQuestion).trim())
+      ? (typeof maskUnredactedOperationalText === 'function' ? maskUnredactedOperationalText(translatedQuestion) : translatedQuestion).trim()
+      : (typeof scrubRawAccountNumbersInText === 'function' ? scrubRawAccountNumbersInText(translatedQuestion) : translatedQuestion).trim())
     : '';
   const stepGroundingRule = 'Give steps only by quoting `conductor.steps` and items in `menuLabels`; never name a menu item that is not listed. For brokerage screens, tell me to use the **Beginner Order Guide** button on the Today panel instead of describing the brokerage website.';
   const waveNoteClause = built.effectivePhase4Active
     ? 'tell me clearly whether I need to act today or wait for my next Staged Wave'
     : 'tell me clearly whether I need to act today';
   const autoCoachInstruction = cleanQuestion
-    ? `Answer my question in plain, friendly, jargon-free English first: "${cleanQuestion}". Ground every detail strictly in the deterministic Portfolio OS HouseholdSnapshot v1 JSON below (especially \`conductor\`, \`cashAndWaveBreakdown\`, \`precomputedDigest\`, \`accounts\`, \`lotsSummary\`, and \`recentTransactions61d\`), ${waveNoteClause}. ${stepGroundingRule}`
-    : `Explain in plain, friendly, jargon-free English: (1) what the Portfolio OS Today panel is currently telling me and WHY (including whether any flagged cash in \`cashAndWaveBreakdown\` is a new deposit or distribution), (2) whether I actually need to do anything today or can safely close the spreadsheet, and (3) exact steps if action is needed today. ${stepGroundingRule}`;
+    ? `Answer my question in plain, friendly, jargon-free English first: "${cleanQuestion}". Ground every detail strictly in the deterministic Portfolio OS HouseholdSnapshot v1 JSON below (especially \`accountCashReconciliation\`, \`conductor\`, \`cashAndWaveBreakdown\`, \`precomputedDigest\`, \`accounts\`, \`lotsSummary\`, and \`recentTransactions61d\`), ${waveNoteClause}. ${stepGroundingRule}`
+    : `Explain in plain, friendly, jargon-free English: (1) what the Portfolio OS Today panel is currently telling me and WHY (using \`accountCashReconciliation\` and \`cashAndWaveBreakdown\` to separate \`CASH_SETTLE\` dividends, \`CASH_CONTRIB\` deposits, and \`CASH_P4\` wave reserves), (2) whether I actually need to do anything today or can safely close the spreadsheet, and (3) exact steps if action is needed today. ${stepGroundingRule}`;
 
   const taskPrompts = {
     AUTO_COACH: autoCoachInstruction,

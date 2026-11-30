@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.16.0] - 2026-11-30
+
+### Simplified & Hardened (External Paid Chat + `14`-Tool Local MCP Only; `FULL_HOUSEHOLD` Default + Dynamic Privacy Toggle)
+- **Clean Removal of In-Sheet BYOK Chat Client & Stage Tools (`00_Config.js`, `core/engine_registry.js`, `13_AiAgentCopilot.js`, `06_CustomMenu.js`, `package.json`):**
+  - Removed all in-sheet HTTP LLM client code (`runPortfolioOsAiCopilotTurn`, `buildProviderHttpRequest`, `parseProviderHttpResponse`, `detectAiProviderFromKey`, `AI_PROVIDER_CATALOG`), `CONFIG.AI_MODEL_PACK`, rolling `AI_CHAT_HISTORY_JSON` storage, `stage_*` tools (`core/engine_registry.js` streamlined to the **`14` canonical `read` tools**), and API-key / model-selector fields in Settings (renamed **`Household tax profile & AI privacy`** with 1-click legacy key purge).
+  - Eliminated the Google Apps Script `HtmlService` `Date`-serialization silent-`null` failure mode by normalizing `Date` cells to ISO `YYYY-MM-DD` strings in `_transformPayloadStringsDeep()`, `buildHouseholdSnapshotWithLocalMap()`, and `_buildCopilotRuntimeContext()`, returning plain JSON strings from `aiRefreshWorkspacePacks()`, and attaching `.withFailureHandler` to `google.script.run` calls.
+- **Richer Pre-Computed `HouseholdSnapshot_v1` for Single-Turn External Chats (`12_AiCopilotBridge.js`, `02_MonthlyEngine.js`, `13_AiAgentCopilot.js`):**
+  - Added per-account **`accountCashReconciliation`** (`totalCashUsd`, `deployableTodayUsd`, `cashSettle30dDivUsd`, `cashContrib5dUsd`, `cashP4WaveReserveUsd`, `cashEmergExcludedUsd`, `clock30dBreakdown` with recent Tab `04` dividend/deposit/buy/sweep rows, and plain-English `formulaExplanation`) plus `precomputedDigest.unreconciledSalesPreview` so **Claude Pro/Max**, **ChatGPT Plus/Pro**, and **Gemini Advanced** can explain exact deployable-cash vs. `CASH_P4` splits in one turn without tool round-trips.
+  - Added **`🤖 Ask AI Why`** (`askAiAboutCard`) on every executable cash card in `⚡ Today` and wired `archetypeId` propagation through `preview_buy_tickets` → `generateInlineCockpitOrderTicket` so `BOGLEHEAD_3_FUND` and custom archetypes stay strictly inside their policy universe.
+- **`FULL_HOUSEHOLD` Default + Instant Dynamic `CLIFF_PRESERVING` Dropdown (`12_AiCopilotBridge.js`, `13_AiAgentCopilot.js`, `06_CustomMenu.js`, `mcp/portfolio_os_mcp_server.js`):**
+  - Defaulted `⚡ Today`, `🤖 AI Copilot (full view)`, `buildAiCopilotPromptPack()`, `exportLiveHouseholdMcpSnapshot()`, and `mcp/portfolio_os_mcp_server.js` to **`FULL_HOUSEHOLD`** (real account names, `...last4`, owners & lots; hard secrets, API keys, SimpleFIN URLs, SSNs & raw 8–12d numbers stripped).
+  - Added a live **`Prompt Privacy Mode`** dropdown (`FULL_HOUSEHOLD` ↔ `CLIFF_PRESERVING`) in both `⚡ Today` and `🤖 AI Copilot (full view)` that persists the preference, dynamically refreshes the Prompt, Project/Gem Pack, and Live MCP Snapshot textareas in place, and translates any real account IDs or `...last4` suffixes in the user's question to `ACCT-*` under `CLIFF_PRESERVING`.
+- **Offline Eval Suite & Tests (`tests/evals/`, `07_TestHarness_T1_T14.js`, `tests/run_headless_ci.js`):** Replaced BYOK recorded-turn fixtures with a zero-cost `30 / 30` offline eval runner exercising real `createPortfolioOsMcpHandler` (`14` tools across all 4 archetypes) + `buildAiCopilotPromptPack` (`FULL_HOUSEHOLD` & `CLIFF_PRESERVING` `ZeroPII=30/30`), and updated `T193`, `T202`, `T205`–`T226` (`226` Core + `12` Ingestion = `238` tests passing).
+
+---
+
 ## [3.15.0] - 2026-11-29
 
 ### Architecture & Reliability (`LLM-04`..`LLM-09` & `IngestionSource` Port)

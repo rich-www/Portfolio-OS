@@ -1,6 +1,6 @@
 {
   "name": "portfolio-os",
-  "version": "3.15.0",
+  "version": "3.16.0",
   "description": "Local-first, zero-brokerage-credential Household Investment Policy & Tax-Aware Execution Operating System for Google Sheets & Apps Script V8.",
   "private": false,
   "license": "Apache-2.0",
@@ -15,7 +15,6 @@
   "scripts": {
     "test": "node tests/run_headless_ci.js",
     "eval": "node tests/evals/run_evals.js",
-    "eval:live": "node tests/evals/run_live_evals.js",
     "fuzz": "node tests/run_headless_ci.js --fuzz-only",
     "mcp": "node mcp/portfolio_os_mcp_server.js",
     "cli": "node bin/portfolio_os_cli.js",

@@ -216,18 +216,11 @@ try {
   if (!bundleCheck || !bundleCheck.ticketSha256 || !bundleCheck.contractValidation || !bundleCheck.contractValidation.valid) {
     runtimeError = new Error('OSS-07 pureCore.runtime.generateTickets contract validation failed');
   }
-  if (typeof sandbox.evaluateAiModelPackFreshness === 'function') {
-    const stalePack = sandbox.evaluateAiModelPackFreshness('2027-06-15');
-    if (!stalePack || stalePack.staleWarning !== true) {
-      runtimeError = new Error('LLM-09 AI_MODEL_PACK 120d staleness gate failed to flag stale pack');
-    }
-  }
-
-  // LLM-05 Registry Parity + Gemini Schema Subset Check
+  // LLM-05 Registry Parity + Gemini Schema Subset Check (v3.16.0: 14 canonical read tools across registry, UI & MCP)
   const registryEntries = typeof sandbox.getPortfolioOsEngineRegistry === 'function' ? sandbox.getPortfolioOsEngineRegistry() : [];
   const sheetToolSpecs = typeof sandbox.getPortfolioOsCopilotToolSpecs === 'function' ? sandbox.getPortfolioOsCopilotToolSpecs() : [];
   const mcpRegistryTools = typeof sandbox.buildMcpToolSpecsFromRegistry === 'function' ? sandbox.buildMcpToolSpecsFromRegistry() : [];
-  if (registryEntries.length !== 18 || sheetToolSpecs.length !== 18 || mcpRegistryTools.length !== 14) {
+  if (registryEntries.length !== 14 || sheetToolSpecs.length !== 14 || mcpRegistryTools.length !== 14) {
     runtimeError = new Error(`LLM-05 Registry parity check failed: reg=${registryEntries.length}, sheet=${sheetToolSpecs.length}, mcpRead=${mcpRegistryTools.length}`);
   } else {
     for (const regItem of registryEntries) {
@@ -241,7 +234,7 @@ try {
   // LLM-08 Offline Eval Harness (>= 95% threshold on 30 recorded golden questions)
   const { runRecordedEvalSuite } = require('./evals/run_evals');
   const evalReport = runRecordedEvalSuite({ sandbox, rootDir });
-  evalSummaryText = `${evalReport.passedCount} / ${evalReport.totalCount} (${(evalReport.passRate * 100).toFixed(1)}%, CachePrefix=${evalReport.cachePrefixStableCount}/${evalReport.totalCount})`;
+  evalSummaryText = `${evalReport.passedCount} / ${evalReport.totalCount} (${(evalReport.passRate * 100).toFixed(1)}%, ZeroPII=${evalReport.zeroPiiCleanCount}/${evalReport.totalCount})`;
   if (!evalReport || !evalReport.passed) {
     runtimeError = new Error(`LLM-08 Offline Eval Harness failed: ${evalReport ? `${evalReport.passedCount}/${evalReport.totalCount}` : 'missing report'}`);
   }
@@ -307,7 +300,7 @@ try {
       runtimeError = new Error('MCP default synthetic demo leaked a STAGED_WAVE item with PHASE4_ACTIVE=false');
     }
 
-    // LLM-04 / LLM-08 MCP tests: CLIFF_PRESERVING default masks real IDs & checks >3d staleness; FULL_HOUSEHOLD opt-in keeps real IDs while blocking secrets
+    // v3.16.0 MCP tests: FULL_HOUSEHOLD default retains real IDs + blocks hard secrets & checks >3d staleness; CLIFF_PRESERVING opt-in masks real IDs
     const realFormatState = {
       schema: 'PortfolioOS_HouseholdSnapshot_v1',
       asOfDate: '2026-11-20',
@@ -324,14 +317,15 @@ try {
     const defaultPrivResp = mcpDefaultPriv({ jsonrpc: '2.0', id: 20, method: 'tools/call', params: { name: 'inspect_lots', arguments: { asOfDate: '2026-11-29' } } });
     const defTxt = defaultPrivResp && defaultPrivResp.result ? defaultPrivResp.result.content[0].text : '';
     const defParsed = defTxt ? JSON.parse(defTxt) : {};
-    if (defTxt.includes('FID' + '-BRK-' + '42') || !defTxt.includes('ACCT-TAX-01') || !defParsed.snapshotStaleWarning) {
-      runtimeError = new Error('v3.15.0 MCP default CLIFF_PRESERVING or >3d snapshotStaleWarning check failed');
+    if (!defaultPrivResp || !defaultPrivResp.result || defaultPrivResp.error || !defTxt.includes('FID' + '-BRK-' + '42') || !defParsed.snapshotStaleWarning) {
+      runtimeError = new Error('v3.16.0 MCP default FULL_HOUSEHOLD or >3d snapshotStaleWarning check failed');
     }
 
-    const mcpFull = createPortfolioOsMcpHandler({ rootDir, state: realFormatState, privacyMode: 'FULL_HOUSEHOLD' });
-    const fullRealResp = mcpFull({ jsonrpc: '2.0', id: 21, method: 'tools/call', params: { name: 'inspect_lots', arguments: { asOfDate: '2026-11-29' } } });
-    if (!fullRealResp || !fullRealResp.result || fullRealResp.error || !fullRealResp.result.content[0].text.includes('FID' + '-BRK-' + '42')) {
-      runtimeError = new Error('v3.15.0 MCP opt-in FULL_HOUSEHOLD failed on real-format account IDs');
+    const mcpCliff = createPortfolioOsMcpHandler({ rootDir, state: realFormatState, privacyMode: 'CLIFF_PRESERVING' });
+    const cliffResp = mcpCliff({ jsonrpc: '2.0', id: 21, method: 'tools/call', params: { name: 'inspect_lots', arguments: { asOfDate: '2026-11-29' } } });
+    const cliffTxt = cliffResp && cliffResp.result ? cliffResp.result.content[0].text : '';
+    if (cliffTxt.includes('FID' + '-BRK-' + '42') || !cliffTxt.includes('ACCT-TAX-01')) {
+      runtimeError = new Error('v3.16.0 MCP CLIFF_PRESERVING opt-in failed to mask real-format account IDs');
     }
     const secretState = Object.assign({}, realFormatState, {
       holdings: [{ lotId: 'L_SEC', accountId: 'FID' + '-BRK-' + '42', taxBucket: 'Taxable', ticker: 'VTI', slotId: 'EQ_US_CORE', shares: 10, price: 340, marketValue: 3400, costBasis: 3000, notes: 'sk-' + 'ant-api03-TESTKEY1234567890' }]
@@ -339,7 +333,7 @@ try {
     const mcpSec = createPortfolioOsMcpHandler({ rootDir, state: secretState, privacyMode: 'FULL_HOUSEHOLD' });
     const secResp = mcpSec({ jsonrpc: '2.0', id: 22, method: 'tools/call', params: { name: 'inspect_lots', arguments: {} } });
     if (!secResp || !secResp.result || !secResp.result.content[0].text.includes('[REDACTED_API_KEY]')) {
-      runtimeError = new Error('v3.15.0 MCP FULL_HOUSEHOLD failed to redact embedded API key secret');
+      runtimeError = new Error('v3.16.0 MCP FULL_HOUSEHOLD failed to redact embedded API key secret');
     }
   }
 

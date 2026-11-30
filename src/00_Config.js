@@ -12,10 +12,10 @@
 var __POS_UNIT_TEST_ISOLATION__ = false;
 
 const CONFIG = {
-  VERSION: '3.15.0',
+  VERSION: '3.16.0',
   SCHEMA_VERSION: 3,
   POLICY_VERSION: '1.4.8',
-  LAST_UPDATED: '2026-11-29',
+  LAST_UPDATED: '2026-11-30',
 
   // UX-03: Stable Verb-First Menu Label Registry (single source cited by onOpen, Conductor & weekly check-in email)
   MENU_IDS: {
@@ -27,7 +27,7 @@ const CONFIG = {
     SETTINGS_HELP: '⚙️ Settings & help',
     ALL_TOOLS_ADVANCED: 'All tools (advanced)',
     MANUAL_QA_TOOLS: 'Manual & QA tools',
-    AI_SETTINGS_PROFILE: 'AI Copilot, API keys & household profile',
+    AI_SETTINGS_PROFILE: 'Household tax profile & AI privacy',
     RECORD_DEPOSIT: 'Record a deposit',
     GET_BUY_ORDERS: 'Get my buy orders',
     CLEAR_BUY_ORDERS: 'Clear buy order list',
@@ -1134,120 +1134,8 @@ const CONFIG = {
       exDay: 1,
       payDay: 6
     }
-  },
-
-  // LLM-09 (v3.15.0): Versioned AI Model Pack with reviewedOn date + deprecatedModelMap
-  AI_MODEL_PACK: {
-    packId: 'AI-MODELS-2026-11.v1',
-    reviewedOn: '2026-11-29',
-    maxAgeDaysWarning: 120,
-    providers: {
-      ANTHROPIC: {
-        defaultFastModel: 'claude-haiku-4-5',
-        planningModel: 'claude-sonnet-4-5',
-        presets: [
-          { id: 'claude-haiku-4-5', tier: 'fast', label: 'Claude Haiku 4.5 (Fast / Routine — Default)' },
-          { id: 'claude-sonnet-4-5', tier: 'planning', label: 'Claude Sonnet 4.5 (Deep Planning)' },
-          { id: 'claude-opus-4-5', tier: 'planning', label: 'Claude Opus 4.5 (Max Reasoning)' }
-        ]
-      },
-      GEMINI: {
-        defaultFastModel: 'gemini-2.5-flash',
-        planningModel: 'gemini-pro-latest',
-        presets: [
-          { id: 'gemini-2.5-flash', tier: 'fast', label: 'Gemini 2.5 Flash (Fast / Routine — Default)' },
-          { id: 'gemini-pro-latest', tier: 'planning', label: 'Gemini Pro Latest (Deep Planning)' }
-        ]
-      },
-      OPENAI: {
-        defaultFastModel: 'gpt-4.1-mini',
-        planningModel: 'gpt-4.1',
-        presets: [
-          { id: 'gpt-4.1-mini', tier: 'fast', label: 'GPT-4.1 Mini (Fast / Routine — Default)' },
-          { id: 'gpt-4.1', tier: 'planning', label: 'GPT-4.1 (Deep Planning)' },
-          { id: 'o4-mini', tier: 'planning', label: 'o4-mini (Reasoning)' }
-        ]
-      },
-      OPENROUTER_COMPAT: {
-        defaultFastModel: 'x-ai/grok-3-mini',
-        planningModel: 'x-ai/grok-3',
-        presets: [
-          { id: 'x-ai/grok-3-mini', tier: 'fast', label: 'Grok 3 Mini / OpenRouter Fast (Default)' },
-          { id: 'x-ai/grok-3', tier: 'planning', label: 'Grok 3 / OpenRouter Planning' },
-          { id: 'grok-3', tier: 'planning', label: 'xAI Direct grok-3 (api.x.ai)' }
-        ]
-      }
-    },
-    deprecatedModelMap: {
-      'gemini-2.5-pro': 'gemini-2.5-flash',
-      'gemini-1.5-pro': 'gemini-pro-latest',
-      'gemini-1.5-flash': 'gemini-2.5-flash',
-      'claude-3-5-sonnet-20241022': 'claude-sonnet-4-5',
-      'gpt-4-turbo': 'gpt-4.1'
-    }
   }
 };
-
-/**
- * LLM-09: Checks whether CONFIG.AI_MODEL_PACK has exceeded its maxAgeDaysWarning threshold (120d).
- */
-function evaluateAiModelPackFreshness(referenceDateStr, packOverride) {
-  const pack = packOverride || CONFIG.AI_MODEL_PACK || {};
-  const reviewedOn = String(pack.reviewedOn || '').trim();
-  const maxAgeDays = Math.max(1, parseInt(pack.maxAgeDaysWarning, 10) || 120);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(reviewedOn)) {
-    return {
-      ok: false,
-      packId: String(pack.packId || ''),
-      reviewedOn,
-      ageDays: Infinity,
-      maxAgeDays,
-      staleWarning: true,
-      warningMessage: 'AI_MODEL_PACK.reviewedOn must be a valid YYYY-MM-DD date.'
-    };
-  }
-  const refIso = (referenceDateStr && /^\d{4}-\d{2}-\d{2}/.test(String(referenceDateStr)))
-    ? String(referenceDateStr).slice(0, 10)
-    : new Date().toISOString().slice(0, 10);
-  const revMs = new Date(reviewedOn + 'T12:00:00Z').getTime();
-  const refMs = new Date(refIso + 'T12:00:00Z').getTime();
-  const ageDays = Math.max(0, Math.floor((refMs - revMs) / 86400000));
-  const staleWarning = ageDays > maxAgeDays;
-  return {
-    ok: true,
-    packId: String(pack.packId || ''),
-    reviewedOn,
-    referenceDate: refIso,
-    ageDays,
-    maxAgeDays,
-    staleWarning,
-    warningMessage: staleWarning
-      ? `AI Model Pack ${pack.packId || ''} was reviewed ${ageDays}d ago (${reviewedOn} > ${maxAgeDays}d limit); refresh model IDs in CONFIG.AI_MODEL_PACK.`
-      : ''
-  };
-}
-
-/**
- * LLM-09: Resolves a provider's model ID from CONFIG.AI_MODEL_PACK, auto-migrating deprecated IDs.
- */
-function resolveProviderModelFromPack(provider, requestedModel, tier) {
-  const pack = CONFIG.AI_MODEL_PACK || {};
-  const provKey = String(provider || 'ANTHROPIC').trim().toUpperCase();
-  const provPack = (pack.providers && pack.providers[provKey]) || (pack.providers && pack.providers.ANTHROPIC) || {
-    defaultFastModel: 'claude-haiku-4-5',
-    planningModel: 'claude-sonnet-4-5',
-    presets: []
-  };
-  const depMap = pack.deprecatedModelMap || {};
-  const rawModel = String(requestedModel || '').trim();
-  const tierNorm = String(tier || 'fast').toLowerCase();
-  const fallback = tierNorm === 'planning' ? (provPack.planningModel || provPack.defaultFastModel) : provPack.defaultFastModel;
-  if (!rawModel) return fallback;
-  if (Object.prototype.hasOwnProperty.call(depMap, rawModel)) {
-    return depMap[rawModel];
-  }
-  return rawModel;
-}
 
 /**
  * Returns true if ticker belongs to the closed IPS v1.4.8 Core Policy, Harvest Partner, or Twin universe.

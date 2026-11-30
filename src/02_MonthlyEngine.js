@@ -1915,6 +1915,8 @@ function generateInlineCockpitOrderTicket(params) {
     prices,
     quotes: p.quotes,
     policyParams,
+    archetypeId: p.archetypeId || policyParams.PORTFOLIO_ARCHETYPE || policyParams.ARCHETYPE_ID || undefined,
+    strategyMatrix: p.strategyMatrix,
     partnerVerification: p.partnerVerification,
     isPhase4Active,
     applySizeBand: p.applySizeBand !== false,

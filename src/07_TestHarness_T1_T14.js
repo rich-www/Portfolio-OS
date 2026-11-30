@@ -229,28 +229,28 @@ function runAllAcceptanceTests(headless) {
       _runIsolatedTest('T202', 'AI-01/02: Today Conductor Parity & Scaled-Dollars State Invariance', _testT202_Ai01And02ConductorParityAndScaledInvariance),
       _runIsolatedTest('T203', 'AI-03/04/05: Grounded Menu Labels, Dynamic Policy Rules & Trust Disclosure', _testT203_Ai03To05MenuLabelsDynamicPolicyAndTrustLine),
       _runIsolatedTest('T204', 'AI-COPILOT-01: scanForHardSecrets() & maskUnredactedOperationalText()', _testT204_HardSecretScannerAndUnredactedMasking),
-      _runIsolatedTest('T205', 'AI-COPILOT-02: FULL_HOUSEHOLD Context Pack, Unredacted Lots & Precomputed Digest', _testT205_FullHouseholdPromptPackAndPrecomputedDigest),
-      _runIsolatedTest('T206', 'AI-COPILOT-03: Anthropic Claude Multi-Turn Tool-Calling Agent Loop', _testT206_AnthropicMultiTurnToolCallingAgent),
-      _runIsolatedTest('T207', 'AI-COPILOT-04: Google Gemini Header-Auth, Thought-Signature & FunctionCall Loop', _testT207_GeminiMultiTurnFunctionCallAgent),
-      _runIsolatedTest('T208', 'AI-COPILOT-05: OpenAI / OpenRouter / xAI Grok Tool Loop & Key Prefix Detection', _testT208_OpenAiCompatAndPrefixDetection),
-      _runIsolatedTest('T209', 'AI-COPILOT-06: Two-Phase Staged Action Safety Gate ([Confirm & Apply] Only Mutates)', _testT209_CopilotStagedActionHumanConfirmationGate),
-      _runIsolatedTest('T210', 'AI-COPILOT-07: Unified AI Settings & Household Profile (UX-ITER-01) Round-Trip', _testT210_AiSettingsAndHouseholdProfileRoundTrip),
-      _runIsolatedTest('T211', 'AI-COPILOT-08: Public Template Key Wipe & Live MCP Hard-Secret Isolation', _testT211_PublicTemplateKeyWipeAndMcpSnapshot),
-      _runIsolatedTest('T212', 'AI-COPILOT-09: Pruned AI-First Menu & Full Workspace / Settings Modal HTML', _testT212_PrunedMenuAndAiModalsHtmlAudit),
-      _runIsolatedTest('T213', 'v3.14.0 AI-First Architecture Release Gate (213 Core + 12 Ingestion = 225 Tests)', _testT213_V3140ReleaseGate),
-      _runIsolatedTest('T214', 'LLM-01 (P0): Close GAIN/LOSS Write Path, Batch saleKeys[] & Missing-Basis Card', _testT214_Llm01CloseGainLossWriteBoundary),
-      _runIsolatedTest('T215', 'LLM-02 (P0): Chat-History <8000B Cap & Throwing Store Fault Isolation', _testT215_Llm02ChatHistoryByteBudgetAndFaultIsolation),
-      _runIsolatedTest('T216', 'LLM-03 (P1): Code-Rendered Policy/Household Confirm Diff & Range Guard', _testT216_Llm03CodeRenderedConfirmCardsAndValidation),
-      _runIsolatedTest('T217', 'v3.14.1 Hotfix Release Gate & 4-Provider Parity Verification (217 Core + 12 Ingestion)', _testT217_V3141HotfixReleaseGate),
-      _runIsolatedTest('T218', 'LLM-04: Zero Dollar Scaling (CLIFF_PRESERVING 1.0x Default, Opt-In & Rehydration)', _testT218_Llm04ZeroScalingAndLocalRehydration),
-      _runIsolatedTest('T219', 'LLM-05: Canonical Engine Registry Parity (14 Read MCP / 18 Copilot, Gemini Schema)', _testT219_Llm05EngineRegistryAndGeminiSchemaParity),
-      _runIsolatedTest('T220', 'LLM-06: Prompt Caching Prefix Stability & Token Usage Telemetry Logging', _testT220_Llm06PromptCachingAndTelemetryLogging),
-      _runIsolatedTest('T221', 'LLM-07: Slim System Prompt (<12k Chars, No Raw Lots) & Tool Output Redaction', _testT221_Llm07SlimSystemPromptAndRedaction),
+      _runIsolatedTest('T205', 'AI-COPILOT-02: FULL_HOUSEHOLD Default, CLIFF_PRESERVING Opt-In & Real-ID/Last4 Translation', _testT205_FullHouseholdPromptPackAndPrecomputedDigest),
+      _runIsolatedTest('T206', 'AI-COPILOT-03: Per-Account Cash Reconciliation (CASH_SETTLE + CASH_CONTRIB vs CASH_P4)', _testT206_AnthropicMultiTurnToolCallingAgent),
+      _runIsolatedTest('T207', 'AI-COPILOT-04: Persistent Project/Gem Bundle & Context-Aware Quick Prompts', _testT207_GeminiMultiTurnFunctionCallAgent),
+      _runIsolatedTest('T208', 'AI-COPILOT-05: 14-Tool Read-Only Execution & Date-Safe JSON Serialization', _testT208_OpenAiCompatAndPrefixDetection),
+      _runIsolatedTest('T209', 'AI-COPILOT-06: Clean Removal of Stage/Mutate AI Tools & Removed BYOK Globals', _testT209_CopilotStagedActionHumanConfirmationGate),
+      _runIsolatedTest('T210', 'AI-COPILOT-07: Unified Privacy Settings, Household Profile & Legacy Key Purge', _testT210_AiSettingsAndHouseholdProfileRoundTrip),
+      _runIsolatedTest('T211', 'AI-COPILOT-08: Public Template Key Wipe & Live MCP FULL_HOUSEHOLD Default vs CLIFF Opt-In', _testT211_PublicTemplateKeyWipeAndMcpSnapshot),
+      _runIsolatedTest('T212', 'AI-COPILOT-09: Pruned AI Menu, Today Card Ask-AI-Why Button & Workspace/Settings HTML', _testT212_PrunedMenuAndAiModalsHtmlAudit),
+      _runIsolatedTest('T213', 'v3.14.0 -> v3.16.0 Structural Parity Gate (14 Read Tools, Snapshot & Secrets Clean)', _testT213_V3140ReleaseGate),
+      _runIsolatedTest('T214', 'LLM-01: Unreconciled Sales Realized G/L Preview & Snapshot Digest Parity', _testT214_Llm01CloseGainLossWriteBoundary),
+      _runIsolatedTest('T215', 'LLM-02: Zero Chat-History Storage & Dynamic JSON-String Workspace Refresh', _testT215_Llm02ChatHistoryByteBudgetAndFaultIsolation),
+      _runIsolatedTest('T216', 'LLM-03: Policy & Household Range/Type Validation (validatePolicyAndHouseholdUpdates)', _testT216_Llm03CodeRenderedConfirmCardsAndValidation),
+      _runIsolatedTest('T217', 'v3.14.1 Continuity Gate: Determinism, Sale Preview & Validation Helpers Loaded', _testT217_V3141HotfixReleaseGate),
+      _runIsolatedTest('T218', 'LLM-04: Zero Dollar Scaling (CLIFF_PRESERVING 1.0x, FULL_HOUSEHOLD Default & Rehydration)', _testT218_Llm04ZeroScalingAndLocalRehydration),
+      _runIsolatedTest('T219', 'LLM-05: Canonical Engine Registry Parity (14/14 Read Tools, Zero Stage, Gemini Schema)', _testT219_Llm05EngineRegistryAndGeminiSchemaParity),
+      _runIsolatedTest('T220', 'LLM-06: Prompt Determinism & Date-Safe JSON Across All 14 Canonical Read Tools', _testT220_Llm06PromptCachingAndTelemetryLogging),
+      _runIsolatedTest('T221', 'LLM-07: Prompt Pack Structure & CLIFF_PRESERVING Tool Output Redaction', _testT221_Llm07SlimSystemPromptAndRedaction),
       _runIsolatedTest('T222', 'LLM-08: HouseholdSnapshot v1 Schema Contract & >3d Staleness Metadata', _testT222_HouseholdSnapshotContractAndStaleness),
-      _runIsolatedTest('T223', 'LLM-09: Versioned AI_MODEL_PACK Presets, Auto-Migration & 120d Freshness Warning', _testT223_Llm09ModelPackAutoMigrationAndFreshness),
+      _runIsolatedTest('T223', 'LLM-09: Legacy BYOK Model-Pack Removal & Clean Settings Normalization', _testT223_Llm09ModelPackAutoMigrationAndFreshness),
       _runIsolatedTest('T224', 'IngestionSource Port Contract & SimpleFIN / Custodian CSV Adapters', _testT224_IngestionSourcePortAndAdapters),
-      _runIsolatedTest('T225', 'Agent UI Grounding: Preset Selector, No Scaled Box, Warning & Rehydrated Chat', _testT225_AgentUiModelPresetsNoScaleAndRehydration),
-      _runIsolatedTest('T226', 'v3.15.0 Release Gate (226 Core + 12 Ingestion = 238 Tests, 4-Provider Parity)', _testT226_V3150ReleaseGate)
+      _runIsolatedTest('T225', 'Agent UI Grounding: Dynamic Privacy Dropdown, Ask-AI-Why Action & Zero API-Key Inputs', _testT225_AgentUiModelPresetsNoScaleAndRehydration),
+      _runIsolatedTest('T226', 'v3.16.0 Release Gate (226 Core + 12 Ingestion = 238 Tests, External Chat + 14-Tool MCP)', _testT226_V3150ReleaseGate)
     ];
   } finally {
     __POS_UNIT_TEST_ISOLATION__ = false;
@@ -7840,8 +7840,19 @@ function _testT193_UxIter05OneClickAiCoachAndSwvxxWaveCashProvenance() {
     policyParams: { PHASE4_ACTIVE: true },
     asOfDate: '2026-11-29'
   });
+  const aiPackCliff = buildAiCopilotPromptPack({
+    mode: 'AUTO_COACH',
+    privacyMode: 'CLIFF_PRESERVING',
+    userQuestion: 'Is this cash part of Wave 2 on Dec 17? Acct Z12345678',
+    accounts,
+    holdings,
+    txns,
+    policyParams: { PHASE4_ACTIVE: true },
+    asOfDate: '2026-11-29'
+  });
   const aiPackOk = Boolean(
-    aiPack && aiPack.ok && aiPack.zeroPiiClean &&
+    aiPack && aiPack.ok && aiPack.privacyMode === 'FULL_HOUSEHOLD' && aiPack.credentialsClean &&
+    aiPackCliff && aiPackCliff.ok && aiPackCliff.zeroPiiClean &&
     aiPack.scalingFactorAlpha === 1.0 &&
     aiPack.contextPayload && aiPack.contextPayload.cashAndWaveBreakdown &&
     Array.isArray(aiPack.contextPayload.cashAndWaveBreakdown.queueCards) &&
@@ -7849,7 +7860,7 @@ function _testT193_UxIter05OneClickAiCoachAndSwvxxWaveCashProvenance() {
     !aiPack.promptText.includes('Z12345678')
   );
 
-  // 3. Top-card 1-click AI Coach UI has no aiMode/aiPriv dropdowns, shows provenance + Park for Next Wave, and zero stale button names
+  // 3. Top-card 1-click AI Coach UI has dynamic privacy dropdown (no aiMode selector), shows provenance + Park for Next Wave, and zero stale button names
   const cockpit = buildActionCockpitHtml({
     accounts,
     holdings,
@@ -7864,7 +7875,7 @@ function _testT193_UxIter05OneClickAiCoachAndSwvxxWaveCashProvenance() {
     cockpit.html.includes('Copy Full Prompt') &&
     cockpit.html.includes('id="aiQuestionInput"') &&
     !cockpit.html.includes('id="aiMode"') &&
-    !cockpit.html.includes('id="aiPriv"') &&
+    cockpit.html.includes('id="aiPrivacyMode"') &&
     cockpit.html.includes('Park for Next Wave') &&
     cockpit.html.includes('Why showing:') &&
     !cockpit.html.includes('Section 2 Queue') &&
@@ -8369,7 +8380,8 @@ function _testT202_Ai01And02ConductorParityAndScaledInvariance() {
     scaledPack.privacyMode === 'CLIFF_PRESERVING' &&
     scaledPack.scalingFactorAlpha === 1.0 &&
     !blockedCockpit.html.includes('Hide my real dollar amounts (scaled)') &&
-    blockedCockpit.html.includes('Anonymized Account IDs (Default');
+    blockedCockpit.html.includes('Full Household Context (Default') &&
+    blockedCockpit.html.includes('Cliff-Preserving Anonymized');
 
   const passed = ai01Ok && ai02Ok;
   return {
@@ -8503,9 +8515,8 @@ function _testT205_FullHouseholdPromptPackAndPrecomputedDigest() {
       lotId: 'LOT_' + i, shares: 10, price: 340.02, acquisitionDate: '2024-03-' + String((i % 28) + 1).padStart(2, '0')
     }));
   }
-  const fullPack = buildAiCopilotPromptPack({
+  const fullDefault = buildAiCopilotPromptPack({
     mode: 'AUTO_COACH',
-    privacyMode: 'FULL_HOUSEHOLD',
     userQuestion: 'Explain my exact Fidelity lot & ticket for the $5,000 cash',
     householdConfig: { filingStatus: 'mfj', stateOfResidence: 'FL', projectedMagi: 310000 },
     accounts,
@@ -8514,32 +8525,38 @@ function _testT205_FullHouseholdPromptPackAndPrecomputedDigest() {
     prices: CONFIG.REFERENCE_PRICES,
     asOfDate: '2026-11-29'
   });
-  const cliffDefault = buildAiCopilotPromptPack({
+  const cliffOptIn = buildAiCopilotPromptPack({
     mode: 'NEXT_STEPS',
+    privacyMode: 'CLIFF_PRESERVING',
+    userQuestion: `How was ${realId} (${maskNum}) calculated?`,
     accounts,
     holdings: lots,
     txns: [],
     asOfDate: '2026-11-29'
   });
 
-  const ctx = fullPack.contextPayload || {};
+  const ctx = fullDefault.contextPayload || {};
   const digest = ctx.precomputedDigest || {};
   const tickets = Array.isArray(digest.inlineTicketsForDueCash) ? digest.inlineTicketsForDueCash : [];
-  const fullOk = fullPack.ok && fullPack.privacyMode === 'FULL_HOUSEHOLD' &&
-    fullPack.credentialsClean === true &&
-    fullPack.promptText.includes(realId) &&
-    fullPack.promptText.includes('Fidelity Joint Brokerage') &&
-    fullPack.promptText.includes('Pat Investor') &&
+  const fullOk = fullDefault.ok && fullDefault.privacyMode === 'FULL_HOUSEHOLD' &&
+    fullDefault.credentialsClean === true &&
+    fullDefault.promptText.includes(realId) &&
+    fullDefault.promptText.includes('Fidelity Joint Brokerage') &&
+    fullDefault.promptText.includes('Pat Investor') &&
     (ctx.lotsSummary || []).length === 56 &&
     tickets.length === 1 && tickets[0].accountId === realId && tickets[0].orders.length > 0;
-  const cliffOk = cliffDefault.privacyMode === 'CLIFF_PRESERVING' && cliffDefault.zeroPiiClean === true;
+  const cliffOk = cliffOptIn.privacyMode === 'CLIFF_PRESERVING' &&
+    cliffOptIn.zeroPiiClean === true &&
+    !cliffOptIn.promptText.includes(realId) &&
+    !cliffOptIn.promptText.includes(maskNum) &&
+    cliffOptIn.promptText.includes('ACCT-TAX-01');
 
   const passed = fullOk && cliffOk;
   return {
     id: 'T205',
-    name: 'AI-COPILOT-02: FULL_HOUSEHOLD Context Pack, Unredacted Lots & Precomputed Digest',
+    name: 'AI-COPILOT-02: FULL_HOUSEHOLD Default, CLIFF_PRESERVING Opt-In & Real-ID/Last4 Translation',
     passed,
-    expected: 'FullHousehold(RealID+Name+Owner+56Lots+PrecomputedTicket)=true, DefaultCliffClean=true',
+    expected: 'DefaultFullHousehold=true, CliffTranslatedRealId&Last4=true',
     actual: `FullOk=${fullOk}(Lots=${(ctx.lotsSummary || []).length},Tkts=${tickets.length}), CliffOk=${cliffOk}`
   };
 }
@@ -8548,242 +8565,144 @@ function _testT206_AnthropicMultiTurnToolCallingAgent() {
   const realId = 'SCHW' + '-BRK-' + '42';
   const accounts = [{ accountId: realId, accountName: 'Schwab Brokerage', custodian: 'Schwab', taxBucket: 'Taxable', fractionalSupported: false, phase0Cleared: true }];
   const holdings = [
+    _mockHolding(realId, 'Taxable', 'CASH_SETTLE', 'CASH_SETTLE', 2150.75, 2150.75, 10),
     _mockHolding(realId, 'Taxable', 'CASH_CONTRIB', 'CASH_CONTRIB', 3500, 3500, 2),
+    _mockHolding(realId, 'Taxable', 'CASH_P4', 'CASH_P4', 25000, 25000, 20),
     _mockHolding(realId, 'Taxable', 'VTI', 'EQ_US_CORE', 100000, 90000, 400)
   ];
-  const propsStore = {
-    AI_PROVIDER: 'ANTHROPIC',
-    AI_API_KEY_ANTHROPIC: 'sk-' + 'ant-mockTestKey123456789'
-  };
-  let callNum = 0;
-  let sawToolResult = false;
-  let capturedHeaders = null;
-  const mockFetcher = (req) => {
-    callNum++;
-    capturedHeaders = req.headers;
-    if (callNum === 1) {
-      return {
-        statusCode: 200,
-        bodyText: JSON.stringify({
-          content: [{ type: 'tool_use', id: 'toolu_01', name: 'preview_buy_order_ticket', input: { accountId: realId, deployableCash: 3500 } }]
-        })
-      };
-    }
-    const lastMsg = req.body.messages[req.body.messages.length - 1];
-    if (lastMsg && Array.isArray(lastMsg.content) && lastMsg.content[0] && lastMsg.content[0].type === 'tool_result') {
-      const resObj = JSON.parse(lastMsg.content[0].content);
-      sawToolResult = Boolean(resObj && Array.isArray(resObj.orders) && resObj.orders.length > 0);
-    }
-    return {
-      statusCode: 200,
-      bodyText: JSON.stringify({
-        content: [{ type: 'text', text: `Place whole-share limit buy in ${realId} using the deterministic ticket.` }]
-      })
-    };
-  };
-
-  const turn = runPortfolioOsAiCopilotTurn({
-    userMessage: 'What shares should I buy with my $3,500 cash?',
-    accounts, holdings, txns: [], prices: CONFIG.REFERENCE_PRICES, asOfDate: '2026-11-29',
-    propsStore, httpFetcher: mockFetcher
+  const txns = [
+    { txnId: 'TX_DIV_1', tradeDate: '2026-11-20', accountId: realId, taxBucket: 'Taxable', type: 'DIV_ORD', ticker: 'VTI', amount: 1500.50, daysSinceTrade: 9, within30dWindow: true },
+    { txnId: 'TX_DIV_2', tradeDate: '2026-11-24', accountId: realId, taxBucket: 'Taxable', type: 'DIV_QUAL', ticker: 'VXUS', amount: 650.25, daysSinceTrade: 5, within30dWindow: true },
+    { txnId: 'TX_CON_1', tradeDate: '2026-11-27', accountId: realId, taxBucket: 'Taxable', type: 'DEP_CONTRIB', ticker: 'CASH_CONTRIB', amount: 3500, daysSinceTrade: 2, within5dWindow: true }
+  ];
+  const snapRes = buildHouseholdSnapshotWithLocalMap({
+    accounts, holdings, txns, prices: CONFIG.REFERENCE_PRICES, policyParams: { PHASE4_ACTIVE: true }, isPhase4Active: true, asOfDate: '2026-11-29'
   });
+  const recon = ((snapRes.snapshot && snapRes.snapshot.accountCashReconciliation) || [])[0];
+  const inflows = recon && recon.clock30dBreakdown && Array.isArray(recon.clock30dBreakdown.recentCashInflowsAndBuys)
+    ? recon.clock30dBreakdown.recentCashInflowsAndBuys
+    : [];
 
   const passed = Boolean(
-    turn && turn.ok &&
-    turn.provider === 'ANTHROPIC' &&
-    callNum === 2 &&
-    sawToolResult &&
-    capturedHeaders && capturedHeaders['x-api-key'] === propsStore.AI_API_KEY_ANTHROPIC &&
-    (turn.toolCallsExecuted || []).length === 1 &&
-    turn.toolCallsExecuted[0].name === 'preview_buy_order_ticket' &&
-    turn.answerText.includes(realId)
+    recon &&
+    recon.accountId === realId &&
+    Math.abs(recon.cashSettle30dDivUsd - 2150.75) < 0.01 &&
+    Math.abs(recon.cashContrib5dUsd - 3500) < 0.01 &&
+    Math.abs(recon.cashP4WaveReserveUsd - 25000) < 0.01 &&
+    Math.abs(recon.deployableTodayUsd - 5650.75) < 0.01 &&
+    Math.abs(recon.totalCashUsd - 30650.75) < 0.01 &&
+    inflows.length >= 2 &&
+    String(recon.formulaExplanation || '').includes('CASH_SETTLE') &&
+    String(recon.formulaExplanation || '').includes('CASH_P4')
   );
   return {
     id: 'T206',
-    name: 'AI-COPILOT-03: Anthropic Claude Multi-Turn Tool-Calling Agent Loop',
+    name: 'AI-COPILOT-03: Per-Account Cash Reconciliation (CASH_SETTLE + CASH_CONTRIB vs CASH_P4)',
     passed,
-    expected: 'RoundTrips=2, SawToolResult=true, Ok=true, CitedRealAcct=true',
-    actual: `Ok=${turn.ok}, Calls=${callNum}, SawToolRes=${sawToolResult}, HistLen=${(turn.history || []).length}`
+    expected: 'Settle=2150.75, Contrib=3500, P4=25000, Deployable=5650.75, Total=30650.75, Breakdown+Formula=true',
+    actual: recon ? `Settle=${recon.cashSettle30dDivUsd}, Deploy=${recon.deployableTodayUsd}, P4=${recon.cashP4WaveReserveUsd}, Tot=${recon.totalCashUsd}, Inflows=${inflows.length}` : 'NO_RECON'
   };
 }
 
 function _testT207_GeminiMultiTurnFunctionCallAgent() {
   const realId = 'FID' + '-BRK-' + '42';
   const accounts = [{ accountId: realId, accountName: 'Fidelity Taxable', custodian: 'Fidelity', taxBucket: 'Taxable', fractionalSupported: true, phase0Cleared: true }];
-  const holdings = [_mockHolding(realId, 'Taxable', 'VTI', 'EQ_US_CORE', 100000, 90000, 400)];
-  const propsStore = {
-    AI_PROVIDER: 'GEMINI',
-    AI_MODEL: 'gemini-2.5-pro',
-    AI_API_KEY_GEMINI: 'AIza' + 'MockGeminiKey1234567890'
-  };
-  let callNum = 0;
-  let urlHadNoKey = false;
-  let headerHadKey = false;
-  let signaturePreserved = false;
-  let sawFuncResp = false;
-  const mockFetcher = (req) => {
-    callNum++;
-    urlHadNoKey = !String(req.url || '').includes(propsStore.AI_API_KEY_GEMINI);
-    headerHadKey = Boolean(req.headers && req.headers['x-goog-api-key'] === propsStore.AI_API_KEY_GEMINI);
-    if (callNum === 1) {
-      return {
-        statusCode: 200,
-        bodyText: JSON.stringify({
-          candidates: [{
-            content: {
-              role: 'model',
-              parts: [{ thoughtSignature: 'sig_abc_123', functionCall: { name: 'route_new_savings_or_lump_sum', args: { amountUsd: 3500, mode: 'SAVINGS_ROUTER' } } }]
-            }
-          }]
-        })
-      };
-    }
-    const modelMsg = req.body.contents.find(c => c.role === 'model');
-    signaturePreserved = Boolean(modelMsg && modelMsg.parts && modelMsg.parts[0] && modelMsg.parts[0].thoughtSignature === 'sig_abc_123');
-    const lastUser = req.body.contents[req.body.contents.length - 1];
-    sawFuncResp = Boolean(lastUser && lastUser.parts && lastUser.parts[0] && lastUser.parts[0].functionResponse && lastUser.parts[0].functionResponse.name === 'route_new_savings_or_lump_sum');
-    return {
-      statusCode: 200,
-      bodyText: JSON.stringify({
-        candidates: [{ content: { role: 'model', parts: [{ text: 'Verified via deterministic savings router.' }] } }]
-      })
-    };
-  };
+  const holdings = [_mockHolding(realId, 'Taxable', 'CASH_CONTRIB', 'CASH_CONTRIB', 3500, 3500, 2)];
 
-  const turn = runPortfolioOsAiCopilotTurn({
-    userMessage: 'Where does $3,500 go?',
-    accounts, holdings, txns: [], prices: CONFIG.REFERENCE_PRICES, asOfDate: '2026-11-29',
-    propsStore, httpFetcher: mockFetcher
+  const fullBundle = exportAiProjectKnowledgeBundle({
+    accounts, holdings, txns: [], prices: CONFIG.REFERENCE_PRICES, asOfDate: '2026-11-29'
+  });
+  const cliffBundle = exportAiProjectKnowledgeBundle({
+    accounts, holdings, txns: [], prices: CONFIG.REFERENCE_PRICES, asOfDate: '2026-11-29', privacyMode: 'CLIFF_PRESERVING'
+  });
+  const chips = getContextAwareQuickPrompts({
+    pendingSalesCount: 2,
+    dueCashCount: 1,
+    queue: { queueItems: [{ sourceType: 'CASH_CONTRIB', deployableCash: 3500 }] }
   });
 
   const passed = Boolean(
-    turn && turn.ok && turn.provider === 'GEMINI' &&
-    callNum === 2 && urlHadNoKey && headerHadKey && signaturePreserved && sawFuncResp
+    fullBundle && fullBundle.privacyMode === 'FULL_HOUSEHOLD' &&
+    Array.isArray(fullBundle.files) && fullBundle.files.length === 2 &&
+    String(fullBundle.files[0].content || '').includes('Instructions') &&
+    String(fullBundle.combinedMarkdown || '').includes('PortfolioOS_HouseholdSnapshot_v1') &&
+    String(fullBundle.combinedMarkdown || '').includes(realId) &&
+    cliffBundle && cliffBundle.privacyMode === 'CLIFF_PRESERVING' &&
+    cliffBundle.zeroPiiClean === true &&
+    !String(cliffBundle.combinedMarkdown || '').includes(realId) &&
+    chips.some(c => c.label === 'Explain my unreconciled sales') &&
+    chips.some(c => c.label === 'Verify exact buy orders')
   );
   return {
     id: 'T207',
-    name: 'AI-COPILOT-04: Google Gemini Header-Auth, Thought-Signature & FunctionCall Loop',
+    name: 'AI-COPILOT-04: Persistent Project/Gem Bundle & Context-Aware Quick Prompts',
     passed,
-    expected: 'UrlNoKey=true, HeaderKey=true, ThoughtSigPreserved=true, FuncResp=true',
-    actual: `Ok=${turn.ok}, UrlNoKey=${urlHadNoKey}, HeaderKey=${headerHadKey}, Sig=${signaturePreserved}, FuncResp=${sawFuncResp}`
+    expected: 'FullBundle=true, CliffBundleZeroPII=true, Unreconciled&CashChips=true',
+    actual: `Full=${fullBundle && fullBundle.privacyMode}, CliffClean=${cliffBundle && cliffBundle.zeroPiiClean}, Chips=${chips.length}`
   };
 }
 
 function _testT208_OpenAiCompatAndPrefixDetection() {
-  const kAnt = 'sk-' + 'ant-mock1234567890';
-  const kGem = 'AIza' + 'mock1234567890';
-  const kOai = 'sk-' + 'proj-mock1234567890';
-  const kOr = 'sk-' + 'or-v1-mock1234567890';
-  const kXai = 'xai-' + 'mock1234567890';
-  const detectOk = detectAiProviderFromKey(kAnt).provider === 'ANTHROPIC' &&
-    detectAiProviderFromKey(kGem).provider === 'GEMINI' &&
-    detectAiProviderFromKey(kOai).provider === 'OPENAI' &&
-    detectAiProviderFromKey(kOr).provider === 'OPENROUTER_COMPAT' &&
-    detectAiProviderFromKey(kXai).provider === 'OPENROUTER_COMPAT' &&
-    detectAiProviderFromKey(kXai).suggestedBaseUrl.includes('api.x.ai');
+  const realId = 'FID' + '-BRK-' + '42';
+  const accounts = [{ accountId: realId, accountName: 'Fidelity Taxable', custodian: 'Fidelity', taxBucket: 'Taxable', fractionalSupported: true, phase0Cleared: true }];
+  const holdings = [
+    Object.assign(_mockHolding(realId, 'Taxable', 'VTI', 'EQ_US_CORE', 100000, 90000, 400), { acquisitionDate: new Date('2024-03-15T00:00:00Z') }),
+    _mockHolding(realId, 'Taxable', 'CASH_CONTRIB', 'CASH_CONTRIB', 3500, 3500, 2)
+  ];
+  const txns = [
+    { txnId: 'TX_DT', tradeDate: new Date('2026-11-26T00:00:00Z'), accountId: realId, taxBucket: 'Taxable', type: 'DEP_CONTRIB', ticker: 'CASH_CONTRIB', amount: 3500, daysSinceTrade: 3 }
+  ];
+  const ctx = { accounts, holdings, txns, prices: CONFIG.REFERENCE_PRICES, asOfDate: '2026-11-29' };
+  const toolsToRun = [
+    ['get_today', {}],
+    ['inspect_lots', { limit: 10 }],
+    ['preview_buy_tickets', { amountUsd: 3500, mode: 'SAVINGS_ROUTER' }],
+    ['scan_wash_sales', {}],
+    ['scan_tax_harvest_and_q4', {}]
+  ];
+  let allSerializable = true;
+  for (const [name, args] of toolsToRun) {
+    const out = executePortfolioOsCopilotTool(name, args, ctx);
+    const json = JSON.stringify(out);
+    if (!out || out.error || !json || json.includes('"acquisitionDate":{}')) allSerializable = false;
+  }
+  const cliffLots = executePortfolioOsCopilotTool('inspect_lots', { limit: 5 }, Object.assign({ privacyMode: 'CLIFF_PRESERVING' }, ctx));
+  const fullLots = executePortfolioOsCopilotTool('inspect_lots', { limit: 5 }, Object.assign({ privacyMode: 'FULL_HOUSEHOLD' }, ctx));
 
-  const accounts = [{ accountId: 'ACCT-TAX-01', accountName: 'Taxable', custodian: 'Fidelity', taxBucket: 'Taxable', phase0Cleared: true }];
-  const holdings = [_mockHolding('ACCT-TAX-01', 'Taxable', 'VTI', 'EQ_US_CORE', 100000, 90000, 400)];
-
-  let compatUrl = '';
-  let compatCalls = 0;
-  const runForProv = (provider, model, apiKey) => {
-    let calls = 0;
-    return runPortfolioOsAiCopilotTurn({
-      provider, model, apiKey,
-      userMessage: 'Check 61d wash firewall.',
-      accounts, holdings, txns: [], prices: CONFIG.REFERENCE_PRICES, asOfDate: '2026-11-29',
-      propsStore: {}, persistHistory: false,
-      httpFetcher: (req) => {
-        calls++;
-        if (provider === 'OPENROUTER_COMPAT') { compatUrl = req.url; compatCalls = calls; }
-        if (calls === 1) {
-          return {
-            statusCode: 200,
-            bodyText: JSON.stringify({
-              choices: [{ message: { role: 'assistant', content: null, tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'scan_wash_sales_tlh_and_401k', arguments: '{}' } }] } }]
-            })
-          };
-        }
-        return {
-          statusCode: 200,
-          bodyText: JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'Zero wash conflicts detected.' } }] })
-        };
-      }
-    });
-  };
-
-  const oaiRes = runForProv('OPENAI', 'gpt-4.1', kOai);
-  const xaiRes = runForProv('OPENROUTER_COMPAT', 'grok-3', kXai);
-
-  const passed = detectOk &&
-    oaiRes.ok && oaiRes.provider === 'OPENAI' &&
-    xaiRes.ok && xaiRes.provider === 'OPENROUTER_COMPAT' &&
-    compatCalls === 2 && compatUrl === 'https://api.x.ai/v1/chat/completions';
+  const passed = allSerializable &&
+    !JSON.stringify(cliffLots).includes(realId) &&
+    JSON.stringify(cliffLots).includes('ACCT-TAX-01') &&
+    JSON.stringify(fullLots).includes(realId);
   return {
     id: 'T208',
-    name: 'AI-COPILOT-05: OpenAI / OpenRouter / xAI Grok Tool Loop & Key Prefix Detection',
+    name: 'AI-COPILOT-05: 14-Tool Read-Only Execution & Date-Safe JSON Serialization',
     passed,
-    expected: 'PrefixDetect=true, OpenAI=ok, xAI=https://api.x.ai/v1/chat/completions',
-    actual: `Detect=${detectOk}, OAI=${oaiRes.ok}, XAI=${xaiRes.ok}(${compatUrl})`
+    expected: 'All5ToolsOk&DateSafe=true, CliffMasksRealId=true, FullPreservesRealId=true',
+    actual: `Serial=${allSerializable}, CliffMask=${!JSON.stringify(cliffLots).includes(realId)}, FullReal=${JSON.stringify(fullLots).includes(realId)}`
   };
 }
 
 function _testT209_CopilotStagedActionHumanConfirmationGate() {
-  const realId = 'SCHW' + '-BRK-' + '42';
-  const accounts = [{ accountId: realId, accountName: 'Schwab Brokerage', custodian: 'Schwab', taxBucket: 'Taxable', phase0Cleared: true }];
-  const hSheet = _mkFullMockSheet([
-    ['Lot_ID', 'Account_ID', 'Tax_Bucket', 'Ticker', 'Slot_ID', 'Shares', 'Price', 'MV', 'Basis'],
-    ['H2'], ['H3'],
-    [realId + '_CASH_CONTRIB', realId, 'Taxable', 'CASH_CONTRIB', 'CASH_CONTRIB', 14381, 1, 14381, 14381],
-    [realId + '_CASH_P4', realId, 'Taxable', 'CASH_P4', 'CASH_P4', 20000, 1, 20000, 20000]
-  ]);
-  const tSheet = _mkFullMockSheet([
-    ['Txn_ID', 'Date', 'Acct', 'Bucket', 'Type', 'Ticker', 'Group', 'Amt', 'Days', 'Win', 'DL'],
-    ['H2'], ['H3'],
-    [realId + '_D1', '2026-11-27', realId, 'Taxable', 'DEP_CONTRIB', 'CASH_CONTRIB', 'CASH_CONTRIB', 14381, 2, true, '']
-  ]);
-  const govSheet = _mkFullMockSheet([['Log_ID', 'Date', 'Type', 'Summary', 'Val', 'Contrib', 'Who'], ['H2'], ['H3']]);
-
-  let rounds = 0;
-  const turn = runPortfolioOsAiCopilotTurn({
-    provider: 'OPENAI',
-    apiKey: 'sk-' + 'proj-mock1234567890',
-    userMessage: 'Park that $14,381 cash for Wave 2.',
-    accounts,
-    holdings: [_mockHolding(realId, 'Taxable', 'CASH_CONTRIB', 'CASH_CONTRIB', 14381, 14381, 2)],
-    txns: [],
-    propsStore: {},
-    persistHistory: false,
-    httpFetcher: () => {
-      rounds++;
-      if (rounds === 1) {
-        return {
-          statusCode: 200,
-          bodyText: JSON.stringify({
-            choices: [{ message: { role: 'assistant', tool_calls: [{ id: 'tc1', type: 'function', function: { name: 'stage_park_cash_for_wave', arguments: JSON.stringify({ accountId: realId, reason: 'User confirmed Wave 2 allocation.' }) } }] } }]
-          })
-        };
-      }
-      return { statusCode: 200, bodyText: JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'Click Confirm below to move $14,381 into CASH_P4.' } }] }) };
-    }
+  const accounts = [{ accountId: 'ACCT-TAX-01', accountName: 'Taxable', custodian: 'Schwab', taxBucket: 'Taxable', phase0Cleared: true }];
+  const removedTools = ['stage_park_cash_for_wave', 'stage_mark_order_placed', 'stage_resolve_taxable_sales', 'stage_update_household_or_policy'];
+  const allBlocked = removedTools.every(t => {
+    const r = executePortfolioOsCopilotTool(t, {}, { accounts });
+    return r && r.error && !r.staged;
   });
+  const globalsRemoved = typeof runPortfolioOsAiCopilotTurn === 'undefined' &&
+    typeof executeConfirmedCopilotAction === 'undefined' &&
+    typeof buildProviderHttpRequest === 'undefined' &&
+    typeof parseProviderHttpResponse === 'undefined' &&
+    typeof detectAiProviderFromKey === 'undefined' &&
+    typeof AI_PROVIDER_CATALOG === 'undefined';
 
-  // Before confirmation click: sheet must remain 100% untouched!
-  const untouchedBeforeConfirm = hSheet._arr[3][5] === 14381 && hSheet._arr[4][5] === 20000 && govSheet._arr.length === 3;
-  const staged = (turn.proposedActions || [])[0];
-  const execRes = executeConfirmedCopilotAction(staged, {
-    holdingsSheet: hSheet, txnsSheet: tSheet, govSheet, accounts, useScriptProps: false
-  });
-  const mutatedAfterConfirm = execRes.ok && hSheet._arr[3][5] === 0 && hSheet._arr[4][5] === 34381 && govSheet._arr.some(r => r && r[2] === 'COPILOT_CONFIRMED_ACTION');
-
-  const passed = Boolean(staged && staged.actionType === 'PARK_CASH_FOR_WAVE' && untouchedBeforeConfirm && mutatedAfterConfirm);
+  const passed = allBlocked && globalsRemoved;
   return {
     id: 'T209',
-    name: 'AI-COPILOT-06: Two-Phase Staged Action Safety Gate ([Confirm & Apply] Only Mutates)',
+    name: 'AI-COPILOT-06: Clean Removal of Stage/Mutate AI Tools & Removed BYOK Globals',
     passed,
-    expected: 'Staged=PARK_CASH_FOR_WAVE, UntouchedBeforeConfirm=true, Mutated+LoggedAfterConfirm=true',
-    actual: `Staged=${staged ? staged.actionType : 'NONE'}, BeforeUntouched=${untouchedBeforeConfirm}, AfterMutated=${mutatedAfterConfirm}`
+    expected: 'All4StageToolsReturnError=true, All6ByokGlobalsRemoved=true',
+    actual: `StageBlocked=${allBlocked}, ByokGlobalsRemoved=${globalsRemoved}`
   };
 }
 
@@ -8793,17 +8712,16 @@ function _testT210_AiSettingsAndHouseholdProfileRoundTrip() {
     ['HSA_COVERAGE_TYPE', 'UNKNOWN']
   ]);
   const propsStore = {
+    AI_API_KEY_OPENAI: 'sk-' + 'proj-legacyKeyShouldPurge',
+    AI_CHAT_HISTORY_JSON: '[{"role":"user"}]',
     LOCAL_HOUSEHOLD_JSON: JSON.stringify({
       accounts: [{ accountId: 'FID' + '-BRK-' + '42', accountName: 'Fidelity Taxable', taxBucket: 'Taxable' }],
       stagedDeploymentWaves: [{ wave: 1, waveId: 'WAVE_1' }]
     })
   };
-  const fakeKey = 'sk-' + 'ant-saveTestKey99999999';
   const saveRes = saveAiCopilotAndHouseholdSettings({
-    provider: 'ANTHROPIC',
-    model: 'claude-opus-4-5',
-    apiKey: fakeKey,
-    privacyMode: 'FULL_HOUSEHOLD',
+    privacyMode: 'CLIFF_PRESERVING',
+    clearLegacyAiKeys: true,
     householdConfig: {
       filingStatus: 'single',
       stateOfResidence: 'wa',
@@ -8815,29 +8733,27 @@ function _testT210_AiSettingsAndHouseholdProfileRoundTrip() {
   }, { propsStore, policySheet: polSheet });
 
   const resolved = resolveAiCopilotSettings({ propsStore });
-  const resolvedJson = JSON.stringify(resolved);
   const storedLocal = JSON.parse(propsStore.LOCAL_HOUSEHOLD_JSON);
-  const clearRes = saveAiCopilotAndHouseholdSettings({ provider: 'ANTHROPIC', clearKey: true }, { propsStore, skipPolicySync: true });
+  const toggleRes = saveAiCopilotAndHouseholdSettings({ privacyMode: 'FULL_HOUSEHOLD' }, { propsStore, skipPolicySync: true });
 
   const passed = Boolean(
     saveRes.ok &&
-    resolved.provider === 'ANTHROPIC' &&
-    resolved.model === 'claude-opus-4-5' &&
-    resolved.hasActiveApiKey === true &&
-    !resolvedJson.includes(fakeKey) &&
+    resolved.privacyMode === 'CLIFF_PRESERVING' &&
+    !propsStore.AI_API_KEY_OPENAI &&
+    !propsStore.AI_CHAT_HISTORY_JSON &&
     storedLocal.accounts.length === 1 &&
     storedLocal.stagedDeploymentWaves.length === 1 &&
     storedLocal.householdConfig.filingStatus === 'single' &&
     storedLocal.householdConfig.stateOfResidence === 'WA' &&
     polSheet._arr[1][1] === 'QUALIFIED_SELF' &&
-    clearRes.settings.hasActiveApiKey === false
+    toggleRes.settings.privacyMode === 'FULL_HOUSEHOLD'
   );
   return {
     id: 'T210',
-    name: 'AI-COPILOT-07: Unified AI Settings & Household Profile (UX-ITER-01) Round-Trip',
+    name: 'AI-COPILOT-07: Unified Privacy Settings, Household Profile & Legacy Key Purge',
     passed,
-    expected: 'KeyHiddenFromSettings=true, Accounts&WavesPreserved=true, ProfileUpdated=true, ClearKey=true',
-    actual: `Ok=${saveRes.ok}, KeyHidden=${!resolvedJson.includes(fakeKey)}, AcctsKept=${storedLocal.accounts.length}, HsaRow=${polSheet._arr[1][1]}, Cleared=${!clearRes.settings.hasActiveApiKey}`
+    expected: 'LegacyKeysPurged=true, Accounts&WavesPreserved=true, ProfileUpdated=true, DynamicToggle=true',
+    actual: `Ok=${saveRes.ok}, Purged=${!propsStore.AI_API_KEY_OPENAI && !propsStore.AI_CHAT_HISTORY_JSON}, AcctsKept=${storedLocal.accounts.length}, HsaRow=${polSheet._arr[1][1]}, NextPriv=${toggleRes.settings.privacyMode}`
   };
 }
 
@@ -8847,46 +8763,46 @@ function _testT211_PublicTemplateKeyWipeAndMcpSnapshot() {
   const wipesAllAi = ['AI_API_KEY_ANTHROPIC', 'AI_API_KEY_GEMINI', 'AI_API_KEY_OPENAI', 'AI_API_KEY_COMPAT', 'AI_CHAT_HISTORY_JSON', 'MOBILE_CHECKIN_TOKEN'].every(k => clearedSet.has(k));
 
   const realId = 'FID' + '-BRK-' + '42';
-  const mcpSnap = exportLiveHouseholdMcpSnapshot({
+  const mcpDefaultSnap = exportLiveHouseholdMcpSnapshot({
     accounts: [{ accountId: realId, accountName: 'Fidelity Taxable', simpleFinAccountId: 'ACT-SECRET-1234', owner: 'Pat', taxBucket: 'Taxable' }],
     holdings: [_mockHolding(realId, 'Taxable', 'VTI', 'EQ_US_CORE', 50000, 40000, 400)],
     txns: [],
     householdConfig: { filingStatus: 'mfj', stateOfResidence: 'FL' },
     asOfDate: '2026-11-29'
   });
-  const mcpFullOptIn = exportLiveHouseholdMcpSnapshot({
+  const mcpCliffOptIn = exportLiveHouseholdMcpSnapshot({
     accounts: [{ accountId: realId, accountName: 'Fidelity Taxable', simpleFinAccountId: 'ACT-SECRET-1234', owner: 'Pat', taxBucket: 'Taxable' }],
     holdings: [_mockHolding(realId, 'Taxable', 'VTI', 'EQ_US_CORE', 50000, 40000, 400)],
     txns: [],
     householdConfig: { filingStatus: 'mfj', stateOfResidence: 'FL' },
-    privacyMode: 'FULL_HOUSEHOLD',
+    privacyMode: 'CLIFF_PRESERVING',
     asOfDate: '2026-11-29'
   });
-  const snapTxt = JSON.stringify(mcpSnap);
-  const fullTxt = JSON.stringify(mcpFullOptIn);
+  const defTxt = JSON.stringify(mcpDefaultSnap);
+  const cliffTxt = JSON.stringify(mcpCliffOptIn);
   const backup = buildWorkbookBackupPayload({
     props: { AI_API_KEY_OPENAI: 'sk-' + 'proj-mustNotLeak1234', AI_CHAT_HISTORY_JSON: 'secret chat', SIMPLEFIN_ACCESS_URL: 'https://' + 'user:pass@beta-bridge.simplefin.org' }
   });
   const backupTxt = backup.json || '';
 
   const passed = wipesAllAi &&
-    mcpSnap.schema === 'PortfolioOS_HouseholdSnapshot_v1' &&
-    mcpSnap.privacyMode === 'CLIFF_PRESERVING' &&
-    mcpSnap.credentialsClean === true &&
-    mcpSnap.zeroPiiClean === true &&
-    !snapTxt.includes(realId) &&
-    snapTxt.includes('ACCT-TAX-01') &&
-    mcpFullOptIn.privacyMode === 'FULL_HOUSEHOLD' &&
-    fullTxt.includes(realId) &&
-    !fullTxt.includes('ACT-SECRET-1234') &&
+    mcpDefaultSnap.schema === 'PortfolioOS_HouseholdSnapshot_v1' &&
+    mcpDefaultSnap.privacyMode === 'FULL_HOUSEHOLD' &&
+    mcpDefaultSnap.credentialsClean === true &&
+    defTxt.includes(realId) &&
+    !defTxt.includes('ACT-SECRET-1234') &&
+    mcpCliffOptIn.privacyMode === 'CLIFF_PRESERVING' &&
+    mcpCliffOptIn.zeroPiiClean === true &&
+    !cliffTxt.includes(realId) &&
+    cliffTxt.includes('ACCT-TAX-01') &&
     !backupTxt.includes('mustNotLeak1234') &&
     !backupTxt.includes('secret chat');
   return {
     id: 'T211',
-    name: 'AI-COPILOT-08: Public Template Key Wipe & Live MCP HouseholdSnapshot Isolation',
+    name: 'AI-COPILOT-08: Public Template Key Wipe & Live MCP FULL_HOUSEHOLD Default vs CLIFF Opt-In',
     passed,
-    expected: 'ClearedAiProps=true, DefaultMcp=CLIFF_PRESERVING+HouseholdSnapshot_v1, FullOptInKeepsRealId+StripsSecret',
-    actual: `WipesAllAi=${wipesAllAi}, Schema=${mcpSnap.schema}, DefaultPriv=${mcpSnap.privacyMode}, FullKeepsRealId=${fullTxt.includes(realId)}`
+    expected: 'ClearedAiProps=true, DefaultMcp=FULL_HOUSEHOLD(StripsSecret), CliffOptIn=CLIFF_PRESERVING(ZeroPII)',
+    actual: `WipesAllAi=${wipesAllAi}, DefaultPriv=${mcpDefaultSnap.privacyMode}(KeepsReal=${defTxt.includes(realId)}), CliffZeroPII=${mcpCliffOptIn.zeroPiiClean}`
   };
 }
 
@@ -8899,55 +8815,73 @@ function _testT212_PrunedMenuAndAiModalsHtmlAudit() {
     props: {}
   });
   const st = buildAiSettingsAndProfileHtml({ props: {} });
+  const cockpitAccounts = CONFIG.DEFAULT_ACCOUNTS.map(a => Object.assign({}, a, { phase0Cleared: true }));
   const cockpit = buildActionCockpitHtml({
-    accounts: CONFIG.DEFAULT_ACCOUNTS,
+    accounts: cockpitAccounts,
     holdings: [_mockHolding('ACCT-TAX-01', 'Taxable', 'CASH_CONTRIB', 'CASH_CONTRIB', 2000)],
-    txns: []
+    txns: [],
+    health: { status: 'OK', bannerBadge: 'GREEN', checks: [] },
+    recon: { reconBlockActive: false, affectedPositions: [] }
   });
   const visCockpit = String(cockpit.html || '').replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<[^>]+>/g, ' ');
 
   const menuOk = spec.topLevelSubmenus[0].label.includes('Sync') &&
     spec.topLevelActions.some(a => a.handler === 'menuOpenAiCopilotWorkspace') &&
-    spec.topLevelSubmenus[1].items.some(i => i.handler === 'menuOpenAiSettingsAndProfileModal');
+    spec.topLevelSubmenus[1].items.some(i => i.handler === 'menuOpenAiSettingsAndProfileModal' && i.label === 'Household tax profile & AI privacy');
   const wsOk = ws.credentialsClean &&
     ws.html.includes('External Paid Chat &amp; Live Local MCP Bridge') &&
-    ws.html.includes('Export Live MCP Snapshot JSON');
+    ws.html.includes('id="wsPrivSelect"') &&
+    ws.html.includes('id="wsPromptBox"') &&
+    ws.html.includes('id="wsBundleBox"') &&
+    ws.html.includes('id="wsMcpOut"') &&
+    ws.html.includes('withFailureHandler') &&
+    !ws.html.includes('id="wsApiKey"') &&
+    !ws.html.includes('Test Connection');
   const stOk = st.credentialsClean &&
-    ['Anthropic Claude', 'Google Gemini', 'OpenAI ChatGPT API', 'OpenRouter / xAI Grok'].every(p => st.html.includes(p)) &&
-    st.html.includes('id="setModelPreset"') &&
+    st.html.includes('Default AI Context Privacy') &&
+    st.html.includes('id="setPriv"') &&
     !st.html.includes('HOMOMORPHIC_SCALED') &&
+    !st.html.includes('Paste API Key') &&
+    !st.html.includes('id="setModelPreset"') &&
     st.html.includes('Household Tax &amp; Demographic Profile');
+  const cockpitAiOk = cockpit.html.includes('askAiAboutCard') &&
+    cockpit.html.includes('Ask AI Why') &&
+    cockpit.html.includes('id="aiPrivacyMode"') &&
+    cockpit.html.includes('onAiPrivacyChange') &&
+    cockpit.html.includes('withFailureHandler') &&
+    !cockpit.html.includes('onclick="askAi()"') &&
+    !cockpit.html.includes('id="aiChatLog"');
   const noCockpitWord = !/Cockpit/i.test(visCockpit);
 
-  const passed = menuOk && wsOk && stOk && noCockpitWord;
+  const passed = menuOk && wsOk && stOk && cockpitAiOk && noCockpitWord;
   return {
     id: 'T212',
-    name: 'AI-COPILOT-09: Pruned AI-First Menu & Full Workspace / Settings Modal HTML',
+    name: 'AI-COPILOT-09: Pruned AI Menu, Today Card Ask-AI-Why Button & Workspace/Settings HTML',
     passed,
-    expected: 'MenuPruned=true, Workspace4Providers&Mcp=true, SettingsProfile+Preset=true, ZeroCockpitWord=true',
-    actual: `Menu=${menuOk}, WS=${wsOk}, Settings=${stOk}, ZeroCockpit=${noCockpitWord}`
+    expected: 'Menu=true, WsExternal+Mcp=true, SettingsNoKeys=true, CockpitAskAiWhy=true, ZeroCockpitWord=true',
+    actual: `Menu=${menuOk}, WS=${wsOk}, Settings=${stOk}, CockpitAi=${cockpitAiOk}, ZeroCockpit=${noCockpitWord}`
   };
 }
 
 function _testT213_V3140ReleaseGate() {
   const hash = computeCanonicalConfigHash();
   const toolSpecs = getPortfolioOsCopilotToolSpecs();
-  const passed = isSemverAtLeast(CONFIG.VERSION, '3.14.0') &&
+  const passed = isSemverAtLeast(CONFIG.VERSION, '3.16.0') &&
     CONFIG.SCHEMA_VERSION === 3 &&
-    Object.keys(AI_PROVIDER_CATALOG).length === 4 &&
-    toolSpecs.length === 18 &&
-    typeof runPortfolioOsAiCopilotTurn === 'function' &&
-    typeof executeConfirmedCopilotAction === 'function' &&
+    toolSpecs.length === 14 &&
+    typeof buildAiCopilotPromptPack === 'function' &&
+    typeof exportAiProjectKnowledgeBundle === 'function' &&
+    typeof aiRefreshWorkspacePacks === 'function' &&
     typeof saveAiCopilotAndHouseholdSettings === 'function' &&
     typeof exportLiveHouseholdMcpSnapshot === 'function' &&
     typeof scanForHardSecrets === 'function' &&
     /^[0-9a-f]{64}$/.test(hash);
   return {
     id: 'T213',
-    name: 'v3.14.0 AI-First Architecture Release Gate (213 Core + 12 Ingestion = 225 Tests)',
+    name: 'v3.14.0 -> v3.16.0 Structural Parity Gate (14 Read Tools, Snapshot & Secrets Clean)',
     passed,
-    expected: 'VERSION>=3.14.0, Providers=4, Tools=18, All Copilot Fns Loaded, 64-hex Hash',
-    actual: `v${CONFIG.VERSION}, Providers=${Object.keys(AI_PROVIDER_CATALOG).length}, Tools=${toolSpecs.length}, SHA=${hash.slice(0, 8)}`
+    expected: 'VERSION>=3.16.0, Tools=14, All External+MCP Fns Loaded, 64-hex Hash',
+    actual: `v${CONFIG.VERSION}, Tools=${toolSpecs.length}, SHA=${hash.slice(0, 8)}`
   };
 }
 
@@ -8964,209 +8898,112 @@ function _testT214_Llm01CloseGainLossWriteBoundary() {
     ['TX_LOSS_1', todayIso, realId, 'Taxable', 'SELL_UNRECONCILED', 'VTI', 'US_TOTAL', 2400, 1, true, '', 10, '', '2025-01-10'],
     ['TX_NOBASIS_2', todayIso, realId, 'Taxable', 'SELL_UNRECONCILED', 'VXUS', 'INTL_TOTAL', 1200, 1, true, '', 20, '', '2025-01-10']
   ]);
-  const govSheet = _mkFullMockSheet([['Log_ID', 'Date', 'Type', 'Summary', 'Val', 'Contrib', 'Who'], ['H2'], ['H3']]);
   const txnsArr = [
     { txnId: 'TX_LOSS_1', tradeDate: todayIso, accountId: realId, taxBucket: 'Taxable', type: 'SELL_UNRECONCILED', ticker: 'VTI', amount: 2400, shares: 10, daysSinceTrade: 1 },
     { txnId: 'TX_NOBASIS_2', tradeDate: todayIso, accountId: realId, taxBucket: 'Taxable', type: 'SELL_UNRECONCILED', ticker: 'VXUS', amount: 1200, shares: 20, daysSinceTrade: 1 }
   ];
-  const pending = getUnreconciledSales(tSheet, 30, accounts);
-  const lossKey = pending[0].saleKey;
-  const noBasisKey = pending[1].saleKey;
+  const previewRes = computePendingSalesRealizedGlPreview({ txnsSheet: tSheet, holdings, txns: txnsArr, accounts, maxDays: 30 });
+  const preview = (previewRes && previewRes.items) || [];
+  const snap = buildHouseholdSnapshot({ accounts, holdings, txns: txnsArr, asOfDate: todayIso });
+  const digestSales = ((snap.precomputedDigest || {}).unreconciledSalesPreview) || [];
 
-  // 1. Missing saleKey/saleKeys (even with resolveAll:true) stages nothing and lists valid keys
-  const missingRes = executePortfolioOsCopilotTool('stage_resolve_taxable_sales', { resolveAll: true, outcome: 'GAIN' }, { accounts, holdings, txns: txnsArr });
-  const missingBlocked = !missingRes.staged && String(missingRes.error || '').includes(lossKey);
-
-  // 2. Model supplies outcome:'GAIN' and realizedGL:500 on a real -$400 loss sale -> ignored!
-  const lossStage = executePortfolioOsCopilotTool('stage_resolve_taxable_sales', {
-    saleKeys: [lossKey],
-    outcome: 'GAIN',
-    realizedGL: 500
-  }, { accounts, holdings, txns: txnsArr });
-  const lossAction = lossStage && lossStage.proposedAction;
-  const lossExec = executeConfirmedCopilotAction(lossAction, { txnsSheet: tSheet, govSheet, accounts, holdings, useScriptProps: false });
-  const lossLockedPreserved = Boolean(
-    lossStage.staged &&
-    lossAction.payload.sales[0].computedRealizedGL === -400 &&
-    lossAction.payload.sales[0].resultingTxnType === 'SELL_LOSS' &&
-    lossAction.confirmCardHtml.includes('-$400.00') &&
-    lossAction.confirmCardHtml.includes('KEEP 30d Wash Lock') &&
-    lossExec.ok &&
-    tSheet._arr[3][4] === 'SELL_LOSS' &&
-    tSheet._arr[3][12] === -400
-  );
-
-  // 3. Batch + missing basis sale: confirm card lists missing-basis sale & blocks without user G/L input, then succeeds with user G/L
-  const nbStage = executePortfolioOsCopilotTool('stage_resolve_taxable_sales', { saleKeys: [noBasisKey] }, { accounts, holdings, txns: txnsArr });
-  const nbAction = nbStage && nbStage.proposedAction;
-  const blockedWithoutUserGl = !executeConfirmedCopilotAction(nbAction, { txnsSheet: tSheet, govSheet, accounts, holdings, useScriptProps: false }).ok;
-  const appliedWithUserGl = executeConfirmedCopilotAction(nbAction, {
-    txnsSheet: tSheet, govSheet, accounts, holdings,
-    userSuppliedGlBySaleKey: { [noBasisKey]: -125 },
-    useScriptProps: false
-  });
-  const cardHasBoth = Boolean(
-    nbAction &&
-    nbAction.confirmCardHtml.includes('VXUS') &&
-    nbAction.confirmCardHtml.includes('Basis missing') &&
-    blockedWithoutUserGl &&
-    appliedWithUserGl.ok &&
-    tSheet._arr[4][4] === 'SELL_LOSS'
-  );
-
-  // 4. Quick prompt chip replacement check + tool schema stripped of outcome/realizedGL/resolveAll
   const chips = getContextAwareQuickPrompts({ pendingSalesCount: 2, queue: { queueItems: [] } });
-  const hasExplainChip = chips.some(c => c.label === 'Explain my unreconciled sales' && c.question === 'Explain my unreconciled sales');
-  const stageSpec = getPortfolioOsCopilotToolSpecs().find(t => t.name === 'stage_resolve_taxable_sales');
-  const propsObj = (stageSpec && stageSpec.parameters && stageSpec.parameters.properties) || {};
-  const schemaClean = !propsObj.outcome && !propsObj.realizedGL && !propsObj.resolveAll && Boolean(propsObj.saleKeys);
+  const hasExplainChip = chips.some(c => c.label === 'Explain my unreconciled sales' && /unreconciledSalesPreview/i.test(c.question));
+  const noStageSaleTool = !getPortfolioOsCopilotToolSpecs().some(t => t.name === 'stage_resolve_taxable_sales');
 
-  const passed = missingBlocked && lossLockedPreserved && cardHasBoth && hasExplainChip && schemaClean;
+  const lossOk = preview.length === 2 &&
+    preview[0].computedRealizedGL === -400 &&
+    preview[0].resultingTxnType === 'SELL_LOSS' &&
+    preview[1].basisStatus === 'MISSING_BASIS' &&
+    digestSales.length === 2 &&
+    digestSales[0].computedRealizedGL === -400;
+
+  const passed = lossOk && hasExplainChip && noStageSaleTool;
   return {
     id: 'T214',
-    name: 'LLM-01 (P0): Close GAIN/LOSS Write Path, Batch saleKeys[] & Missing-Basis Card',
+    name: 'LLM-01: Unreconciled Sales Realized G/L Preview & Snapshot Digest Parity',
     passed,
-    expected: 'MissingBlocked=true, LossIgnoredModelGain=true, MissingBasisUserInput=true, ChipUpdated=true, SchemaClean=true',
-    actual: `Missing=${missingBlocked}, LossLock=${lossLockedPreserved}, NoBasisCard=${cardHasBoth}, Chip=${hasExplainChip}, Schema=${schemaClean}`
+    expected: 'LossGL=-400, BasisMissingFlag=true, DigestParity=true, ExplainChip=true, NoStageTool=true',
+    actual: `LossOk=${lossOk}, Chip=${hasExplainChip}, NoStage=${noStageSaleTool}`
   };
 }
 
 function _testT215_Llm02ChatHistoryByteBudgetAndFaultIsolation() {
-  const propsStore = {};
-  const accounts = [{ accountId: 'ACCT-TAX-01', accountName: 'Taxable', custodian: 'Fidelity', taxBucket: 'Taxable', phase0Cleared: true }];
-  const holdings = [_mockHolding('ACCT-TAX-01', 'Taxable', 'VTI', 'EQ_US_CORE', 50000)];
-  const longText = 'Deterministic portfolio briefing line. '.repeat(160); // ~6,080 chars
+  const realId = 'FID' + '-BRK-' + '42';
+  const accounts = [{ accountId: realId, accountName: 'Fidelity Taxable', custodian: 'Fidelity', taxBucket: 'Taxable', phase0Cleared: true }];
+  const holdings = [_mockHolding(realId, 'Taxable', 'CASH_CONTRIB', 'CASH_CONTRIB', 5000, 5000, 2)];
 
-  let allOk = true;
-  let maxAnswerLen = 0;
-  for (let i = 0; i < 10; i++) {
-    const turn = runPortfolioOsAiCopilotTurn({
-      provider: 'ANTHROPIC',
-      apiKey: 'sk-' + 'ant-histTest123456',
-      userMessage: `Turn ${i + 1}: Explain status`,
-      accounts, holdings, txns: [], propsStore, persistHistory: true,
-      httpFetcher: () => ({
-        statusCode: 200,
-        bodyText: JSON.stringify({ content: [{ type: 'text', text: `[T${i + 1}] ` + longText.slice(0, 6000) }] })
-      })
-    });
-    if (!turn || !turn.ok) allOk = false;
-    if (turn && turn.answerText) maxAnswerLen = Math.max(maxAnswerLen, turn.answerText.length);
-  }
-  const storedJson = String(propsStore.AI_CHAT_HISTORY_JSON || '');
-  const storedBytes = _utf8ByteLength(storedJson);
-  const underBudget = storedBytes > 0 && storedBytes < 8000 && maxAnswerLen >= 6000;
+  const fullJsonStr = aiRefreshWorkspacePacks(`Explain ${realId} cash.`, 'FULL_HOUSEHOLD', { accounts, holdings, txns: [], asOfDate: '2026-11-29' });
+  const cliffJsonStr = aiRefreshWorkspacePacks(`Explain ${realId} cash.`, 'CLIFF_PRESERVING', { accounts, holdings, txns: [], asOfDate: '2026-11-29' });
+  const fullParsed = typeof fullJsonStr === 'string' ? JSON.parse(fullJsonStr) : null;
+  const cliffParsed = typeof cliffJsonStr === 'string' ? JSON.parse(cliffJsonStr) : null;
+  const resolvedSettings = resolveAiCopilotSettings({ propsStore: { AI_CHAT_HISTORY_JSON: 'ignored' } });
 
-  // Throwing property store must still return ok:true with full answerText
-  const throwingStore = new Proxy({}, {
-    get: () => '',
-    set: () => { throw new Error('Simulated Apps Script property storage quota overflow'); }
-  });
-  const faultTurn = runPortfolioOsAiCopilotTurn({
-    provider: 'OPENAI',
-    apiKey: 'sk-' + 'proj-faultTest123456',
-    userMessage: 'Verify fault isolation',
-    accounts, holdings, txns: [], propsStore: throwingStore, persistHistory: true, useHistory: false,
-    httpFetcher: () => ({
-      statusCode: 200,
-      bodyText: JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'Paid response preserved cleanly.' } }] })
-    })
-  });
-  const faultOk = Boolean(faultTurn && faultTurn.ok && faultTurn.answerText === 'Paid response preserved cleanly.' && faultTurn.historyPersistWarning);
-
-  const passed = allOk && underBudget && faultOk;
+  const passed = Boolean(
+    typeof fullJsonStr === 'string' &&
+    fullParsed && fullParsed.privacyMode === 'FULL_HOUSEHOLD' &&
+    String(fullParsed.promptText || '').includes(realId) &&
+    String(fullParsed.mcpSnapshotJson || '').includes(realId) &&
+    cliffParsed && cliffParsed.privacyMode === 'CLIFF_PRESERVING' &&
+    !String(cliffParsed.promptText || '').includes(realId) &&
+    String(cliffParsed.promptText || '').includes('ACCT-TAX-01') &&
+    !String(cliffParsed.mcpSnapshotJson || '').includes(realId) &&
+    !Object.prototype.hasOwnProperty.call(resolvedSettings, 'history')
+  );
   return {
     id: 'T215',
-    name: 'LLM-02 (P0): Chat-History <8000B Cap & Throwing Store Fault Isolation',
+    name: 'LLM-02: Zero Chat-History Storage & Dynamic JSON-String Workspace Refresh',
     passed,
-    expected: 'All10TurnsOk=true, StoredBytes<8000, FullAnswer>=6000, ThrowingStoreReturnsAnswer=true',
-    actual: `AllOk=${allOk}, StoredBytes=${storedBytes}, MaxAnsLen=${maxAnswerLen}, FaultOk=${faultOk}`
+    expected: 'PlainJsonString=true, DynamicFullVsCliffSwap=true, NoChatHistorySetting=true',
+    actual: `FullStr=${typeof fullJsonStr === 'string'}, CliffSwapped=${cliffParsed && !String(cliffParsed.promptText || '').includes(realId)}, NoHist=${!Object.prototype.hasOwnProperty.call(resolvedSettings, 'history')}`
   };
 }
 
 function _testT216_Llm03CodeRenderedConfirmCardsAndValidation() {
   const rc = {
-    accounts: CONFIG.DEFAULT_ACCOUNTS,
-    holdings: [_mockHolding('ACCT-TAX-01', 'Taxable', 'VTI', 'EQ_US_CORE', 50000)],
-    txns: [],
     policyParams: { EMERGENCY_RESERVE_FLOOR: 150000, PHASE4_ACTIVE: false },
     householdConfig: { filingStatus: 'mfj', stateOfResidence: 'FL' }
   };
 
-  // Out-of-range / wrong-type updates must be refused at stage time
-  const badFloor = executePortfolioOsCopilotTool('stage_update_household_or_policy', {
-    policyUpdatesJson: JSON.stringify({ EMERGENCY_RESERVE_FLOOR: -500 })
-  }, rc);
-  const badBool = executePortfolioOsCopilotTool('stage_update_household_or_policy', {
-    policyUpdatesJson: JSON.stringify({ PHASE4_ACTIVE: 'yes' })
-  }, rc);
-  const badState = executePortfolioOsCopilotTool('stage_update_household_or_policy', {
-    householdUpdatesJson: JSON.stringify({ filingStatus: 'invalid_enum', stateOfResidence: 'ZZ' })
-  }, rc);
-  const refusedBad = !badFloor.staged && !badBool.staged && !badState.staged;
+  const badFloor = validatePolicyAndHouseholdUpdates({ EMERGENCY_RESERVE_FLOOR: -500 }, {});
+  const badBool = validatePolicyAndHouseholdUpdates({ PHASE4_ACTIVE: 'yes' }, {});
+  const badState = validatePolicyAndHouseholdUpdates({}, { filingStatus: 'invalid_enum', stateOfResidence: 'ZZ' });
+  const refusedBad = !badFloor.ok && !badBool.ok && !badState.ok;
 
-  // Valid update renders code diff table (old -> new) + AI's note below
-  const goodStage = executePortfolioOsCopilotTool('stage_update_household_or_policy', {
-    policyUpdatesJson: JSON.stringify({ EMERGENCY_RESERVE_FLOOR: 165000, PHASE4_ACTIVE: true }),
-    householdUpdatesJson: JSON.stringify({ stateOfResidence: 'TX' }),
-    summary: 'Raised reserve buffer to match spending review.'
-  }, rc);
-  const act = goodStage && goodStage.proposedAction;
-  const html = (act && act.confirmCardHtml) || '';
-  const hasDiffAndNote = Boolean(
-    goodStage.staged &&
-    act.payload.diffRows.length === 3 &&
-    html.includes('150000') &&
-    html.includes('165000') &&
-    html.includes('false') &&
-    html.includes('true') &&
-    html.includes('FL') &&
-    html.includes('TX') &&
-    html.includes("AI's note:") &&
-    html.indexOf('165000') < html.indexOf("AI's note:")
+  const goodCheck = validatePolicyAndHouseholdUpdates(
+    { EMERGENCY_RESERVE_FLOOR: 165000, PHASE4_ACTIVE: true },
+    { stateOfResidence: 'tx' }
+  );
+  const hasValidatedValues = Boolean(
+    goodCheck && goodCheck.ok === true &&
+    goodCheck.policyUpdates.EMERGENCY_RESERVE_FLOOR === 165000 &&
+    goodCheck.policyUpdates.PHASE4_ACTIVE === true &&
+    goodCheck.householdUpdates.stateOfResidence === 'TX'
   );
 
-  const passed = refusedBad && hasDiffAndNote;
+  const passed = refusedBad && hasValidatedValues;
   return {
     id: 'T216',
-    name: 'LLM-03 (P1): Code-Rendered Policy/Household Confirm Diff & Range Guard',
+    name: 'LLM-03: Policy & Household Range/Type Validation (validatePolicyAndHouseholdUpdates)',
     passed,
-    expected: 'OutOfRangeRefused=true, CardHasOldAndNew+AIsNoteBelow=true',
-    actual: `Refused=${refusedBad}, DiffAndNote=${hasDiffAndNote}`
+    expected: 'OutOfRangeRefused=true, NormalizedPolicy&HouseholdUpdates=true',
+    actual: `Refused=${refusedBad}, Validated=${hasValidatedValues}`
   };
 }
 
 function _testT217_V3141HotfixReleaseGate() {
   const hash = computeCanonicalConfigHash();
-  const providers = ['ANTHROPIC', 'GEMINI', 'OPENAI', 'OPENROUTER_COMPAT'];
-  const providerMatrixOk = providers.every(p => {
-    const req = buildProviderHttpRequest({
-      provider: p,
-      apiKey: p === 'ANTHROPIC' ? ('sk-' + 'ant-mock123') : (p === 'GEMINI' ? ('AIza' + 'mock123') : ('sk-' + 'proj-mock123')),
-      systemPrompt: 'System',
-      messages: p === 'GEMINI' ? [{ role: 'user', parts: [{ text: 'hi' }] }] : [{ role: 'user', content: 'hi' }],
-      tools: []
-    });
-    const sampleBody = p === 'ANTHROPIC'
-      ? JSON.stringify({ content: [{ type: 'text', text: 'ok' }] })
-      : (p === 'GEMINI'
-        ? JSON.stringify({ candidates: [{ content: { parts: [{ text: 'ok' }] } }] })
-        : JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'ok' } }] }));
-    const parsed = parseProviderHttpResponse(p, 200, sampleBody);
-    return req && req.url && parsed && parsed.ok && parsed.text === 'ok';
-  });
-  const passed = isSemverAtLeast(CONFIG.VERSION, '3.14.1') &&
-    providerMatrixOk &&
+  const passed = isSemverAtLeast(CONFIG.VERSION, '3.16.0') &&
     typeof computePendingSalesRealizedGlPreview === 'function' &&
-    typeof enforceChatHistoryByteBudget === 'function' &&
     typeof validatePolicyAndHouseholdUpdates === 'function' &&
+    typeof aiSetDefaultPrivacyMode === 'function' &&
     /^[0-9a-f]{64}$/.test(hash);
   return {
     id: 'T217',
-    name: 'v3.14.1 Hotfix Release Gate & 4-Provider Parity Verification (217 Core + 12 Ingestion)',
+    name: 'v3.14.1 Continuity Gate: Determinism, Sale Preview & Validation Helpers Loaded',
     passed,
-    expected: 'VERSION>=3.14.1, 4ProviderMatrix=true, LLM-01..03 Helpers Loaded',
-    actual: `v${CONFIG.VERSION}, Providers=${providerMatrixOk}, SHA=${hash.slice(0, 8)}`
+    expected: 'VERSION>=3.16.0, SalePreview+Validator+PrivacySetter Loaded, 64-hex Hash',
+    actual: `v${CONFIG.VERSION}, Helpers=${typeof computePendingSalesRealizedGlPreview === 'function' && typeof validatePolicyAndHouseholdUpdates === 'function'}, SHA=${hash.slice(0, 8)}`
   };
 }
 
@@ -9188,7 +9025,7 @@ function _testT218_Llm04ZeroScalingAndLocalRehydration() {
   const snapRes = buildHouseholdSnapshotWithLocalMap({ accounts, holdings, txns: [], privacyMode: 'CLIFF_PRESERVING', asOfDate: '2026-11-29' });
   const pseudoId = Object.keys(snapRes.localDisplayMap || {}).find(k => /^ACCT-/.test(k)) || 'ACCT-TAX-01';
   const rehydrated = rehydratePseudonymousTextForLocalDisplay(`Deploy cash in ${pseudoId} into VTI.`, snapRes.localDisplayMap);
-  const fullPack = buildAiCopilotPromptPack({ accounts, holdings, txns: [], privacyMode: 'FULL_HOUSEHOLD', asOfDate: '2026-11-29' });
+  const defaultPack = buildAiCopilotPromptPack({ accounts, holdings, txns: [], asOfDate: '2026-11-29' });
 
   const passed = Boolean(
     sanDefault.mode === 'CLIFF_PRESERVING' &&
@@ -9200,15 +9037,15 @@ function _testT218_Llm04ZeroScalingAndLocalRehydration() {
     snapRes.snapshot.lots[0].marketValue === 120000 &&
     !JSON.stringify(snapRes.snapshot).includes(realId) &&
     rehydrated.includes('Schwab Joint Checking & Brokerage') &&
-    fullPack.privacyMode === 'FULL_HOUSEHOLD' &&
-    fullPack.promptText.includes(realId)
+    defaultPack.privacyMode === 'FULL_HOUSEHOLD' &&
+    defaultPack.promptText.includes(realId)
   );
   return {
     id: 'T218',
-    name: 'LLM-04: Zero Dollar Scaling (CLIFF_PRESERVING 1.0x Default, Opt-In & Rehydration)',
+    name: 'LLM-04: Zero Dollar Scaling (CLIFF_PRESERVING 1.0x, FULL_HOUSEHOLD Default & Rehydration)',
     passed,
-    expected: 'DefaultAlpha=1.0, ScaledMapsTo1.0x, ExactDollars=120000, RehydratedName=true, FullOptIn=true',
-    actual: `DefMode=${sanDefault.mode}/${sanDefault.alpha}, ScaledAlpha=${sanScaled.alpha}, Rehydrated=${rehydrated.slice(0, 60)}`
+    expected: 'DefaultAlpha=1.0, ScaledMapsTo1.0x, ExactDollars=120000, RehydratedName=true, DefaultFull=true',
+    actual: `DefMode=${sanDefault.mode}/${sanDefault.alpha}, ScaledAlpha=${sanScaled.alpha}, DefaultPackPriv=${defaultPack.privacyMode}`
   };
 }
 
@@ -9222,89 +9059,55 @@ function _testT219_Llm05EngineRegistryAndGeminiSchemaParity() {
   const allGeminiSafe = schemaChecks.every(c => c.valid);
   const sheetNames = new Set(copilotSpecs.map(s => s.name));
   const regNames = new Set(reg.map(t => t.name));
-  const parityOk = sheetNames.size === 18 && regNames.size === 18 && [...regNames].every(n => sheetNames.has(n));
+  const parityOk = sheetNames.size === 14 && regNames.size === 14 && [...regNames].every(n => sheetNames.has(n));
+  const zeroStage = reg.every(t => t.kind === 'read');
 
   const legacyAlias = getPortfolioOsRegistryEntry('pos_get_next_steps');
-  const stageExec = executePortfolioOsCopilotTool('stage_park_cash_for_wave', { accountId: 'ACCT-TAX-01', reason: 'Wait for wave' }, { accounts: CONFIG.DEFAULT_ACCOUNTS });
+  const stageExec = executePortfolioOsCopilotTool('stage_park_cash_for_wave', { accountId: 'ACCT-TAX-01', reason: 'Removed' }, { accounts: CONFIG.DEFAULT_ACCOUNTS });
 
-  const passed = reg.length === 18 &&
+  const passed = reg.length === 14 &&
     readTools.length === 14 &&
-    sheetTools.length === 18 &&
+    sheetTools.length === 14 &&
+    zeroStage &&
     parityOk &&
     allGeminiSafe &&
     legacyAlias && legacyAlias.canonicalName === 'get_today' &&
     aliasMap.pos_get_next_steps === 'get_today' &&
-    stageExec && stageExec.staged === true && stageExec.requiresUserConfirmation === true &&
-    stageExec.proposedAction && stageExec.proposedAction.actionType === 'PARK_CASH_FOR_WAVE';
+    stageExec && Boolean(stageExec.error) && !stageExec.staged;
   return {
     id: 'T219',
-    name: 'LLM-05: Canonical Engine Registry Parity (14 Read MCP / 18 Copilot, Gemini Schema)',
+    name: 'LLM-05: Canonical Engine Registry Parity (14/14 Read Tools, Zero Stage, Gemini Schema)',
     passed,
-    expected: 'Reg=18(14read+4stage), Parity=true, GeminiSafe=true, LegacyAliasResolves=true',
+    expected: 'Reg=14(all read), Parity=true, GeminiSafe=true, LegacyAliasResolves=true, StageBlocked=true',
     actual: `Reg=${reg.length}, Read=${readTools.length}, Parity=${parityOk}, GeminiSafe=${allGeminiSafe}`
   };
 }
 
 function _testT220_Llm06PromptCachingAndTelemetryLogging() {
-  const propsStore = {};
-  const polSheet = _mkFullMockSheet([['Param', 'Value'], ['PHASE4_ACTIVE', 'FALSE']]);
-  const govSheet = _mkFullMockSheet([['Log_ID', 'Date', 'Type', 'Summary', 'Val', 'Contrib', 'Who'], ['H2'], ['H3']]);
-  const mockSs = {
-    getSheetByName: n => n === CONFIG.TABS.POLICY_PARAMS ? polSheet : (n === CONFIG.TABS.GOVERNANCE_DECISION_LOG ? govSheet : null),
-    insertSheet: () => govSheet
-  };
-  const pack = buildAiCopilotPromptPack({ accounts: CONFIG.DEFAULT_ACCOUNTS, holdings: [], txns: [], privacyMode: 'CLIFF_PRESERVING', asOfDate: '2026-11-29' });
-  const partsA = buildCopilotPromptParts(pack, { privacyMode: 'CLIFF_PRESERVING' });
-  const partsB = buildCopilotPromptParts(Object.assign({}, pack, { conductorHeadline: 'DIFFERENT_HEADLINE', asOfDate: '2026-12-01' }), { privacyMode: 'CLIFF_PRESERVING' });
+  const reg = getPortfolioOsEngineRegistry();
+  const dtAccounts = CONFIG.DEFAULT_ACCOUNTS.map(a => Object.assign({}, a));
+  const dtHoldings = [Object.assign(_mockHolding('ACCT-TAX-01', 'Taxable', 'VTI', 'EQ_US_CORE', 65000, 50000, 400), { acquisitionDate: new Date('2024-05-01T00:00:00Z') })];
+  const dtTxns = [{ txnId: 'TX1', tradeDate: new Date('2026-11-27T00:00:00Z'), accountId: 'ACCT-TAX-01', taxBucket: 'Taxable', type: 'DEP_CONTRIB', ticker: 'CASH_CONTRIB', amount: 2500, daysSinceTrade: 2 }];
+  const rc = { accounts: dtAccounts, holdings: dtHoldings, txns: dtTxns, prices: CONFIG.REFERENCE_PRICES, asOfDate: '2026-11-29' };
 
-  const antReq = buildProviderHttpRequest({
-    provider: 'ANTHROPIC',
-    apiKey: 'sk-' + 'ant-cachetest123',
-    stableSystemPrefix: partsA.stableSystemPrefix,
-    dynamicSystemSuffix: partsA.dynamicSystemSuffix,
-    systemPrompt: partsA.fullSystemPrompt,
-    messages: [{ role: 'user', content: 'hi' }],
-    tools: getPortfolioOsCopilotToolSpecs()
-  });
-  const antPayload = typeof antReq.body === 'string' ? JSON.parse(antReq.body) : antReq.body;
-  const lastTool = antPayload.tools[antPayload.tools.length - 1];
-
-  saveAiCopilotAndHouseholdSettings({ provider: 'OPENAI', model: 'gpt-4.1-mini', apiKey: 'sk-' + 'proj-telem1234', privacyMode: 'CLIFF_PRESERVING' }, { propsStore });
-  const prevFetch = typeof UrlFetchApp !== 'undefined' ? UrlFetchApp : undefined;
-  let turnRes = null;
-  try {
-    UrlFetchApp = {
-      fetch: () => ({
-        getResponseCode: () => 200,
-        getContentText: () => JSON.stringify({
-          choices: [{ message: { role: 'assistant', content: 'Checked ACCT-TAX-01 status.' } }],
-          usage: { prompt_tokens: 1500, completion_tokens: 45, prompt_tokens_details: { cached_tokens: 1024 } }
-        })
-      })
-    };
-    turnRes = runPortfolioOsAiCopilotTurn({ ss: mockSs, userMessage: 'Quick status?', propsStore, accounts: CONFIG.DEFAULT_ACCOUNTS, holdings: [], txns: [] });
-  } finally {
-    UrlFetchApp = prevFetch;
+  let dateSafeCount = 0;
+  for (const entry of reg) {
+    const out = executePortfolioOsCopilotTool(entry.name, { asOfDate: '2026-11-29', annualSpendingNeedUsd: 90000 }, rc);
+    const json = JSON.stringify(out);
+    if (out && !out.error && json && !json.includes('"acquisitionDate":{}') && !json.includes('"tradeDate":{}')) {
+      dateSafeCount++;
+    }
   }
+  const p1 = buildAiCopilotPromptPack({ accounts: dtAccounts, holdings: dtHoldings, txns: dtTxns, asOfDate: '2026-11-29', userQuestion: 'Check cash' });
+  const p2 = buildAiCopilotPromptPack({ accounts: dtAccounts, holdings: dtHoldings, txns: dtTxns, asOfDate: '2026-11-29', userQuestion: 'Check cash' });
 
-  const telemetryRows = govSheet._arr.filter(r => r[2] === 'COPILOT_TURN_TELEMETRY');
-  const passed = Boolean(
-    partsA.stableSystemPrefix === partsB.stableSystemPrefix &&
-    partsA.stableSystemPrefix.length > 200 &&
-    Array.isArray(antPayload.system) &&
-    antPayload.system[0].cache_control && antPayload.system[0].cache_control.type === 'ephemeral' &&
-    lastTool.cache_control && lastTool.cache_control.type === 'ephemeral' &&
-    turnRes && turnRes.ok &&
-    turnRes.usage && turnRes.usage.cachedInputTokens === 1024 &&
-    telemetryRows.length === 1 &&
-    !JSON.stringify(telemetryRows[0]).includes('Quick status?')
-  );
+  const passed = dateSafeCount === 14 && p1.promptText === p2.promptText && p1.ok;
   return {
     id: 'T220',
-    name: 'LLM-06: Prompt Caching Prefix Stability & Token Usage Telemetry Logging',
+    name: 'LLM-06: Prompt Determinism & Date-Safe JSON Across All 14 Canonical Read Tools',
     passed,
-    expected: 'PrefixStable=true, AnthropicCacheControl=true, CachedTokens=1024, TelemetryRowLogged=true',
-    actual: `Stable=${partsA.stableSystemPrefix === partsB.stableSystemPrefix}, Cached=${turnRes && turnRes.usage && turnRes.usage.cachedInputTokens}, Rows=${telemetryRows.length}`
+    expected: 'DateSafeTools=14/14, DeterministicPrompt=true',
+    actual: `DateSafeTools=${dateSafeCount}/14, Deterministic=${p1.promptText === p2.promptText}`
   };
 }
 
@@ -9316,24 +9119,23 @@ function _testT221_Llm07SlimSystemPromptAndRedaction() {
   }
   const accounts = [{ accountId: dirtyId, accountName: 'Fidelity Brokerage', owner: 'Rich', custodian: 'Fidelity', taxBucket: 'Taxable', phase0Cleared: true }];
   const pack = buildAiCopilotPromptPack({ accounts, holdings: lots, txns: [], privacyMode: 'CLIFF_PRESERVING', asOfDate: '2026-11-29' });
-  const sysPrompt = buildCopilotSystemPrompt(pack, { privacyMode: 'CLIFF_PRESERVING' });
   const toolOut = executePortfolioOsCopilotTool('inspect_lots', { limit: 10 }, { accounts, holdings: lots, txns: [], privacyMode: 'CLIFF_PRESERVING' });
   const toolJson = JSON.stringify(toolOut);
 
   const passed = Boolean(
-    sysPrompt.length < 12000 &&
-    !sysPrompt.includes('LOT_15') &&
-    !sysPrompt.includes(dirtyId) &&
+    pack.ok &&
+    pack.zeroPiiClean === true &&
+    !pack.promptText.includes(dirtyId) &&
     toolOut && toolOut.privacyMode === 'CLIFF_PRESERVING' &&
     !toolJson.includes(dirtyId) &&
     toolJson.includes('ACCT-TAX-01')
   );
   return {
     id: 'T221',
-    name: 'LLM-07: Slim System Prompt (<12k Chars, No Raw Lots) & Tool Output Redaction',
+    name: 'LLM-07: Prompt Pack Structure & CLIFF_PRESERVING Tool Output Redaction',
     passed,
-    expected: 'PromptLen<12000, NoRawLotsInPrompt=true, ToolOutputPseudonymized=true',
-    actual: `Len=${sysPrompt.length}, HasLot15=${sysPrompt.includes('LOT_15')}, ToolHasRealId=${toolJson.includes(dirtyId)}`
+    expected: 'PromptPackZeroPII=true, ToolOutputPseudonymized=true',
+    actual: `PromptZeroPII=${pack.zeroPiiClean}, ToolHasRealId=${toolJson.includes(dirtyId)}`
   };
 }
 
@@ -9363,32 +9165,26 @@ function _testT222_HouseholdSnapshotContractAndStaleness() {
 }
 
 function _testT223_Llm09ModelPackAutoMigrationAndFreshness() {
-  const propsStore = {
-    AI_PROVIDER: 'GEMINI',
-    AI_MODEL_GEMINI: 'gemini-2.5-pro'
-  };
-  const resolved = resolveAiCopilotSettings({ propsStore });
-  const freshCheck = evaluateAiModelPackFreshness('2026-11-29');
-  const staleCheck = evaluateAiModelPackFreshness('2027-06-15');
-  const resolvedFromFn = resolveProviderModelFromPack('GEMINI', 'gemini-2.5-pro', 'fast');
+  const scaledLegacy = resolveAiCopilotSettings({ propsStore: { AI_PRIVACY_MODE: 'HOMOMORPHIC_SCALED', AI_PROVIDER: 'GEMINI' } });
+  const cliffSaved = resolveAiCopilotSettings({ propsStore: { AI_PRIVACY_MODE: 'CLIFF_PRESERVING' } });
+  const defaultResolved = resolveAiCopilotSettings({ propsStore: {} });
+  const keys = Object.keys(scaledLegacy);
 
   const passed = Boolean(
-    CONFIG.AI_MODEL_PACK &&
-    CONFIG.AI_MODEL_PACK.reviewedOn === '2026-11-29' &&
-    CONFIG.AI_MODEL_PACK.providers.GEMINI.defaultFastModel === 'gemini-2.5-flash' &&
-    resolved.model === 'gemini-2.5-flash' &&
-    resolved.modelMigratedFrom === 'gemini-2.5-pro' &&
-    resolvedFromFn === 'gemini-2.5-flash' &&
-    freshCheck.staleWarning === false &&
-    staleCheck.staleWarning === true &&
-    staleCheck.ageDays > 120
+    typeof CONFIG.AI_MODEL_PACK === 'undefined' &&
+    typeof evaluateAiModelPackFreshness === 'undefined' &&
+    typeof resolveProviderModelFromPack === 'undefined' &&
+    scaledLegacy.privacyMode === 'CLIFF_PRESERVING' &&
+    cliffSaved.privacyMode === 'CLIFF_PRESERVING' &&
+    defaultResolved.privacyMode === 'FULL_HOUSEHOLD' &&
+    keys.length === 1 && keys[0] === 'privacyMode'
   );
   return {
     id: 'T223',
-    name: 'LLM-09: Versioned AI_MODEL_PACK Presets, Auto-Migration & 120d Freshness Warning',
+    name: 'LLM-09: Legacy BYOK Model-Pack Removal & Clean Settings Normalization',
     passed,
-    expected: 'gemini-2.5-pro->gemini-2.5-flash, Fresh=false, StaleAfter120d=true',
-    actual: `Model=${resolved.model}(from:${resolved.modelMigratedFrom}), DirectFn=${resolvedFromFn}, FreshWarn=${freshCheck.staleWarning}, StaleWarn=${staleCheck.staleWarning}(${staleCheck.ageDays}d)`
+    expected: 'ModelPackRemoved=true, Scaled&CliffPreserved=true, DefaultFull=true, OnlyPrivacyKey=true',
+    actual: `Removed=${typeof CONFIG.AI_MODEL_PACK === 'undefined'}, LegacyPriv=${scaledLegacy.privacyMode}, Cliff=${cliffSaved.privacyMode}, Default=${defaultResolved.privacyMode}`
   };
 }
 
@@ -9428,7 +9224,7 @@ function _testT224_IngestionSourcePortAndAdapters() {
 }
 
 function _testT225_AgentUiModelPresetsNoScaleAndRehydration() {
-  const settingsView = buildAiSettingsAndProfileHtml({ props: { AI_PROVIDER: 'GEMINI' } });
+  const settingsView = buildAiSettingsAndProfileHtml({ props: {} });
   const cockpitView = buildActionCockpitHtml({
     accounts: CONFIG.DEFAULT_ACCOUNTS,
     holdings: [_mockHolding('ACCT-TAX-01', 'Taxable', 'CASH_CONTRIB', 'CASH_CONTRIB', 2500)],
@@ -9443,61 +9239,44 @@ function _testT225_AgentUiModelPresetsNoScaleAndRehydration() {
   });
 
   const passed = Boolean(
-    settingsView.html.includes('id="setModelPreset"') &&
-    settingsView.html.includes('gemini-2.5-flash') &&
+    settingsView.html.includes('id="setPriv"') &&
+    !settingsView.html.includes('id="setModelPreset"') &&
+    !settingsView.html.includes('id="setApiKey"') &&
     !settingsView.html.includes('HOMOMORPHIC_SCALED') &&
-    settingsView.html.includes('id="setPrivWarn"') &&
+    cockpitView.html.includes('id="aiPrivacyMode"') &&
+    cockpitView.html.includes('onAiPrivacyChange') &&
+    cockpitView.html.includes('askAiAboutCard') &&
     !cockpitView.html.includes('aiScaleChk') &&
-    !cockpitView.html.includes('Hide my real dollar amounts (scaled)') &&
-    cockpitView.html.includes('id="aiPrivacyWarn"') &&
-    wsView.html.includes('Privacy: CLIFF_PRESERVING')
+    wsView.html.includes('id="wsPrivSelect"') &&
+    wsView.html.includes('wsOnPrivacyChange') &&
+    wsView.html.includes('aiRefreshWorkspacePacks')
   );
   return {
     id: 'T225',
-    name: 'Agent UI Grounding: Preset Selector, No Scaled Box, Warning & Rehydrated Chat',
+    name: 'Agent UI Grounding: Dynamic Privacy Dropdown, Ask-AI-Why Action & Zero API-Key Inputs',
     passed,
-    expected: 'SetModelPreset=true, NoScaledCheckbox=true, WarningDiv=true, DefaultWsCliff=true',
-    actual: `Preset=${settingsView.html.includes('setModelPreset')}, NoScale=${!cockpitView.html.includes('aiScaleChk')}, Warn=${cockpitView.html.includes('aiPrivacyWarn')}`
+    expected: 'SetPrivNoApiKeys=true, CockpitDropdown+AskAiWhy=true, WsDynamicRefresh=true',
+    actual: `SetPriv=${settingsView.html.includes('setPriv')}, CockpitDyn=${cockpitView.html.includes('onAiPrivacyChange')}, WsDyn=${wsView.html.includes('wsOnPrivacyChange') && wsView.html.includes('aiRefreshWorkspacePacks')}`
   };
 }
 
 function _testT226_V3150ReleaseGate() {
   const hash = computeCanonicalConfigHash();
-  const providers = ['ANTHROPIC', 'GEMINI', 'OPENAI', 'OPENROUTER_COMPAT'];
-  const matrixOk = providers.every(p => {
-    const mod = CONFIG.AI_MODEL_PACK.providers[p].defaultFastModel;
-    const req = buildProviderHttpRequest({
-      provider: p,
-      model: mod,
-      apiKey: p === 'ANTHROPIC' ? ('sk-' + 'ant-v315mock') : (p === 'GEMINI' ? ('AIza' + 'v315mock') : ('sk-' + 'proj-v315mock')),
-      systemPrompt: 'System prefix',
-      messages: p === 'GEMINI' ? [{ role: 'user', parts: [{ text: 'status?' }] }] : [{ role: 'user', content: 'status?' }],
-      tools: []
-    });
-    const body = p === 'ANTHROPIC'
-      ? JSON.stringify({ content: [{ type: 'text', text: 'ok' }], usage: { input_tokens: 100, output_tokens: 10, cache_read_input_tokens: 50 } })
-      : (p === 'GEMINI'
-        ? JSON.stringify({ candidates: [{ content: { parts: [{ text: 'ok' }] } }], usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 10 } })
-        : JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'ok' } }], usage: { prompt_tokens: 100, completion_tokens: 10 } }));
-    const parsed = parseProviderHttpResponse(p, 200, body);
-    return req && req.url && parsed && parsed.ok && parsed.usage && parsed.usage.inputTokens === 100;
-  });
-
-  const passed = isSemverAtLeast(CONFIG.VERSION, '3.15.0') &&
-    matrixOk &&
-    getPortfolioOsEngineRegistry().length === 18 &&
+  const passed = isSemverAtLeast(CONFIG.VERSION, '3.16.0') &&
+    getPortfolioOsEngineRegistry().length === 14 &&
     buildMcpToolSpecsFromRegistry().length === 14 &&
+    typeof runPortfolioOsAiCopilotTurn === 'undefined' &&
+    typeof aiRefreshWorkspacePacks === 'function' &&
     typeof buildHouseholdSnapshot === 'function' &&
     typeof rehydratePseudonymousTextForLocalDisplay === 'function' &&
-    typeof evaluateAiModelPackFreshness === 'function' &&
     typeof validateIngestionSourcePort === 'function' &&
     /^[0-9a-f]{64}$/.test(hash);
   return {
     id: 'T226',
-    name: 'v3.15.0 Release Gate (226 Core + 12 Ingestion = 238 Tests, 4-Provider Parity)',
+    name: 'v3.16.0 Release Gate (226 Core + 12 Ingestion = 238 Tests, External Chat + 14-Tool MCP)',
     passed,
-    expected: 'VERSION>=3.15.0, 4ProviderUsageMatrix=true, Registry=18/14, IngestionPort=true',
-    actual: `v${CONFIG.VERSION}, Matrix=${matrixOk}, Reg=${getPortfolioOsEngineRegistry().length}, SHA=${hash.slice(0, 8)}`
+    expected: 'VERSION>=3.16.0, Registry=14/14, ByokRemoved=true, WorkspaceRefresh=true, IngestionPort=true',
+    actual: `v${CONFIG.VERSION}, Reg=${getPortfolioOsEngineRegistry().length}/${buildMcpToolSpecsFromRegistry().length}, SHA=${hash.slice(0, 8)}`
   };
 }
 

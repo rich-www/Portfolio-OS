@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Portfolio Operating System (v3.15.0 | IPS v1.4.8)
+ * Portfolio Operating System (v3.16.0 | IPS v1.4.8)
  * Local Zero-Dependency Read-Only MCP Server (Model Context Protocol over stdio JSON-RPC 2.0)
  *
  * Connects Claude Desktop, Gemini CLI, or Cursor directly to Portfolio OS's deterministic
@@ -9,11 +9,11 @@
  *
  * Tool list and parameter schemas are generated strictly from `core/engine_registry.js`
  * (`kind === 'read'` — 14 single-purpose read engines). Default privacy mode is
- * `CLIFF_PRESERVING` (pseudonymous `ACCT-*` / `OWNER-*` IDs with exact `1.0x` dollars).
- * Pass `--privacy full-household` to opt in explicitly to unredacted names/suffixes.
+ * `FULL_HOUSEHOLD` (real account names/IDs/lots; hard secrets/SSNs/SimpleFIN URLs stripped).
+ * Pass `--privacy cliff-preserving` (or `zero-pii`) for pseudonymous `ACCT-*` / `OWNER-*` IDs with `1.0x` dollars.
  *
  * Usage:
- *   node mcp/portfolio_os_mcp_server.js [--snapshot path/to/snapshot.json] [--live-url https://...] [--privacy cliff-preserving|full-household]
+ *   node mcp/portfolio_os_mcp_server.js [--snapshot path/to/snapshot.json] [--live-url https://...] [--privacy full-household|cliff-preserving]
  */
 
 const fs = require('fs');
@@ -53,9 +53,11 @@ function loadPortfolioOsEngineContext(rootDir) {
 }
 
 function _normalizeMcpPrivacyMode(rawPrivacy) {
-  const up = String(rawPrivacy || 'CLIFF_PRESERVING').trim().toUpperCase();
-  if (up === 'FULL_HOUSEHOLD' || up === 'FULL-HOUSEHOLD') return 'FULL_HOUSEHOLD';
-  return 'CLIFF_PRESERVING';
+  const up = String(rawPrivacy || 'FULL_HOUSEHOLD').trim().toUpperCase();
+  if (up === 'CLIFF_PRESERVING' || up === 'CLIFF-PRESERVING' || up === 'ZERO_PII' || up === 'ZERO-PII' || up === 'RATIO_PRESERVING' || up === 'HOMOMORPHIC_SCALED') {
+    return 'CLIFF_PRESERVING';
+  }
+  return 'FULL_HOUSEHOLD';
 }
 
 function _normalizeSnapshotObject(sandbox, raw, sourceLabel) {
@@ -260,7 +262,7 @@ function createPortfolioOsMcpHandler(opts) {
       enriched.snapshotStaleWarning = ageInfo.staleWarning;
     }
     if (privacyMode === 'FULL_HOUSEHOLD') {
-      enriched.privacyWarning = 'Explicit FULL_HOUSEHOLD opt-in active: real account names and lot details are included (hard secrets/SSNs stripped).';
+      enriched.privacyNote = 'FULL_HOUSEHOLD default active: real account names and lot details are included (hard secrets/SSNs stripped). Pass --privacy cliff-preserving for ACCT-* pseudonyms.';
     }
 
     let cleanedResult;
@@ -355,9 +357,9 @@ if (require.main === module) {
     const liveIdx = process.argv.indexOf('--live-url');
     const rawLiveUrl = (liveIdx >= 0 && process.argv[liveIdx + 1]) ? process.argv[liveIdx + 1] : (process.env.POS_MCP_LIVE_URL || '');
     const privIdx = process.argv.indexOf('--privacy');
-    const privacyMode = _normalizeMcpPrivacyMode(privIdx >= 0 ? process.argv[privIdx + 1] : 'CLIFF_PRESERVING');
-    if (privacyMode === 'FULL_HOUSEHOLD') {
-      process.stderr.write('[portfolio-os-mcp] Warning: FULL_HOUSEHOLD opt-in enabled; real account names and lot details exposed over stdio (hard secrets stripped).\n');
+    const privacyMode = _normalizeMcpPrivacyMode(privIdx >= 0 ? process.argv[privIdx + 1] : 'FULL_HOUSEHOLD');
+    if (privacyMode === 'CLIFF_PRESERVING') {
+      process.stderr.write('[portfolio-os-mcp] CLIFF_PRESERVING Zero-PII mode active: ACCT-*/OWNER-* pseudonyms with exact 1.0x dollars.\n');
     }
 
     let preloadedSnap = null;
