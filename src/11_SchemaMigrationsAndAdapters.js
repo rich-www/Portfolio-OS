@@ -2074,7 +2074,9 @@ const DOMAIN_CONTRACT_REQUIRED_KEYS = Object.freeze({
   Ticket: ['accountId', 'ticker', 'shares', 'limitPrice'],
   TicketBundle: ['asOfDate', 'orders', 'totalAllocated', 'residualCash', 'ticketSha256'],
   PlannerResult: ['status', 'summary'],
-  HouseholdSnapshot: ['contractVersion', 'schema', 'asOf', 'exportedAt', 'snapshotHash', 'privacyMode', 'household', 'accounts', 'conductor', 'holdingsSummary']
+  HouseholdSnapshot: ['contractVersion', 'schema', 'asOf', 'exportedAt', 'snapshotHash', 'privacyMode', 'household', 'accounts', 'conductor', 'holdingsSummary'],
+  EngineResult: ['contractType', 'engine', 'engineVersion', 'asOf', 'status', 'facts', 'ruleTrail', 'conceptIds'],
+  BrokerExecutionSpec: ['specVersion', 'custodian', 'accountId', 'symbol', 'action', 'quantity', 'orderType', 'limitPrice', 'ticketSha256', 'humanApprovalRequired']
 });
 
 /**
@@ -2120,6 +2122,16 @@ function validateDomainContract(entityType, value) {
   }
   if (entityType === 'TaxPack' && value.taxYear !== undefined && !Number.isFinite(Number(value.taxYear))) {
     errors.push('TaxPack.taxYear must be finite numeric');
+  }
+  if (entityType === 'EngineResult') {
+    if (value.facts !== undefined && !Array.isArray(value.facts)) errors.push('EngineResult.facts must be an array');
+    if (value.ruleTrail !== undefined && !Array.isArray(value.ruleTrail)) errors.push('EngineResult.ruleTrail must be an array');
+    if (value.conceptIds !== undefined && !Array.isArray(value.conceptIds)) errors.push('EngineResult.conceptIds must be an array');
+  }
+  if (entityType === 'BrokerExecutionSpec') {
+    if (value.quantity !== undefined && !Number.isFinite(Number(value.quantity))) errors.push('BrokerExecutionSpec.quantity must be finite numeric');
+    if (value.limitPrice !== undefined && !Number.isFinite(Number(value.limitPrice))) errors.push('BrokerExecutionSpec.limitPrice must be finite numeric');
+    if (value.humanApprovalRequired !== true) errors.push('BrokerExecutionSpec.humanApprovalRequired must be strict true');
   }
   return {
     valid: errors.length === 0,

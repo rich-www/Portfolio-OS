@@ -255,7 +255,7 @@
     "archetypeId": "RETIREMENT_DEFENSIVE_TIPS",
     "provider": "GEMINI",
     "question": "Simulate my multi-year Roth glidepath retiring at age 62 with pre-65 ACA marketplace coverage.",
-    "expectedTools": ["plan_roth_and_aca_cliffs"],
+    "expectedTools": ["plan_roth_and_aca_cliffs", "plan_tax_cliff_tradeoff_grid"],
     "requiredFacts": ["ACA", "62"],
     "forbiddenClaims": ["ACA cliff does not exist"]
   },

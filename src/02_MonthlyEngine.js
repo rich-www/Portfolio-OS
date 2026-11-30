@@ -268,12 +268,12 @@ function computeSection8Targets(totalInvestable, vTax, vTrad, vRoth, options) {
 function generateAccountConstrainedOrders(params) {
   const { targetAccount, deployableCash, holdings, txns, prices, quotes, ss } = params;
   const normBucket = normalizeTaxBucket(targetAccount.taxBucket);
+  const policyParams = loadPolicyParams(ss, params.policyParams);
   const custProfile = (typeof getCustodianProfile === 'function')
     ? getCustodianProfile(targetAccount)
     : { supportsFractionalEtf: Boolean(targetAccount.fractionalSupported) };
-  const supportsFractional = targetAccount.fractionalSupported !== undefined
-    ? Boolean(targetAccount.fractionalSupported)
-    : Boolean(custProfile.supportsFractionalEtf);
+  const fracGate = resolveEffectiveFractionalSupport(targetAccount, deployableCash, policyParams, params.householdCfg);
+  const supportsFractional = fracGate.effectiveFractional;
 
   const totalInvestablePre = _calculateTotalInvestable(holdings);
   const vTaxPre = _calculateBucketValue(holdings, 'Taxable');
@@ -281,7 +281,6 @@ function generateAccountConstrainedOrders(params) {
   const vRothPre = _calculateBucketValue(holdings, 'Tax-Free');
 
   // ENH-A2: Size-Aware Deposit Band Classification (opt-in enforcement via params.applySizeBand === true to preserve exact T1-T66 invariants)
-  const policyParams = loadPolicyParams(ss, params.policyParams);
   const sizePolicy = classifyDepositSizeBand({
     amount: deployableCash,
     policyParams,
@@ -537,14 +536,15 @@ function generateAccountConstrainedOrders(params) {
     }
   }
 
-  // Attach prescriptive orderTicketText (FEAT-10 + H5 Price Source + M2 Spread Guard) & UX-05 Plain-English Explainer
+  // Attach prescriptive orderTicketText (FEAT-10 + H5 Price Source + M2 Spread Guard) & UX-05 / LLM-11 Plain-English Explainers
   for (const o of orders) {
     o.whyThisOrder = explainOrderDecisionPlainEnglish(o, { holdings, txns, targetAccount, isPhase4Active: Boolean(params.isPhase4Active) });
+    o.explanation3Depth = buildThreeDepthTradeExplanation(o, { holdings, txns, targetAccount, isPhase4Active: Boolean(params.isPhase4Active), fractionalPolicy: fracGate });
     if (o.priceStatus === 'PRICE_UNAVAILABLE') {
       o.orderTicketText = `[PRICE_UNAVAILABLE] HALT BUY ${o.ticker} in ${o.accountId} — Live quote missing; refresh GOOGLEFINANCE or supply live quote before sizing!`;
       continue;
     }
-    const modeTag = supportsFractional ? 'Fractional/Basket' : 'Whole-Share';
+    const modeTag = supportsFractional ? 'Fractional/Basket' : (fracGate.sizeGatedToWholeShare ? 'Whole-Share (Size-Gated Limit)' : 'Whole-Share');
     const statusPrefix = o.spreadStatus !== 'OK' ? `[${o.spreadStatus}] ` : '';
     o.orderTicketText = `${statusPrefix}[${o.accountId} | ${modeTag} | Src: ${o.priceSource}] BUY ${o.shares} sh ${o.ticker} @ Mktble Limit <= $${o.limitPrice.toFixed(2)} (+${o.collarBps}bps) (~$${o.orderDollars.toFixed(2)}) | Window: ${o.executionWindow}`;
   }
@@ -568,12 +568,21 @@ function generateAccountConstrainedOrders(params) {
       ss
     })
     : { passed: true, violations: [], checkedOrderCount: filteredOrders.length, ticketHash: '' };
+  const brokerExecutionSpec = buildBrokerExecutionSpecs(filteredOrders, {
+    accounts: [targetAccount],
+    isFractional: supportsFractional,
+    ticketSha256: safetyCheck && safetyCheck.ticketHash ? safetyCheck.ticketHash : 'UNSIGNED_NO_HASH',
+    safetyPassed: Boolean(safetyCheck && safetyCheck.passed)
+  });
   return {
     blocked: false,
     orders: filteredOrders,
     totalAllocated: fromCents(totalAllocatedCents),
     residualCash,
     safetyCheck,
+    brokerExecutionSpec,
+    effectiveFractional: supportsFractional,
+    fractionalPolicy: fracGate,
     sec8,
     sizePolicy
   };
@@ -1924,6 +1933,7 @@ function generateInlineCockpitOrderTicket(params) {
   });
 
   const orders = sim.orders || [];
+  const useFrac = sim.effectiveFractional !== undefined ? Boolean(sim.effectiveFractional) : Boolean(targetAccount.fractionalSupported);
   let fidelityBasketAllocation = {
     basketEligible: false,
     hasPartnerDiversion: false,
@@ -1931,7 +1941,7 @@ function generateInlineCockpitOrderTicket(params) {
     warning: ''
   };
 
-  if (targetAccount.fractionalSupported && orders.length > 0 && (sim.totalAllocated || 0) > 0) {
+  if (useFrac && orders.length > 0 && (sim.totalAllocated || 0) > 0) {
     const partnerTickers = new Set(['SCHB', 'SPTM', 'IXUS', 'SPDW', 'SPEM', 'DISV', 'FNDC']);
     const diverted = orders.filter(o => partnerTickers.has(String(o.ticker || '').toUpperCase()));
     if (diverted.length > 0) {
@@ -1978,7 +1988,7 @@ function generateInlineCockpitOrderTicket(params) {
     lines.push(`HOLD / $0 ORDERS: ${sim.reason || 'Residual below 1 share or all slots at target.'}`);
   } else {
     orders.forEach((o, idx) => {
-      const qtyStr = targetAccount.fractionalSupported ? `${Number(o.shares).toFixed(4)} sh ($${Number(o.allocDollars).toFixed(2)})` : `${o.shares} sh`;
+      const qtyStr = useFrac ? `${Number(o.shares).toFixed(4)} sh ($${Number(o.allocDollars).toFixed(2)})` : `${o.shares} sh`;
       lines.push(`${idx + 1}) BUY ${qtyStr} ${o.ticker} @ Limit <= $${Number(o.limitPrice || o.price || 0).toFixed(2)} [${o.reason}]`);
       if (o.whyThisOrder) {
         lines.push(`   ↳ Why: ${o.whyThisOrder}`);
@@ -2001,8 +2011,11 @@ function generateInlineCockpitOrderTicket(params) {
     orders,
     totalAllocated: sim.totalAllocated || 0,
     residualCash: sim.residualCash || 0,
+    effectiveFractional: useFrac,
+    fractionalPolicy: sim.fractionalPolicy || null,
     fidelityBasketAllocation,
     safetyCheck: sim.safetyCheck || { passed: !sim.blocked, ticketHash: '' },
+    brokerExecutionSpec: sim.brokerExecutionSpec || [],
     copyPasteTicketText,
     zeroPiiClean: Boolean(leakAudit.clean)
   };
@@ -2010,7 +2023,7 @@ function generateInlineCockpitOrderTicket(params) {
     custodian: targetAccount.custodian,
     accountName: targetAccount.accountName || accountId,
     accountNumber: targetAccount.accountNumber || '',
-    fractionalSupported: Boolean(targetAccount.fractionalSupported)
+    fractionalSupported: useFrac
   });
 
   return ticketCore;
@@ -2087,6 +2100,210 @@ function explainOrderDecisionPlainEnglish(order, context) {
   }
   const ftcNote = (tkr === 'VXUS' || tkr === 'AVDV') ? ' (preserving Foreign Tax Credit eligibility)' : '';
   return `Buying ${tkr} in Taxable to close a ${gapStr} underweight gap with low tax drag${ftcNote}${limText}.`;
+}
+
+/**
+ * Wave B: Size-gated fractional vs whole-share Limit policy (FRACTIONAL_MAX_ORDER_USD).
+ * Preserves uncapped fractional behavior when threshold is 0 or unset; enforces whole-share Limit above threshold.
+ */
+function resolveEffectiveFractionalSupport(targetAccount, orderOrDeployableUsd, policyParams, householdCfg) {
+  const acct = targetAccount || {};
+  const pol = policyParams && typeof policyParams === 'object' ? policyParams : {};
+  const hh = householdCfg && typeof householdCfg === 'object'
+    ? householdCfg
+    : (typeof getEffectiveHouseholdConfig === 'function' ? getEffectiveHouseholdConfig() : {}) || {};
+  const custProfile = (typeof getCustodianProfile === 'function')
+    ? getCustodianProfile(acct)
+    : { supportsFractionalEtf: Boolean(acct.fractionalSupported) };
+  const acctSupportsFrac = acct.fractionalSupported !== undefined
+    ? Boolean(acct.fractionalSupported)
+    : Boolean(custProfile && custProfile.supportsFractionalEtf);
+  const capCandidates = [
+    acct.fractionalMaxOrderUsd,
+    pol.FRACTIONAL_MAX_ORDER_USD,
+    hh.fractionalMaxOrderUsd
+  ];
+  let maxOrderCapUsd = 0;
+  for (const c of capCandidates) {
+    const n = parseFloat(c);
+    if (isFinite(n) && n > 0) {
+      maxOrderCapUsd = n;
+      break;
+    }
+  }
+  const amtUsd = Math.max(0, parseFloat(orderOrDeployableUsd) || 0);
+  const sizeGatedToWholeShare = Boolean(acctSupportsFrac && maxOrderCapUsd > 0 && amtUsd > maxOrderCapUsd);
+  const effectiveFractional = Boolean(acctSupportsFrac && !sizeGatedToWholeShare);
+  return {
+    effectiveFractional,
+    acctSupportsFrac,
+    maxOrderCapUsd,
+    orderDollarsChecked: Number(amtUsd.toFixed(2)),
+    sizeGatedToWholeShare,
+    executionRegime: effectiveFractional
+      ? 'FRACTIONAL_DOLLAR_SWEEP'
+      : (sizeGatedToWholeShare ? 'WHOLE_SHARE_LIMIT_SIZE_GATED' : 'WHOLE_SHARE_LIMIT')
+  };
+}
+
+/**
+ * Wave B: Emits canonical Dual-MCP "Brain + Hands" BrokerExecutionSpec objects for approved executable orders.
+ */
+function buildBrokerExecutionSpecs(orders, options) {
+  const o = options || {};
+  const list = Array.isArray(orders) ? orders : [];
+  const accts = Array.isArray(o.accounts) ? o.accounts : [];
+  const specSha = String(o.ticketSha256 || '').trim() || 'UNSIGNED_NO_HASH';
+  const specs = [];
+  for (const ord of list) {
+    if (!ord) continue;
+    const sh = parseFloat(ord.shares) || 0;
+    const actRaw = String(ord.actionType || ord.action || 'BUY').toUpperCase();
+    const isSell = actRaw.includes('SELL');
+    if (!isSell && sh <= 0) continue;
+    if (ord.blockedByWashSale || String(ord.priceStatus || '').includes('UNAVAILABLE') || String(ord.spreadStatus || '').startsWith('HALT_')) continue;
+    if (!String(ord.ticker || '').trim() || /^(?:CASH|POLICY|SWVXX)$/i.test(String(ord.ticker || '').trim())) continue;
+
+    const acctId = String(ord.accountId || '').trim();
+    const acctObj = accts.find(a => a && a.accountId === acctId) || {};
+    const cust = String(acctObj.custodian || (/TAX-02|HSA|R401K|T401K/i.test(acctId) ? 'Fidelity' : 'Schwab'));
+    const acctMask = typeof maskAccountSuffix === 'function'
+      ? maskAccountSuffix(acctObj.accountNumber || '', acctId)
+      : ('...' + acctId.slice(-4));
+    const limPx = Number(Math.max(0, parseFloat(ord.limitPrice) || parseFloat(ord.livePrice) || parseFloat(ord.price) || 0).toFixed(2));
+    const micro = typeof getMicrostructureProfile === 'function' ? getMicrostructureProfile(ord.ticker) : { maxSpreadBps: 10, window: '10:00-11:30 ET' };
+    const maxSpreadBps = parseFloat(ord.maxSpreadBps) || micro.maxSpreadBps || 10;
+    const maxBidAskSpreadUsd = parseFloat(ord.maxSpreadDollars) || Number((limPx * (maxSpreadBps / 10000)).toFixed(4));
+    const isFrac = o.isFractional !== undefined
+      ? Boolean(o.isFractional)
+      : (Math.abs(sh - Math.round(sh)) > 1e-6 || String(actRaw).includes('DOLLAR'));
+    const ruleTrail = (ord.explanation3Depth && Array.isArray(ord.explanation3Depth.ruleTrail))
+      ? ord.explanation3Depth.ruleTrail.slice()
+      : ['IPS-SEC-8-LOCATION', isFrac ? 'FRAC-SIZE-GATE' : 'LIMIT-COLLAR-BPS'];
+    specs.push({
+      specVersion: '1.0.0',
+      custodian: cust,
+      accountId: acctId,
+      accountMask: acctMask,
+      symbol: String(ord.ticker).trim().toUpperCase(),
+      action: isSell ? 'SELL' : 'BUY',
+      quantity: Number(sh.toFixed(4)),
+      isFractional: isFrac,
+      orderType: isFrac ? 'DOLLAR_MARKET_SPREAD_GATED' : 'LIMIT',
+      limitPrice: limPx,
+      maxBidAskSpreadUsd,
+      maxSpreadBps,
+      timeInForce: 'DAY',
+      executionWindowEt: String(ord.executionWindow || ord.timing || micro.window || '10:00-11:30 AM ET'),
+      taxLotMethod: 'SPECIFIC_LOT',
+      specificLotIds: Array.isArray(ord.specificLotIds) ? ord.specificLotIds.slice() : [],
+      ruleTrail,
+      ticketSha256: specSha,
+      safetyPassed: o.safetyPassed !== false,
+      humanApprovalRequired: true
+    });
+  }
+  return specs;
+}
+
+function _capWordsHard(text, maxWords) {
+  const words = String(text || '').trim().split(/\s+/).filter(Boolean);
+  if (words.length <= maxWords) return words.join(' ');
+  const clipped = words.slice(0, Math.max(1, maxWords - 1)).join(' ').replace(/[.,;:—-]+$/, '');
+  return clipped + '...';
+}
+
+/**
+ * LLM-11: Builds hard-word-capped 3-depth trade explanations (<=25 / <=120 / <=400 words)
+ * tied to deterministic ruleTrail, Concept Library v1, and the investor's own SpecID vs FIFO lots.
+ */
+function buildThreeDepthTradeExplanation(order, context) {
+  const o = order || {};
+  const ctx = context || {};
+  const holdings = Array.isArray(ctx.holdings) ? ctx.holdings : [];
+  const tkr = String(o.ticker || '').trim().toUpperCase();
+  const reason = String(o.reason || '').toUpperCase();
+  const actionType = String(o.actionType || o.action || '').toUpperCase();
+  const isSell = actionType.includes('SELL');
+  const sh = parseFloat(o.shares) || 0;
+  const limPx = parseFloat(o.limitPrice) || parseFloat(o.livePrice) || parseFloat(o.price) || 0;
+  const estUsd = parseFloat(o.orderDollars) || parseFloat(o.estDollars) || Number((sh * limPx).toFixed(2));
+  const fracPol = ctx.fractionalPolicy || {};
+
+  const ruleTrail = ['IPS-SEC-8-LOCATION'];
+  let conceptId = 'five_tier_waterfall';
+  if (o.blockedByWashSale || reason.includes('WASH_BLOCK')) {
+    ruleTrail.push('WASH-61D-REV-RUL-2008-5');
+    conceptId = 'spousal_ira_wash_2008_5';
+  } else if (reason.includes('PARTNER') || reason.includes('UNDERWATER') || reason.includes('WASH') || ['IXUS', 'SCHB', 'SPTM', 'SPDW', 'SPEM', 'DISV', 'FNDC'].includes(tkr)) {
+    ruleTrail.push('WASH-PARTNER-DIVERT');
+    conceptId = 'substantially_identical';
+  } else if (fracPol.sizeGatedToWholeShare) {
+    ruleTrail.push('FRAC-SIZE-GATE');
+    conceptId = 'fractional_size_gate';
+  } else if (isSell) {
+    ruleTrail.push('SPECID-BEFORE-T1');
+    conceptId = 'specid_before_t1';
+  } else {
+    ruleTrail.push('WATERFALL-GAP-FILL');
+  }
+  if (limPx > 0) ruleTrail.push('LIMIT-COLLAR-BPS');
+
+  const baseOneLine = explainOrderDecisionPlainEnglish(o, ctx);
+  const oneLineWhy = _capWordsHard(baseOneLine, 25);
+
+  const card = typeof getConceptCardById === 'function' ? getConceptCardById(conceptId) : null;
+  const cardTeach = card ? card.teachMe : 'Portfolio OS sizes trades deterministically to keep your asset allocation inside IPS bands without tax leaks.';
+  const orderFact = sh > 0
+    ? `This ${isSell ? 'sell' : 'buy'} for ${sh} sh of ${tkr}${limPx > 0 ? ` uses a $${limPx.toFixed(2)} Limit price (~$${estUsd.toFixed(0)} total)` : ''}${fracPol.sizeGatedToWholeShare ? ` and switched to whole-share Limit because the order exceeds your $${fracPol.maxOrderCapUsd.toLocaleString()} fractional cap` : ''}.`
+    : `Hold status keeps your ${tkr} tax status intact.`;
+  const teachMe = _capWordsHard(`${orderFact} ${cardTeach}`, 120);
+
+  // Worked example in the household's own live lots (SpecID vs FIFO on Taxable lots when present)
+  const taxableSameTkrLots = holdings
+    .filter(h => h && String(h.ticker || '').trim().toUpperCase() === tkr && String(h.taxBucket || '').toLowerCase() === 'taxable' && (parseFloat(h.shares) || 0) > 0)
+    .slice()
+    .sort((a, b) => String(a.acquisitionDate || '9999-99-99').localeCompare(String(b.acquisitionDate || '9999-99-99')));
+  let workedExample = '';
+  if (taxableSameTkrLots.length >= 2) {
+    const oldest = taxableSameTkrLots[0];
+    const highestBasis = taxableSameTkrLots.slice().sort((a, b) => {
+      const aBps = (parseFloat(a.costBasisPerShare) || ((parseFloat(a.costBasis) || 0) / Math.max(0.0001, parseFloat(a.shares) || 1)));
+      const bBps = (parseFloat(b.costBasisPerShare) || ((parseFloat(b.costBasis) || 0) / Math.max(0.0001, parseFloat(b.shares) || 1)));
+      return bBps - aBps;
+    })[0];
+    const pxNow = limPx > 0 ? limPx : (parseFloat(oldest.price) || 100);
+    const oldBps = parseFloat(oldest.costBasisPerShare) || ((parseFloat(oldest.costBasis) || 0) / Math.max(0.0001, parseFloat(oldest.shares) || 1));
+    const bestBps = parseFloat(highestBasis.costBasisPerShare) || ((parseFloat(highestBasis.costBasis) || 0) / Math.max(0.0001, parseFloat(highestBasis.shares) || 1));
+    const exShares = Math.min(sh > 0 ? sh : 20, parseFloat(oldest.shares) || 20, parseFloat(highestBasis.shares) || 20);
+    const fifoGl = (pxNow - oldBps) * exShares;
+    const specIdGl = (pxNow - bestBps) * exShares;
+    workedExample = `Worked Lot Example (${exShares.toFixed(2)} sh ${tkr}): Default FIFO sells ${oldest.lotId || oldest.acquisitionDate} ($${oldBps.toFixed(2)}/sh basis -> ${fifoGl >= 0 ? '+' : '-'}$${Math.abs(fifoGl).toFixed(0)} gain/loss), whereas SpecID picks ${highestBasis.lotId || highestBasis.acquisitionDate} ($${bestBps.toFixed(2)}/sh -> ${specIdGl >= 0 ? '+' : '-'}$${Math.abs(specIdGl).toFixed(0)} gain/loss). Selection locks irreversibly at T+1 settlement.`;
+  } else if (sh > 0 && limPx > 0) {
+    const collarReserve = sh * limPx;
+    workedExample = `Worked Order Check: ${sh} sh x $${limPx.toFixed(2)} collared Limit reserves $${collarReserve.toFixed(2)} against settled cash before execution, capping adverse fill slippage while maintaining SpecID lot identity.`;
+  }
+
+  const refText = card ? `[${card.ipsAndStatutoryRef}] ${card.deepDive}` : 'Governed by IPS v1.4.8 deterministic rules.';
+  const goDeeper = _capWordsHard(`${refText} ${workedExample}`, 400);
+
+  return {
+    conceptId,
+    ruleTrail,
+    oneLineWhy,
+    teachMe,
+    goDeeper,
+    wordCounts: {
+      oneLineWhy: _countWordsMonth(oneLineWhy),
+      teachMe: _countWordsMonth(teachMe),
+      goDeeper: _countWordsMonth(goDeeper)
+    }
+  };
+}
+
+function _countWordsMonth(text) {
+  const s = String(text || '').trim();
+  return s ? s.split(/\s+/).filter(Boolean).length : 0;
 }
 
 // =========================================================================

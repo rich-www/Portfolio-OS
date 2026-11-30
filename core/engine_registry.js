@@ -106,7 +106,7 @@ const _ENGINE_REGISTRY_ENTRIES = Object.freeze([
     kind: 'read',
     conceptIds: ['asset_location', 'rebalance_bands', 'taxable_capacity'],
     aliases: ['check_rebalance_and_taxable_solver'],
-    description: 'Evaluate portfolio equity/FI drift vs bands, Sec 8 bidirectional asset-location swaps, and optional tax-budgeted taxable rebalance trades.',
+    description: 'Evaluate portfolio equity/FI drift vs bands, Sec 8 bidirectional asset-location swaps, Truthifi-style fee/overlap/sweep hygiene audit, and optional tax-budgeted taxable rebalance trades.',
     parameters: {
       type: 'object',
       properties: {
@@ -225,6 +225,28 @@ const _ENGINE_REGISTRY_ENTRIES = Object.freeze([
       type: 'object',
       properties: {
         otherRetirementOrdIncomeUsd: { type: 'number', description: 'Other ordinary retirement income ($)' }
+      }
+    }
+  },
+  {
+    name: 'plan_tax_cliff_tradeoff_grid',
+    kind: 'read',
+    conceptIds: ['tax_cliff_tradeoff_grid', 'zero_ltcg_room', 'aca_cliff', 'irmaa_lookback', 'sec_199a_qbi', 'irc_86_torpedo'],
+    aliases: ['explore_roth_ltcg_aca_irmaa_grid'],
+    description: 'Compute a multi-variable $5k-step trade-off frontier grid for Roth conversions or LTCG harvesting across brackets, 0% LTCG room, NIIT, ACA 400% FPL cliff, Medicare IRMAA, Sec 199A QBI, and Sec 86 Social Security torpedo.',
+    parameters: {
+      type: 'object',
+      properties: {
+        actionMode: { type: 'string', description: 'Scenario mode to sweep', enum: ['ROTH_CONVERSION', 'LTCG_HARVEST'] },
+        minUsd: { type: 'number', description: 'Starting increment dollars (default 0)' },
+        maxUsd: { type: 'number', description: 'Maximum increment dollars (default 100000)' },
+        stepUsd: { type: 'number', description: 'Step size dollars (default 5000)' },
+        projectedOrdinaryAgi: { type: 'number', description: 'Baseline projected ordinary AGI ($)' },
+        enrolledInAcaMarketplace: { type: 'boolean', description: 'Whether covered by ACA Marketplace health plan' },
+        ssGrossAnnualBenefitUsd: { type: 'number', description: 'Optional gross annual Social Security benefits ($)' },
+        isSstb: { type: 'boolean', description: 'Whether business income is SSTB for Sec 199A QBI cliff' },
+        taxYear: { type: 'integer', description: 'Statutory tax year (2026 or 2027)' },
+        asOfDate: { type: 'string', description: 'Optional evaluation date YYYY-MM-DD' }
       }
     }
   },

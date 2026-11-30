@@ -757,6 +757,14 @@ function computeStagedWaveExecutionPlan(params) {
   else if (safeModeBlocked) modeStr = 'SAFE_MODE_PAUSED (Staging Disabled in Autopilot)';
   else if (renderState === 'FUTURE_PREVIEW') modeStr = 'PRO_FORMA_PREVIEW — NOT FOR EXECUTION (Simulated Prior Unfinished Waves)';
 
+  const brokerExecutionSpec = typeof buildBrokerExecutionSpecs === 'function'
+    ? buildBrokerExecutionSpecs(executableOrders, {
+      accounts,
+      ticketSha256: safetyCheck && safetyCheck.ticketHash ? safetyCheck.ticketHash : 'UNSIGNED_NO_HASH',
+      safetyPassed: Boolean(safetyCheck && safetyCheck.passed)
+    })
+    : [];
+
   return {
     selectedWave: targetWave,
     nextDueWave: statusEval.nextDueWave,
@@ -782,6 +790,7 @@ function computeStagedWaveExecutionPlan(params) {
     unreconciledSales30d,
     unreconciledNotice,
     safetyCheck,
+    brokerExecutionSpec,
     allSteps: prepSteps.concat(orderSteps),
     totalBondDollars: ticketBonds,
     totalEquityDollars: ticketEquities,
@@ -893,8 +902,11 @@ function _buildSingleWaveTickets(waveNum, holdings, accounts, txns, explicitPric
     return `${reg.custodian} \u2014 ${acctSuffix(acctId)} (${rawDesc})`;
   };
 
-  const isFractionalAcct = (acctId) => {
+  const isFractionalAcct = (acctId, orderDollars) => {
     const reg = (accounts || []).find(a => a.accountId === acctId);
+    if (typeof resolveEffectiveFractionalSupport === 'function') {
+      return resolveEffectiveFractionalSupport(reg || { accountId: acctId }, orderDollars || 0, policyParams).effectiveFractional;
+    }
     if (reg && reg.fractionalSupported !== undefined) return Boolean(reg.fractionalSupported);
     const custProf = getCustodianProfile(reg || acctId);
     return Boolean(custProf && custProf.supportsFractionalEtf);
@@ -1025,7 +1037,7 @@ function _buildSingleWaveTickets(waveNum, holdings, accounts, txns, explicitPric
 
     const px = pxObj.price;
     const { limitPx, collarBps, maxSpreadDollars, spreadStatus } = getLimitCollar(tkr, px);
-    const frac = isFractionalAcct(acctId);
+    const frac = isFractionalAcct(acctId, alloc);
     const sfx = acctSuffix(acctId);
     const isFi = slotId.startsWith('FI_');
 
@@ -1110,6 +1122,9 @@ function _buildSingleWaveTickets(waveNum, holdings, accounts, txns, explicitPric
     stepObj.whyThisOrder = typeof explainOrderDecisionPlainEnglish === 'function'
       ? explainOrderDecisionPlainEnglish(stepObj, { holdings: hList, txns })
       : '';
+    stepObj.explanation3Depth = typeof buildThreeDepthTradeExplanation === 'function'
+      ? buildThreeDepthTradeExplanation(stepObj, { holdings: hList, txns })
+      : null;
     orderSteps.push(stepObj);
     return stepObj;
   };
@@ -1286,7 +1301,7 @@ function _buildSingleWaveTickets(waveNum, holdings, accounts, txns, explicitPric
       .filter(h => h.accountId === taxDcaId && h.slotId === 'CASH_P4')
       .reduce((s, h) => s + (h.marketValue || 0), 0);
     if (dcaCashP4 >= 50) {
-      _pushGapProportionalTaxableBuys(taxDcaId, dcaCashP4, hList, pushBuyOrder, 'Gap-Proportional Phase 4 Completion', accounts);
+      _pushGapProportionalTaxableBuys(taxDcaId, dcaCashP4, hList, pushBuyOrder, 'Gap-Proportional Phase 4 Completion', accounts, policyParams);
     }
   } else if (waveNum >= 4 && waveNum <= 8) {
     const remTranches = 9 - waveNum; // Wave 4->5, Wave 5->4, Wave 6->3, Wave 7->2, Wave 8->1
@@ -1325,7 +1340,8 @@ function _buildSingleWaveTickets(waveNum, holdings, accounts, txns, explicitPric
         hList,
         pushBuyOrder,
         `Taxable Tranche ${6 - remTranches} of 5 (1/${remTranches} of CASH_P4)`,
-        accounts
+        accounts,
+        policyParams
       );
     }
 
@@ -1377,7 +1393,7 @@ function _buildSingleWaveTickets(waveNum, holdings, accounts, txns, explicitPric
 /**
  * Gap-Proportional Taxable Order Allocator with Limit-Collar-Safe Whole-Share Greedy Top-Up
  */
-function _pushGapProportionalTaxableBuys(acctId, budgetDollars, hList, pushBuyOrderFn, noteLabel, accountsList) {
+function _pushGapProportionalTaxableBuys(acctId, budgetDollars, hList, pushBuyOrderFn, noteLabel, accountsList, policyParams) {
   const totalInvestable = _calculateTotalInvestable(hList);
   const vTax = _calculateBucketValue(hList, 'Taxable');
   const vTrad = _calculateBucketValue(hList, 'Tax-Deferred');
@@ -1415,12 +1431,14 @@ function _pushGapProportionalTaxableBuys(acctId, budgetDollars, hList, pushBuyOr
     }
   }
 
-  // L7: Resolve fractional capability from registered account / CUSTODIAN_PROFILES (not hardcoded FID- prefix)
+  // L7 + Wave B Size Gate: Resolve fractional capability from registered account + FRACTIONAL_MAX_ORDER_USD
   const regAcct = (accountsList || CONFIG.DEFAULT_ACCOUNTS || []).find(a => a.accountId === acctId);
   const custProf = getCustodianProfile(regAcct || acctId);
-  const isFrac = regAcct && regAcct.fractionalSupported !== undefined
-    ? Boolean(regAcct.fractionalSupported)
-    : Boolean(custProf && custProf.supportsFractionalEtf);
+  const isFrac = (typeof resolveEffectiveFractionalSupport === 'function')
+    ? resolveEffectiveFractionalSupport(regAcct || { accountId: acctId }, cappedBudgetDollars, policyParams).effectiveFractional
+    : (regAcct && regAcct.fractionalSupported !== undefined
+      ? Boolean(regAcct.fractionalSupported)
+      : Boolean(custProf && custProf.supportsFractionalEtf));
   if (!isFrac && createdLegs.length > 0) {
     let remTrancheCents = Math.max(0, budgetCents - reservedSumCents);
     let toppedUp = true;

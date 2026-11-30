@@ -1862,3 +1862,157 @@ function renderTaxBudgetedTaxableRebalanceHtml(params) {
   const leakCheck = typeof scanForPiiLeaks === 'function' ? scanForPiiLeaks(html) : { clean: true };
   return { html, solver: res, zeroPiiClean: Boolean(leakCheck.clean) };
 }
+
+/**
+ * Wave B (Truthifi-Style Portfolio Hygiene Audit):
+ * Flags >25 bps non-policy expense-ratio drag (exempting IPS-approved tickers such as AVDV),
+ * redundant Taxable index-equivalence tickers outside active 61-day wash transitions, and
+ * idle non-Emergency cash / low-yield sweep holdings without adding external dependencies.
+ */
+function evaluatePortfolioHygieneAudit(params) {
+  const p = params || {};
+  const holdings = Array.isArray(p.holdings) ? p.holdings : [];
+  const accounts = Array.isArray(p.accounts) ? p.accounts : [];
+  const txns = Array.isArray(p.txns) ? p.txns : [];
+  const policyParams = p.policyParams || {};
+  const archetypeId = p.archetypeId || policyParams.PORTFOLIO_ARCHETYPE || policyParams.ARCHETYPE_ID || '';
+
+  const DEFAULT_ER_MAP = {
+    VTI: 0.0003, ITOT: 0.0003, SCHB: 0.0003, SPTM: 0.0003, VOO: 0.0003, SPY: 0.0009, IVV: 0.0003,
+    VXUS: 0.0005, IXUS: 0.0007, VEA: 0.0003, VWO: 0.0007, SPDW: 0.0003, SPEM: 0.0007,
+    AVLV: 0.0015, DFLV: 0.0022, AVUV: 0.0025, DFSV: 0.0031, AVDV: 0.0036, DISV: 0.0042, FNDC: 0.0039,
+    BND: 0.0003, AGG: 0.0003, SCHR: 0.0003, VGIT: 0.0004, SCHP: 0.0004, SGOV: 0.0009,
+    SWVXX: 0.0034, SPAXX: 0.0042, FDRXX: 0.0034, FXAIX: 0.00015, VTSAX: 0.0004, VTIAX: 0.0011,
+    LEGACY_MF_HIGH_ER: 0.0075
+  };
+  const policyApprovedTickers = new Set(['VTI', 'ITOT', 'VXUS', 'AVLV', 'AVUV', 'AVDV', 'SCHR', 'SCHP', 'BND', 'AGG', 'SGOV']);
+  if (typeof resolveStrategyMatrixForArchetype === 'function' && archetypeId) {
+    try {
+      const m = resolveStrategyMatrixForArchetype(archetypeId);
+      if (Array.isArray(m)) {
+        m.forEach(s => {
+          if (s.primaryTicker) policyApprovedTickers.add(String(s.primaryTicker).toUpperCase());
+          if (s.taxablePrimary) policyApprovedTickers.add(String(s.taxablePrimary).toUpperCase());
+          if (s.qualifiedPrimary) policyApprovedTickers.add(String(s.qualifiedPrimary).toUpperCase());
+        });
+      }
+    } catch (e) { }
+  }
+  const acctBucketMap = {};
+  for (const a of accounts) {
+    if (a && a.accountId) acctBucketMap[a.accountId] = typeof normalizeTaxBucket === 'function' ? normalizeTaxBucket(a.taxBucket || 'Taxable') : (a.taxBucket || 'Taxable');
+  }
+  const activeLossSaleEquivClasses = new Set();
+  const eqFn = typeof getIndexEquivalenceClass === 'function' ? getIndexEquivalenceClass : (t => `SOLO_${t}`);
+  for (const tx of txns) {
+    if (!tx) continue;
+    const tp = String(tx.type || '').toUpperCase();
+    const d = Math.abs(parseFloat(tx.daysSinceTrade) || 0);
+    if ((tp === 'SELL_LOSS' || tp === 'SELL_UNRECONCILED') && d <= 61 && tx.ticker) {
+      activeLossSaleEquivClasses.add(eqFn(tx.ticker));
+    }
+  }
+
+  const erThreshold = parseFloat(p.feeThresholdRatio) || 0.0025; // 25 bps
+  const feeDragFlags = [];
+  const cashSweepYieldFlags = [];
+  const taxableByEquivClass = {};
+  const qualAcctByEquivClass = {};
+  const cashByKey = {};
+
+  for (const h of holdings) {
+    if (!h) continue;
+    const tkr = String(h.ticker || '').trim().toUpperCase();
+    const acctId = String(h.accountId || '').trim();
+    const mv = Math.max(0, parseFloat(h.marketValue) || 0);
+    const bucket = acctBucketMap[acctId] || (typeof normalizeTaxBucket === 'function' ? normalizeTaxBucket(h.taxBucket || 'Taxable') : (h.taxBucket || 'Taxable'));
+    if (!tkr || bucket === 'Emergency_Reserve' || mv <= 0) continue;
+
+    if (tkr.startsWith('CASH')) {
+      if (tkr === 'CASH_P4' || tkr === 'CASH_EMERG') continue;
+      const days = Math.max(0, parseFloat(h.daysHeld) || 0);
+      const yld = h.sweepYieldPct !== undefined ? parseFloat(h.sweepYieldPct) : null;
+      const lowYieldExplicit = yld !== null && !isNaN(yld) && yld < 0.01;
+      if (mv > 1000 && (days > 5 || lowYieldExplicit)) {
+        const key = `${acctId}::${tkr}`;
+        if (!cashByKey[key]) {
+          cashByKey[key] = { accountId: acctId, ticker: tkr, marketValueUsd: 0, maxDaysHeld: days, currentYieldPct: lowYieldExplicit ? Number((yld * 100).toFixed(2)) : 0 };
+        }
+        cashByKey[key].marketValueUsd += mv;
+        cashByKey[key].maxDaysHeld = Math.max(cashByKey[key].maxDaysHeld, days);
+      }
+      continue;
+    }
+
+    // Fee drag check (exempt IPS-approved tickers unless caller marks h.forceAudit)
+    const explicitEr = h.expenseRatio !== undefined ? parseFloat(h.expenseRatio) : (h.er !== undefined ? parseFloat(h.er) : NaN);
+    const estEr = !isNaN(explicitEr) ? explicitEr : (DEFAULT_ER_MAP[tkr] !== undefined ? DEFAULT_ER_MAP[tkr] : NaN);
+    const isPolicyExempt = policyApprovedTickers.has(tkr) && !h.forceFeeAudit;
+    if (!isNaN(estEr) && estEr > erThreshold && !isPolicyExempt && mv >= 100) {
+      const annualExcessFeeUsd = Number((mv * Math.max(0, estEr - 0.0005)).toFixed(2));
+      feeDragFlags.push({
+        accountId: acctId,
+        ticker: tkr,
+        taxBucket: bucket,
+        marketValueUsd: Number(mv.toFixed(2)),
+        expenseRatioBps: Number((estEr * 10000).toFixed(1)),
+        annualExcessFeeUsd,
+        note: `${tkr} (${(estEr * 100).toFixed(2)}% ER) exceeds 25 bps benchmark vs ~0.05% core ETF; estimate ~$${Math.round(annualExcessFeeUsd)}/yr excess fee.`
+      });
+    }
+
+    const eqCls = eqFn(tkr);
+    const targetMap = bucket === 'Taxable' ? taxableByEquivClass : qualAcctByEquivClass;
+    const groupKey = bucket === 'Taxable' ? eqCls : `${acctId}::${eqCls}`;
+    if (!targetMap[groupKey]) targetMap[groupKey] = { scope: bucket === 'Taxable' ? 'Taxable Household' : acctId, eqCls, tickers: {} };
+    targetMap[groupKey].tickers[tkr] = (targetMap[groupKey].tickers[tkr] || 0) + mv;
+  }
+
+  const indexOverlapFlags = [];
+  for (const grp of Object.values(taxableByEquivClass).concat(Object.values(qualAcctByEquivClass))) {
+    const tkrs = Object.keys(grp.tickers);
+    if (tkrs.length >= 2 && !activeLossSaleEquivClasses.has(grp.eqCls)) {
+      const totalOverlapUsd = Number(tkrs.reduce((s, k) => s + grp.tickers[k], 0).toFixed(2));
+      indexOverlapFlags.push({
+        scope: grp.scope,
+        equivalenceClass: grp.eqCls,
+        tickers: tkrs,
+        totalValueUsd: totalOverlapUsd,
+        note: `Duplicate exposure across ${tkrs.join(' + ')} (${grp.eqCls}) in ${grp.scope} with no active 61d harvest transition.`
+      });
+    }
+  }
+
+  for (const item of Object.values(cashByKey)) {
+    const curRate = item.currentYieldPct > 0 ? item.currentYieldPct / 100 : 0.0001;
+    const pickupUsd = Number((item.marketValueUsd * Math.max(0, 0.040 - curRate)).toFixed(2));
+    cashSweepYieldFlags.push({
+      accountId: item.accountId,
+      ticker: item.ticker,
+      marketValueUsd: Number(item.marketValueUsd.toFixed(2)),
+      maxDaysHeld: item.maxDaysHeld,
+      annualYieldPickupUsd: pickupUsd,
+      note: `$${Math.round(item.marketValueUsd).toLocaleString()} idle in ${item.accountId} (${item.ticker}, ${item.maxDaysHeld}d) vs 4.0% Treasury/MMF benchmark (~$${Math.round(pickupUsd)}/yr drag).`
+    });
+  }
+
+  const totalAnnualizedDragUsd = Number((
+    feeDragFlags.reduce((s, x) => s + x.annualExcessFeeUsd, 0) +
+    cashSweepYieldFlags.reduce((s, x) => s + x.annualYieldPickupUsd, 0)
+  ).toFixed(2));
+  const totalFlags = feeDragFlags.length + indexOverlapFlags.length + cashSweepYieldFlags.length;
+  const status = totalFlags === 0 ? 'CLEAN' : 'FINDINGS_DETECTED';
+  const summary = totalFlags === 0
+    ? 'Portfolio Hygiene Audit: CLEAN (0 fee-drag alerts >25 bps, 0 unexplained index overlaps, $0 stale low-yield cash).'
+    : `Portfolio Hygiene Audit: ${totalFlags} finding(s) (${feeDragFlags.length} fee drag, ${indexOverlapFlags.length} overlap, ${cashSweepYieldFlags.length} cash sweep) totaling ~$${Math.round(totalAnnualizedDragUsd).toLocaleString()}/yr avoidable drag.`;
+
+  return {
+    status,
+    totalFlags,
+    totalAnnualizedDragUsd,
+    feeDragFlags,
+    indexOverlapFlags,
+    cashSweepYieldFlags,
+    summary
+  };
+}

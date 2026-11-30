@@ -853,7 +853,6 @@ function buildHouseholdSnapshotWithLocalMap(params) {
       }
     } catch (e) { }
   }
-
   if (typeof computePendingSalesRealizedGlPreview === 'function') {
     try {
       const pendingSales = computePendingSalesRealizedGlPreview({ ss, holdings, txns, accounts, maxDays: 30 });
@@ -873,6 +872,14 @@ function buildHouseholdSnapshotWithLocalMap(params) {
       }
     } catch (e) { }
   }
+  if (typeof evaluatePortfolioHygieneAudit === 'function') {
+    try {
+      precomputedDigest.portfolioHygieneAudit = evaluatePortfolioHygieneAudit({ accounts, holdings, txns, policyParams, archetypeId: (householdConfig && householdConfig.archetypeId) || '' });
+    } catch (e) { }
+  }
+  const realDrawdownCoach = typeof evaluateDrawdownCoachingState === 'function'
+    ? evaluateDrawdownCoachingState({ accounts, holdings, txns, policyParams, householdConfig, asOfDate, ss })
+    : { active: false, severity: 'CALM', drawdownPct: 0 };
 
   const fiOut = typeof resolveHouseholdFiAndOutsideContext === 'function'
     ? resolveHouseholdFiAndOutsideContext({ householdConfig, policyParams, ss })
@@ -909,6 +916,7 @@ function buildHouseholdSnapshotWithLocalMap(params) {
     policyParams: safePolicyParams,
     menuLabels,
     conductor,
+    drawdownCoach: isFullHousehold ? realDrawdownCoach : mapAcctIds(realDrawdownCoach),
     holdingsSummary: {
       lotCount: sLots.length,
       totalMarketValueUsd: Number(totalInvMv.toFixed(2)),
@@ -1030,6 +1038,7 @@ function buildAiCopilotPromptPack(params) {
     WHAT_IF_SCENARIO: cleanQuestion
       ? `Evaluate this household What-If question strictly within Portfolio OS ${built.policyLabel} rules: "${cleanQuestion}". Show tax-bucket location effects (${built.taxableSharePhrase}), and which Portfolio OS planner/menu tab to verify in the live sheet.`
       : 'Ask me 3 clarifying questions about the financial scenario I am considering (bonus lump sum, sabbatical/ACA cliff, W-2 switchover, Roth conversion, or pre-59.5 withdrawal), then map the exact Portfolio OS tabs to run it.',
+    DRAWDOWN_COACH: 'Coach me calmly using `drawdownCoach` (written IPS MAX_DRAWDOWN_TRIGGER, emergency reserve runway, historical stress analog, and rebalance band status) without ever suggesting off-policy panic equity sales.',
     RECONCILE_CSV_1099B: 'Help me diagnose and cleanly resolve a custodian CSV share mismatch or 1099-B / Form 8949 reconciliation difference using the Today panel Paste-CSV drawer, Import dropped brokerage lot CSVs, or Annual 1099-B & CPA tax pack without losing § 1091(d) wash-sale adjustments.'
   };
   if (built.hasPartner || mode === 'SPOUSE_SUMMARY') {
@@ -2284,5 +2293,295 @@ function buildMobileCheckInWebPageHtml(params) {
     orderCardText,
     html,
     zeroPiiClean: Boolean(leakAudit.clean && sfxAudit.clean)
+  };
+}
+
+/**
+ * LLM-10: Substitutes `{{fact:<id>}}` references deterministically from an EngineResult.facts[] list or lookup map.
+ */
+function renderFactRefsInText(templateText, factsOrMap) {
+  const txt = String(templateText === undefined || templateText === null ? '' : templateText);
+  const lookup = {};
+  if (Array.isArray(factsOrMap)) {
+    for (const f of factsOrMap) {
+      if (f && f.id) {
+        lookup[String(f.id)] = (f.formatted !== undefined && f.formatted !== null && String(f.formatted) !== '')
+          ? String(f.formatted)
+          : String(f.value !== undefined && f.value !== null ? f.value : '');
+      }
+    }
+  } else if (factsOrMap && typeof factsOrMap === 'object') {
+    for (const [k, v] of Object.entries(factsOrMap)) {
+      if (v && typeof v === 'object' && v.value !== undefined) {
+        lookup[k] = (v.formatted !== undefined && String(v.formatted) !== '') ? String(v.formatted) : String(v.value);
+      } else if (v !== undefined && v !== null) {
+        lookup[k] = String(v);
+      }
+    }
+  }
+  const resolvedFactIds = [];
+  const unresolvedFactIds = [];
+  const rendered = txt.replace(/\{\{\s*fact\s*:\s*([A-Za-z0-9_.-]+)\s*\}\}/g, (full, fId) => {
+    if (Object.prototype.hasOwnProperty.call(lookup, fId)) {
+      resolvedFactIds.push(fId);
+      return lookup[fId];
+    }
+    unresolvedFactIds.push(fId);
+    return full;
+  });
+  return {
+    text: rendered,
+    resolvedFactIds,
+    unresolvedFactIds,
+    allResolved: unresolvedFactIds.length === 0
+  };
+}
+
+function _collectKnownGroundingValues(factsOrSnapshot, depth, seen) {
+  const numSet = new Set();
+  const strSet = new Set();
+  const addNum = (n) => {
+    if (!isFinite(n)) return;
+    const abs = Math.abs(n);
+    numSet.add(Number(abs.toFixed(4)).toString());
+    numSet.add(abs.toFixed(2));
+    numSet.add(String(Math.round(abs)));
+  };
+  const walk = (val, d) => {
+    if (val === null || val === undefined || d > 7) return;
+    if (typeof val === 'number') {
+      addNum(val);
+      return;
+    }
+    if (typeof val === 'string') {
+      const s = val.trim();
+      if (!s) return;
+      if (/^\d{4}-\d{2}-\d{2}/.test(s)) strSet.add(s.slice(0, 10));
+      const nums = s.match(/-?\d[\d,]*(?:\.\d+)?/g) || [];
+      for (const raw of nums) {
+        const cleaned = raw.replace(/,/g, '');
+        if (/^\d{4}-\d{2}-\d{2}/.test(cleaned)) continue;
+        const parsed = parseFloat(cleaned);
+        if (!isNaN(parsed)) addNum(parsed);
+      }
+      return;
+    }
+    if (typeof val !== 'object') return;
+    if (seen.has(val)) return;
+    seen.add(val);
+    if (Array.isArray(val)) {
+      for (let i = 0; i < Math.min(val.length, 300); i++) walk(val[i], d + 1);
+      return;
+    }
+    for (const k of Object.keys(val)) {
+      walk(val[k], d + 1);
+    }
+  };
+  walk(factsOrSnapshot, depth || 0);
+  return { numSet, strSet };
+}
+
+/**
+ * LLM-10: Verifies prose dollar amounts, share quantities, dates, and `{{fact:...}}` tags
+ * against deterministic engine facts / snapshot values so hallucinated figures are caught before display.
+ */
+function verifyAnswerNumericGrounding(answerText, factsOrSnapshot) {
+  const raw = String(answerText || '');
+  const refCheck = Array.isArray(factsOrSnapshot)
+    ? renderFactRefsInText(raw, factsOrSnapshot)
+    : (factsOrSnapshot && Array.isArray(factsOrSnapshot.facts)
+      ? renderFactRefsInText(raw, factsOrSnapshot.facts)
+      : renderFactRefsInText(raw, factsOrSnapshot || {}));
+  const txt = refCheck.text;
+  const { numSet, strSet } = _collectKnownGroundingValues(factsOrSnapshot || {}, 0, new Set());
+  // Exempt well-known static statutory section/tax-year constants that may appear in educational explanations
+  [0, 1, 2, 3, 4, 5, 10, 15, 20, 30, 31, 60, 61, 63, 65, 70, 73, 75, 85, 86, 100, 121, 199, 219, 223, 246, 365, 400, 401, 402, 403, 408, 414, 415, 457, 1012, 1014, 1091, 2000, 2008, 2022, 2026, 2027, 6654, 8949].forEach(c => numSet.add(String(c)));
+
+  const checkedTokens = [];
+  const ungroundedTokens = [];
+  const _checkNumTok = (tokStr) => {
+    const clean = tokStr.replace(/[$,sh\s]/gi, '');
+    const n = parseFloat(clean);
+    if (isNaN(n)) return;
+    checkedTokens.push(tokStr);
+    const abs = Math.abs(n);
+    const hit = numSet.has(Number(abs.toFixed(4)).toString()) || numSet.has(abs.toFixed(2)) || numSet.has(String(Math.round(abs)));
+    if (!hit) ungroundedTokens.push(tokStr);
+  };
+
+  const dollarMatches = txt.match(/\$[0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]+)?|\$[0-9]+(?:\.[0-9]+)?/g) || [];
+  dollarMatches.forEach(_checkNumTok);
+
+  const shareMatches = txt.match(/\b\d+(?:\.\d+)?\s*(?:sh|shares)\b/gi) || [];
+  shareMatches.forEach(m => _checkNumTok(m.replace(/\s*(?:sh|shares)/gi, '')));
+
+  const dateMatches = txt.match(/\b(?:19|20)\d{2}-\d{2}-\d{2}\b/g) || [];
+  for (const dt of dateMatches) {
+    checkedTokens.push(dt);
+    if (!strSet.has(dt)) ungroundedTokens.push(dt);
+  }
+
+  const grounded = refCheck.allResolved && ungroundedTokens.length === 0;
+  return {
+    grounded,
+    renderedText: txt,
+    resolvedFactIds: refCheck.resolvedFactIds,
+    unresolvedFactIds: refCheck.unresolvedFactIds,
+    ungroundedTokens,
+    checkedTokens,
+    retryPromptHint: grounded
+      ? ''
+      : `Rewrite without invented numbers/dates; cite exact {{fact:...}} values from facts[]. Unverified: ${refCheck.unresolvedFactIds.concat(ungroundedTokens).join(', ')}`
+  };
+}
+
+/**
+ * LLM-11: Teach-Once, Then Fade — persists per-concept open counts in ScriptProperties.CONCEPT_VIEW_COUNTS_JSON.
+ */
+function _readConceptViewMap(options) {
+  const o = options || {};
+  const key = (CONFIG.INGESTION && CONFIG.INGESTION.SCRIPT_PROPS && CONFIG.INGESTION.SCRIPT_PROPS.CONCEPT_VIEW_COUNTS_JSON) || 'CONCEPT_VIEW_COUNTS_JSON';
+  let raw = '';
+  if (o.propsStore && o.propsStore[key] !== undefined) {
+    raw = String(o.propsStore[key] || '');
+  } else if (!__POS_UNIT_TEST_ISOLATION__ && o.useScriptProps !== false && typeof PropertiesService !== 'undefined') {
+    try { raw = String(PropertiesService.getScriptProperties().getProperty(key) || ''); } catch (e) { raw = ''; }
+  }
+  let parsed = {};
+  if (raw) {
+    try { parsed = JSON.parse(raw) || {}; } catch (e) { parsed = {}; }
+  }
+  return { key, map: (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {} };
+}
+
+function getConceptFadeState(conceptId, options) {
+  const id = String(conceptId || '').trim().toLowerCase();
+  const { map } = _readConceptViewMap(options);
+  const count = Math.max(0, parseInt(map[id], 10) || 0);
+  const threshold = (options && parseInt(options.fadeAfter, 10)) || 3;
+  return {
+    conceptId: id,
+    viewCount: count,
+    faded: count >= threshold,
+    fadeThreshold: threshold
+  };
+}
+
+function recordConceptViewed(conceptId, options) {
+  const o = options || {};
+  const id = String(conceptId || '').trim().toLowerCase();
+  const { key, map } = _readConceptViewMap(o);
+  const nextCount = (parseInt(map[id], 10) || 0) + 1;
+  map[id] = nextCount;
+  const serialized = JSON.stringify(map);
+  if (o.propsStore && typeof o.propsStore === 'object') {
+    o.propsStore[key] = serialized;
+  } else if (!__POS_UNIT_TEST_ISOLATION__ && o.useScriptProps !== false && typeof PropertiesService !== 'undefined') {
+    try { PropertiesService.getScriptProperties().setProperty(key, serialized); } catch (e) { }
+  }
+  const threshold = (o && parseInt(o.fadeAfter, 10)) || 3;
+  return {
+    conceptId: id,
+    viewCount: nextCount,
+    faded: nextCount >= threshold,
+    fadeThreshold: threshold
+  };
+}
+
+/**
+ * LLM-15: Deterministic Drawdown Coaching Mode grounded in written IPS MAX_DRAWDOWN_TRIGGER,
+ * rebalance bands, Emergency Reserve cash runway, and closest historical crisis analog.
+ */
+function evaluateDrawdownCoachingState(params) {
+  const p = params || {};
+  const accounts = Array.isArray(p.accounts) ? p.accounts : [];
+  const holdings = Array.isArray(p.holdings) ? p.holdings : [];
+  const policyParams = p.policyParams || {};
+  const hh = p.householdConfig || (typeof getEffectiveHouseholdConfig === 'function' ? getEffectiveHouseholdConfig() : CONFIG.HOUSEHOLD_CONFIG) || {};
+  const maxTrigger = typeof getPolicyParam === 'function'
+    ? parseFloat(getPolicyParam(policyParams, 'MAX_DRAWDOWN_TRIGGER', -0.35))
+    : -0.35;
+
+  let invMv = 0;
+  let invBasis = 0;
+  let emergCash = 0;
+  for (const h of holdings) {
+    if (!h) continue;
+    const mv = Math.max(0, parseFloat(h.marketValue) || 0);
+    const cb = Math.max(0, parseFloat(h.costBasis) || mv);
+    const b = typeof normalizeTaxBucket === 'function' ? normalizeTaxBucket(h.taxBucket || 'Taxable') : (h.taxBucket || 'Taxable');
+    const tkr = String(h.ticker || '').toUpperCase();
+    if (b === 'Emergency_Reserve' || tkr === 'CASH_EMERG') {
+      emergCash += mv;
+    } else if (!tkr.startsWith('CASH')) {
+      invMv += mv;
+      invBasis += cb;
+    }
+  }
+  const peakRef = Math.max(invMv, parseFloat(p.peakPortfolioUsd) || 0, invBasis);
+  let drawdownPct = 0;
+  if (p.simulatedDrawdownPct !== undefined && !isNaN(parseFloat(p.simulatedDrawdownPct))) {
+    drawdownPct = parseFloat(p.simulatedDrawdownPct);
+  } else if (peakRef > 0 && invMv < peakRef) {
+    drawdownPct = (invMv - peakRef) / peakRef;
+  }
+  drawdownPct = Number(Math.min(0, drawdownPct).toFixed(4));
+
+  let bandStatus = 'IN_BAND';
+  let bandBreachedLow = false;
+  if (holdings.length > 0 && typeof evaluateQuarterlyRebalance === 'function') {
+    try {
+      const reb = evaluateQuarterlyRebalance(holdings, accounts, { policyParams, ss: p.ss });
+      if (reb) {
+        bandStatus = reb.bandStatus || reb.status || 'IN_BAND';
+        const eqWt = parseFloat(reb.equityWeight);
+        const tgtEq = parseFloat(typeof getPolicyParam === 'function' ? getPolicyParam(policyParams, 'TARGET_EQUITY_WT', 0.70) : 0.70);
+        const absBand = parseFloat(typeof getPolicyParam === 'function' ? getPolicyParam(policyParams, 'ABS_ASSET_CLASS_BAND', 0.05) : 0.05);
+        if (!isNaN(eqWt) && eqWt < (tgtEq - absBand)) bandBreachedLow = true;
+      }
+    } catch (e) { }
+  }
+
+  const annualSpend = Math.max(12000, parseFloat(hh.annualSpendingNeedUsd) || 96000);
+  const emergencyRunwayMonths = Number(((emergCash / annualSpend) * 12).toFixed(1));
+  const absDd = Math.abs(drawdownPct);
+  let historicalAnalog = 'Mild Correction (-10% to -15%) — Keep steady monthly cash deployment';
+  if (absDd >= 0.30) {
+    historicalAnalog = '2008 Global Financial Crisis / Severe Stress (-30% to -45% portfolio analog) — Conduct written IPS review & zero panic equity selling';
+  } else if (absDd >= 0.18) {
+    historicalAnalog = '2022 Inflation/Rate Shock or 2000 Dot-Com Analog (-18% to -30%) — Harvest taxable losses cleanly via partner ETFs & rebalance in Qualified';
+  }
+
+  const breachWrittenTrigger = drawdownPct <= maxTrigger;
+  const active = Boolean(absDd >= 0.10 || bandBreachedLow || breachWrittenTrigger);
+  const severity = breachWrittenTrigger ? 'WRITTEN_REVIEW_TRIGGERED' : (absDd >= 0.18 ? 'ELEVATED_COACHING' : (active ? 'MODERATE_COACHING' : 'CALM'));
+
+  const ipsMandateSummary = active
+    ? `Drawdown is ${(drawdownPct * 100).toFixed(1)}% vs your written IPS review trigger (${(maxTrigger * 100).toFixed(1)}%). Band: ${bandStatus}. Emergency runway: ${emergencyRunwayMonths} months ($${Math.round(emergCash).toLocaleString()}). Hold course—deploy arriving cash into underweight equities and rebalance tax-free inside Qualified accounts first.`
+    : `Markets calm (${(drawdownPct * 100).toFixed(1)}% vs ${(maxTrigger * 100).toFixed(1)}% IPS review trigger). Stay on normal monthly & dividend cadence.`;
+
+  return {
+    active,
+    severity,
+    drawdownPct: Number((drawdownPct * 100).toFixed(2)),
+    drawdownRatio: drawdownPct,
+    ipsMaxDrawdownTriggerPct: Number((maxTrigger * 100).toFixed(1)),
+    breachWrittenTrigger,
+    bandStatus,
+    bandBreachedLow,
+    emergencyReserveUsd: Number(emergCash.toFixed(2)),
+    emergencyRunwayMonths,
+    historicalAnalog,
+    ipsMandateSummary,
+    allowedPolicyActions: [
+      'Direct monthly CASH_CONTRIB & CASH_SETTLE dividends into underweight equity ETFs per 5-Tier Waterfall',
+      'Execute zero-tax Qualified account bond-to-equity swaps inside IRA/401(k)/HSA if equity weight breaches lower band',
+      'Harvest qualifying > -5% taxable losses via Primary/Secondary Partners while honoring 61-day Wash-Sale Firewall'
+    ],
+    prohibitedPanicActions: [
+      'Never panic-liquidate core equities into cash outside written IPS bands',
+      'Never enable automatic DRIP or turn off SpecID lot selection during volatile sessions'
+    ],
+    conceptIds: ['drawdown_coaching', 'rebalance_bands', 'crisis_stress_test']
   };
 }

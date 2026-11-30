@@ -13,7 +13,7 @@
 var __POS_UNIT_TEST_ISOLATION__ = false;
 
 const CONFIG = {
-  VERSION: '3.17.0',
+  VERSION: '3.18.0',
   SCHEMA_VERSION: 3,
   POLICY_VERSION: '1.4.8',
   LAST_UPDATED: '2026-11-30',
@@ -78,7 +78,7 @@ const CONFIG = {
     TAXABLE_REBALANCE_SOLVER: 'Tax-budgeted taxable rebalance solver',
     SURVIVOR_AND_SS_OPTIMIZER: 'Survivor & Social Security optimizer',
     CONCENTRATED_UNWIND_PLANNER: 'Concentrated position multi-year unwind',
-    RUN_CORE_TESTS: 'Run core acceptance suite (T1-T234)',
+    RUN_CORE_TESTS: 'Run core acceptance suite (T1-T244)',
     RUN_INGESTION_TESTS: 'Run ingestion acceptance tests (I-1 to I-12)',
     BUILD_RESET_WORKBOOK: 'Build / reset workbook structure'
   },
@@ -622,7 +622,8 @@ const CONFIG = {
       AI_API_KEY_OPENAI: 'AI_API_KEY_OPENAI',
       AI_API_KEY_COMPAT: 'AI_API_KEY_COMPAT',
       AI_DEFAULT_PRIVACY_MODE: 'AI_DEFAULT_PRIVACY_MODE',
-      AI_CHAT_HISTORY_JSON: 'AI_CHAT_HISTORY_JSON'
+      AI_CHAT_HISTORY_JSON: 'AI_CHAT_HISTORY_JSON',
+      CONCEPT_VIEW_COUNTS_JSON: 'CONCEPT_VIEW_COUNTS_JSON'
     },
     LOT_SOURCES: {
       CUSTODIAN_CSV: 'CUSTODIAN_CSV',
@@ -1970,10 +1971,10 @@ function loadPolicyParams(ssOrOverride, explicitOverrideMap) {
           for (const r of rows) {
             const key = String(r[0] || '').trim();
             const val = r[1];
-            if (key && (Object.prototype.hasOwnProperty.call(map, key) || /^FI_TARGET_(?:LEAN|BASE|STRESS|BENCHMARK|TAIL)_USD$/.test(key)) && val !== '' && val !== null && val !== undefined) {
+            if (key && (Object.prototype.hasOwnProperty.call(map, key) || /^(?:FI_TARGET_(?:LEAN|BASE|STRESS|BENCHMARK|TAIL)_USD|FRACTIONAL_MAX_ORDER_USD)$/.test(key)) && val !== '' && val !== null && val !== undefined) {
               if (typeof map[key] === 'boolean') {
                 map[key] = (val === true || String(val).trim().toUpperCase() === 'TRUE');
-              } else if (typeof map[key] === 'number' || /^FI_TARGET_(?:LEAN|BASE|STRESS|BENCHMARK|TAIL)_USD$/.test(key)) {
+              } else if (typeof map[key] === 'number' || /^(?:FI_TARGET_(?:LEAN|BASE|STRESS|BENCHMARK|TAIL)_USD|FRACTIONAL_MAX_ORDER_USD)$/.test(key)) {
                 const n = parseFloat(val);
                 if (!isNaN(n)) map[key] = n;
               } else if (val instanceof Date && !isNaN(val.getTime())) {
@@ -3716,7 +3717,7 @@ const _ENGINE_REGISTRY_ENTRIES = Object.freeze([
     kind: 'read',
     conceptIds: ['asset_location', 'rebalance_bands', 'taxable_capacity'],
     aliases: ['check_rebalance_and_taxable_solver'],
-    description: 'Evaluate portfolio equity/FI drift vs bands, Sec 8 bidirectional asset-location swaps, and optional tax-budgeted taxable rebalance trades.',
+    description: 'Evaluate portfolio equity/FI drift vs bands, Sec 8 bidirectional asset-location swaps, Truthifi-style fee/overlap/sweep hygiene audit, and optional tax-budgeted taxable rebalance trades.',
     parameters: {
       type: 'object',
       properties: {
@@ -3835,6 +3836,28 @@ const _ENGINE_REGISTRY_ENTRIES = Object.freeze([
       type: 'object',
       properties: {
         otherRetirementOrdIncomeUsd: { type: 'number', description: 'Other ordinary retirement income ($)' }
+      }
+    }
+  },
+  {
+    name: 'plan_tax_cliff_tradeoff_grid',
+    kind: 'read',
+    conceptIds: ['tax_cliff_tradeoff_grid', 'zero_ltcg_room', 'aca_cliff', 'irmaa_lookback', 'sec_199a_qbi', 'irc_86_torpedo'],
+    aliases: ['explore_roth_ltcg_aca_irmaa_grid'],
+    description: 'Compute a multi-variable $5k-step trade-off frontier grid for Roth conversions or LTCG harvesting across brackets, 0% LTCG room, NIIT, ACA 400% FPL cliff, Medicare IRMAA, Sec 199A QBI, and Sec 86 Social Security torpedo.',
+    parameters: {
+      type: 'object',
+      properties: {
+        actionMode: { type: 'string', description: 'Scenario mode to sweep', enum: ['ROTH_CONVERSION', 'LTCG_HARVEST'] },
+        minUsd: { type: 'number', description: 'Starting increment dollars (default 0)' },
+        maxUsd: { type: 'number', description: 'Maximum increment dollars (default 100000)' },
+        stepUsd: { type: 'number', description: 'Step size dollars (default 5000)' },
+        projectedOrdinaryAgi: { type: 'number', description: 'Baseline projected ordinary AGI ($)' },
+        enrolledInAcaMarketplace: { type: 'boolean', description: 'Whether covered by ACA Marketplace health plan' },
+        ssGrossAnnualBenefitUsd: { type: 'number', description: 'Optional gross annual Social Security benefits ($)' },
+        isSstb: { type: 'boolean', description: 'Whether business income is SSTB for Sec 199A QBI cliff' },
+        taxYear: { type: 'integer', description: 'Statutory tax year (2026 or 2027)' },
+        asOfDate: { type: 'string', description: 'Optional evaluation date YYYY-MM-DD' }
       }
     }
   },
@@ -3984,6 +4007,555 @@ if (typeof module !== 'undefined' && module.exports) {
     buildCopilotToolSpecsFromRegistry,
     buildMcpToolSpecsFromRegistry,
     validateGeminiSafeToolSchema
+  };
+}
+
+
+// ==================== core/concept_library.js ====================
+/**
+ * Portfolio Operating System (v3.18.0 | IPS v1.4.8) — Concept Library v1 (LLM-11)
+ *
+ * Dual-host pure ES6 module included in BOTH:
+ *   1) Google Apps Script single-file bundle (`Portfolio_OS_AppsScript_Bundle.js` via `build_bundle.ps1`)
+ *   2) Node headless core & stdio MCP server (`core/load_core.js`, `mcp/portfolio_os_mcp_server.js`)
+ *
+ * Zero Google host globals and zero `require()` calls.
+ * Every card enforces hard word caps: oneLiner <= 25 words, teachMe <= 120 words, deepDive <= 300 words.
+ */
+
+const CONCEPT_LIBRARY_VERSION = 'CONCEPT-LIB-2026-11.v1';
+
+const _CONCEPT_LIBRARY_CARDS = Object.freeze([
+  {
+    id: 'conductor_gates',
+    title: 'Start-Here Conductor & Blocker Gates',
+    category: 'Operations',
+    oneLiner: 'Checks share reconciliation, SpecID locks, and waves first so you never trade on stale or blocked numbers.',
+    teachMe: 'The Conductor runs a strict four-state priority check before showing buy tickets: blockers first, then scheduled waves due today, then monthly cash deposits or dividends, then calm all-clear confirmation.',
+    ipsAndStatutoryRef: 'IPS Sec 12 & 14; Treas. Reg. 1.1012-1(c)',
+    deepDive: 'When RESOLVE_BLOCKER_FIRST appears, share counts, T+1 Specific-ID disposal, or unreconciled taxable sales could invalidate wash-sale tracking or limit sizing. Resolving the red card restores deterministic green-light execution without guesswork.'
+  },
+  {
+    id: 'cash_drag',
+    title: 'Cash-Drag & Inflow Clocks',
+    category: 'Cash Flow',
+    oneLiner: 'Tracks idle deposit and dividend cash against 5-day and 30-day policy clocks to prevent market lag.',
+    teachMe: 'Uninvested settlement cash earns money-market yield instead of target equity or bond growth. Portfolio OS monitors contribution cash under a 5-business-day clock and dividends under a 30-calendar-day clock.',
+    ipsAndStatutoryRef: 'IPS Sec 4, 9 & 10',
+    deepDive: 'Cash is segmented into CASH_CONTRIB (fresh deposits), CASH_SETTLE (dividends), CASH_P4 (protected staged reserves), and CASH_EMERG (excluded safety reserve). Keeping buy queues aligned to those clocks prevents accidental overspending or stale cash drag.'
+  },
+  {
+    id: 'phase0_specid',
+    title: 'Phase 0 Cost-Basis & DRIP Locks',
+    category: 'Compliance',
+    oneLiner: 'Confirms SpecID lot selection is active and DRIP is off before placing taxable orders.',
+    teachMe: 'Turning automatic dividend reinvestment (DRIP) off and enabling Specific Identification at your brokerage keeps every tax lot clean, blocks unintended wash sales across accounts, and preserves manual limit-order discipline.',
+    ipsAndStatutoryRef: 'IPS Phase 0 Gates; Treas. Reg. 1.1012-1(c)(1)',
+    deepDive: 'Before trading in any account, Portfolio OS verifies five checkboxes on tab 02: SpecID active, DRIP disabled, Auto-ETF buys off, plan menu cleared, and 30-day history logged. Failing any check halts discretionary taxable execution safely.'
+  },
+  {
+    id: 'tax_lots',
+    title: 'Tax Lots & Cost-Basis Accounting',
+    category: 'Cost Basis',
+    oneLiner: 'Tracks each purchase date, share quantity, and purchase cost separately for tax-smart sales.',
+    teachMe: 'A brokerage position combines multiple tax lots bought on different dates at different prices. Tracking individual lots lets you harvest losses, avoid short-term ordinary tax rates, and maximize charitable deductions.',
+    ipsAndStatutoryRef: 'IRC Sec 1012; Form 8949 Lot Reporting',
+    deepDive: 'While qualified accounts do not trigger capital gains on internal trades, taxable accounts require exact acquisition dates and cost basis per lot to evaluate 365-day long-term status, 61-day qualified dividend holding periods, and optimal SpecID relief.'
+  },
+  {
+    id: 'specid_before_t1',
+    title: 'Specific ID Selection Before T+1 Settlement',
+    category: 'Cost Basis',
+    oneLiner: 'Select exact tax lots before T+1 settlement locks your sale irreversibly into default FIFO.',
+    teachMe: 'Under US T+1 settlement, brokerage lot assignments become irrevocable after settlement day. Always choose Specific Shares before placing a sell order, or call your broker immediately before T+1 close if FIFO was triggered.',
+    ipsAndStatutoryRef: 'Treas. Reg. 1.1012-1(c)(1); T+1 SEC Settlement Rule',
+    deepDive: 'Default FIFO relief often sells your oldest, lowest-basis shares first, realizing steep capital gains instead of your highest-basis or underwater loss lot. Portfolio OS compares oldest FIFO vs optimal SpecID on your actual taxable lots.'
+  },
+  {
+    id: 'forward_dividends',
+    title: 'Forward Dividend Radar & Cash-Clock Batching',
+    category: 'Cash Flow',
+    oneLiner: 'Forecasts upcoming ETF payouts for awareness while never trading cash before payable date.',
+    teachMe: 'Quarterly equity and monthly Treasury ETF dividends arrive on predictable ex-dividend and payable schedules. Batching small payouts with arriving deposits avoids unnecessary micro-trades without spending cash before it settles.',
+    ipsAndStatutoryRef: 'IPS Sec 4 & 9',
+    deepDive: 'The 35-day radar marks projected distributions strictly as ESTIMATED_UPCOMING so you never count unsettled payouts in buying power, while warning when young taxable lots near an ex-dividend date risk IRC Sec 246(c) disqualification.'
+  },
+  {
+    id: 'fill_attribution',
+    title: 'Ticket-to-Fill Slippage Attribution',
+    category: 'Execution',
+    oneLiner: 'Compares settled brokerage execution prices against generated limit collars to verify best execution.',
+    teachMe: 'Recording actual filled prices against limit collars measures market microstructure discipline over time. Tight limit collars during the 10:00-11:30 AM ET window eliminate opening auction wideness and closing volatility.',
+    ipsAndStatutoryRef: 'IPS Sec 14 Market Microstructure Standards',
+    deepDive: 'By auditing fill price vs collar limit price across CSV and SimpleFIN imports, Portfolio OS flags outsized negative slippage, detects accidental market orders on thin spreads, and verifies T+1 whole-share compliance.'
+  },
+  {
+    id: 'wash_sale',
+    title: '61-Day Household Wash-Sale Firewall',
+    category: 'Tax Firewall',
+    oneLiner: 'Blocks buying the same or substantially identical ETF within 30 days before or after a loss.',
+    teachMe: 'Selling a taxable ETF at a loss and buying a substantially identical ETF within 30 calendar days before or after—in your account, spouse account, or IRA—triggers an IRS wash sale.',
+    ipsAndStatutoryRef: 'IRC Sec 1091; Rev. Rul. 2008-5',
+    deepDive: 'The wash-sale window spans 61 total calendar days: 30 days prior, settlement/trade day, and 30 days after. Portfolio OS monitors buys across all household accounts, including automatic 401(k) payroll contributions and spousal IRAs, stopping conflicts before execution.'
+  },
+  {
+    id: 'substantially_identical',
+    title: 'Substantially Identical Securities & Harvest Partners',
+    category: 'Tax Firewall',
+    oneLiner: 'Routes taxable buys into non-identical index partners to keep invested during 30-day wash windows.',
+    teachMe: 'To stay invested after harvesting a loss without violating Sec 1091, substitute a fund tracking a genuinely different index—such as MSCI International for FTSE International, or Russell 2000 Value for CRSP.',
+    ipsAndStatutoryRef: 'IRC Sec 1091; IPS Index Equivalence Matrix',
+    deepDive: 'Switching share classes or identical S&P 500 trackers typically remains substantially identical under IRS standards. Portfolio OS maintains explicit Primary and Secondary partner pairs across global equity sleeves with distinct index providers.'
+  },
+  {
+    id: 'irc_246c',
+    title: 'IRC Sec 246(c) Qualified Dividend Holding Period',
+    category: 'Tax Rules',
+    oneLiner: 'Holds taxable shares more than 60 days around ex-dividend dates to keep lower LTCG tax rates.',
+    teachMe: 'If you sell or harvest a newly purchased ETF lot before holding it more than 60 days in the 121-day window around its ex-dividend date, qualified dividends convert into higher-taxed ordinary income.',
+    ipsAndStatutoryRef: 'IRC Sec 246(c)(1); IRS Pub. 550',
+    deepDive: 'The Section 246(c) gate weighs the expected tax-loss harvesting benefit against the lost qualified-to-ordinary rate spread plus bid-ask costs, automatically deferring marginal harvests until day 61 passes.'
+  },
+  {
+    id: 'irc_1091d_basis',
+    title: 'IRC Sec 1091(d) Disallowed Loss Basis Adjustment',
+    category: 'Cost Basis',
+    oneLiner: 'Transfers disallowed taxable wash losses onto replacement lot basis and carries over holding period.',
+    teachMe: 'When a taxable wash sale happens with another taxable purchase, the disallowed loss is usually deferred rather than lost forever—added to the replacement lot basis—except when triggered inside an IRA.',
+    ipsAndStatutoryRef: 'IRC Sec 1091(d); Form 8949 Code W',
+    deepDive: 'Code W adjustments reconcile brokerage 1099-B totals across brokers that cannot see each other. Portfolio OS tracks cross-custodian replacements separately so Schedule D cost basis stays exact at tax filing time.'
+  },
+  {
+    id: 'spousal_ira_wash_2008_5',
+    title: 'Rev. Rul. 2008-5 Permanent IRA Wash Disallowance',
+    category: 'Tax Firewall',
+    oneLiner: 'Prevents buying an ETF in any IRA, Roth, 401(k), or HSA within 30 days of a taxable loss.',
+    teachMe: 'Under IRS Revenue Ruling 2008-5, buying a substantially identical fund inside an IRA or HSA within 30 days of selling that ETF at a taxable loss destroys the deduction permanently.',
+    ipsAndStatutoryRef: 'Rev. Rul. 2008-5; IRC Sec 1091',
+    deepDive: 'Unlike taxable-to-taxable wash sales that adjust basis for later realization, retirement-account replacements receive zero basis step-up. Portfolio OS hard-blocks qualified purchases whenever a taxable loss lot lies inside the 61-day window.'
+  },
+  {
+    id: 'cost_basis_reconciliation',
+    title: 'Custodian Share & 1099-B Reconciliation',
+    category: 'Cost Basis',
+    oneLiner: 'Matches brokerage lot CSVs and pending sales against sheet ledgers before allowing new trades.',
+    teachMe: 'Bank aggregators like SimpleFIN report cash and share totals but omit tax-lot dates and basis. Importing official lot CSVs and confirming pending taxable sales keeps cost basis and wash locks 100% accurate.',
+    ipsAndStatutoryRef: 'IPS Phase 0 Integrity; Form 8949 / Schedule D',
+    deepDive: 'Any unexplained share count mismatch sets RECON_MISMATCH_BLOCK so you paste or drop a fresh CSV before executing. Unreconciled taxable sales compute deterministic G/L from Tab 03 lots before writing Cols L:N.'
+  },
+  {
+    id: 'limit_collar',
+    title: 'Marketable Limit Order Collars (+15 / +20 bps)',
+    category: 'Execution',
+    oneLiner: 'Caps execution price slightly above Ask so volatile ETF quotes never fill away from fair value.',
+    teachMe: 'Never place naked market orders on ETFs. Setting a DAY limit price 15 bps (+5 to +20 bps by liquidity tier) above the Ask captures immediate fills while protecting against flash spreads.',
+    ipsAndStatutoryRef: 'IPS Sec 14 Microstructure Execution Rules',
+    deepDive: 'Broad US cores use tighter collars while small-cap international factor funds allow modestly wider limits alongside strict maximum Bid-Ask spread halts. Orders outside 10:00-11:30 AM ET avoid wide opening/closing prints.'
+  },
+  {
+    id: 'whole_share_floor',
+    title: 'Whole-Share FLOOR Sizing & Limit Reserve',
+    category: 'Execution',
+    oneLiner: 'Rounds whole shares down against limit price so collared fills can never trigger a cash deficit.',
+    teachMe: 'On accounts requiring whole shares, dividing available cash by the collared Limit price and rounding down (FLOOR) prevents an executed order from exceeding settled cash—with greedy top-ups absorbing any whole-share remainder.',
+    ipsAndStatutoryRef: 'IPS L2 Settled-Cash Safety Guarantee',
+    deepDive: 'Sizing against mid-market price risks margin interest or settlement violation if price ticks up 10 bps before fill. Multi-pass greedy allocation adds extra affordable shares to the most underweight sleeve.'
+  },
+  {
+    id: 'five_tier_waterfall',
+    title: '5-Tier Cash & Drift Waterfall',
+    category: 'Allocation',
+    oneLiner: 'Directs new deposits first into the most underweight policy sleeve to rebalance without selling.',
+    teachMe: 'Instead of selling winners and triggering capital gains taxes, Portfolio OS calculates each sleeve target gap and sends every new dollar toward your furthest-behind holdings first.',
+    ipsAndStatutoryRef: 'IPS Sec 8 & Sec 10 Cash Deployment Waterfall',
+    deepDive: 'By channeling monthly savings and dividends exclusively into underweight slots (capped at slot deficits), drift stays tight inside target bands for years with zero realized taxable gains.'
+  },
+  {
+    id: 'fractional_size_gate',
+    title: 'Size-Gated Fractional vs Whole-Share Policy',
+    category: 'Execution',
+    oneLiner: 'Allows fractional sweeps on small orders while enforcing whole-share Limit collars above your dollar cap.',
+    teachMe: 'Many custodians execute fractional ETF trades as Market orders rather than Limit orders. Setting FRACTIONAL_MAX_ORDER_USD (for example $5,000) lets small dividends invest fully while locking large orders to whole-share Limit protection.',
+    ipsAndStatutoryRef: 'IPS Sec 14; Hybrid Execution Gate',
+    deepDive: 'When an order equals or falls below FRACTIONAL_MAX_ORDER_USD on a fractional-enabled account, fractional shares minimize idle cash dust. Above that cap, the engine flips automatically to FLOOR whole-share Limit sizing.'
+  },
+  {
+    id: 'fidelity_basket_diversion',
+    title: 'Saved Basket Override During Wash Diversion',
+    category: 'Execution',
+    oneLiner: 'Disables fixed recurring ETF baskets when an active wash lock requires buying a partner fund.',
+    teachMe: 'Saved brokerage baskets buy fixed primary tickers regardless of recent taxable sales. Whenever Portfolio OS diverts a purchase to a harvest partner (like IXUS or SCHB), place individual tickets instead.',
+    ipsAndStatutoryRef: 'IPS Sec 9; Custodian Basket Protection',
+    deepDive: 'When no partner diversion applies on a fractional basket-compatible account, Portfolio OS computes rounded 100.0% one-time basket percentages automatically so you can execute cleanly.'
+  },
+  {
+    id: 'asset_location',
+    title: 'Bidirectional Taxable & Qualified Asset Location',
+    category: 'Tax Efficiency',
+    oneLiner: 'Holds ordinary bonds in Pre-Tax, high-growth factor tilts in Roth, and tax-efficient equity in Taxable.',
+    teachMe: 'Placing bonds inside Pre-Tax IRA/401(k) shelters ordinary interest income, Roth/HSA shelters high-return factor tilts forever, and Taxable keeps low-turnover index equity eligible for 0%/15%/20% LTCG and Foreign Tax Credits.',
+    ipsAndStatutoryRef: 'IPS Sec 8 Asset Location Cascade',
+    deepDive: 'Bidirectional rebalancing means both equity and fixed-income drift are absorbed inside tax-sheltered Traditional/Roth/401(k) accounts first—crossing taxable capacity limits only when total household weights demand it.'
+  },
+  {
+    id: 'rebalance_bands',
+    title: '5% / 20% Asymmetric Rebalance Bands',
+    category: 'Allocation',
+    oneLiner: 'Triggers trades only when asset classes breach +-5% absolute or +-20% relative tolerance bands.',
+    teachMe: 'Rebalancing on fixed calendar dates creates excess turnover. Portfolio OS monitors +-5% portfolio equity/bond bands and +-20% relative sleeve bands so drift triggers action only when meaningful.',
+    ipsAndStatutoryRef: 'IPS Sec 5 & Sec 10 Rebalance Tolerance Bands',
+    deepDive: 'Combined with cash-flow waterfall routing, qualified swaps absorb nearly all band breaches tax-free. Taxable sales remain suppressed unless an explicit annual capital-gains tax budget is approved.'
+  },
+  {
+    id: 'taxable_capacity',
+    title: 'Taxable Capacity Ceiling & Secondary Tickers',
+    category: 'Tax Efficiency',
+    oneLiner: 'Tracks taxable equity capacity before shifting overflow US and value ETFs into qualified accounts.',
+    teachMe: 'Because Taxable accounts prefer low-dividend global equity first (VXUS, AVDV, VTI), exceeding your taxable capacity ceiling unlocks overflow placements (such as DFLV/DFSV or qualified value splits) per Section 8.',
+    ipsAndStatutoryRef: 'IPS Sec 8 & 14 Taxable Capacity Rules',
+    deepDive: 'Keeping taxable holdings concentrated in Foreign Tax Credit eligible ETFs and broad tax-efficient US Core maximizes after-tax compound returns while keeping tax drag minimal.'
+  },
+  {
+    id: 'qualified_zero_tax_swap',
+    title: 'Zero-Tax Qualified Account Swaps',
+    category: 'Rebalancing',
+    oneLiner: 'Executes internal buys and sells inside IRAs and 401(k)s with zero capital gains tax.',
+    teachMe: 'Rebalancing inside Roth IRAs, Traditional IRAs, HSAs, and Solo 401(k)s incurs zero current capital gains. Always satisfy drift inside these sheltered accounts before realizing taxable gains.',
+    ipsAndStatutoryRef: 'IPS Sec 8 Qualified Rebalance Solver',
+    deepDive: 'The qualified solver pairs overweight asset sells with underweight asset purchases per individual account balance feasibility while obeying all 61-day household wash-sale firewalls.'
+  },
+  {
+    id: 'portfolio_hygiene_audit',
+    title: 'Fee-Drag, Index-Overlap & Sweep Hygiene Audit',
+    category: 'Diagnostics',
+    oneLiner: 'Flags high-fee legacy funds, redundant index tickers, and low-yield sweep cash automatically.',
+    teachMe: 'Legacy advisor transfers often leave behind expensive mutual funds, overlapping index ETFs, or uninvested 0.01% bank sweeps. Running a deterministic hygiene scan surfaces annual drag you can eliminate.',
+    ipsAndStatutoryRef: 'Truthifi-Pattern Deterministic Fee & Overlap Audit',
+    deepDive: 'Portfolio OS exempts approved low-cost factor sleeves (such as policy AVDV/AVUV) and active 61-day harvest partners, flagging only unnecessary >25 bps expense drag, unlinked duplicate trackers, and stale cash.'
+  },
+  {
+    id: 'staged_deployment',
+    title: 'Staged Lump-Sum Deployment Waves',
+    category: 'Cash Flow',
+    oneLiner: 'Deploys large cash windfalls across scheduled wave dates with clear T-1 prep and trade tickets.',
+    teachMe: 'Dividing major capital transitions into scheduled multi-month waves balances time-in-market discipline with behavioral peace of mind. T-1 prep transfers cash so wave mornings execute cleanly.',
+    ipsAndStatutoryRef: 'IPS Sec 12 Staged Deployment Plan Engine',
+    deepDive: 'The generic DeploymentPlan engine isolates CASH_P4 wave reserves from regular monthly dividends/contributions so neither queue double-spends cash, and marks completed waves from live Tab 04 + Tab 03 fills.'
+  },
+  {
+    id: 'wave_blackout',
+    title: 'Wave-Window Freeze & Blackout Rules',
+    category: 'Operations',
+    oneLiner: 'Pauses discretionary tax swaps and schema upgrades immediately around scheduled live wave trades.',
+    teachMe: 'During [T-7, T+1] around a scheduled deployment wave—or the Dec 24-Jan 2 year-end window—code changes and disruptive overrides freeze automatically so live trade tickets remain stable and predictable.',
+    ipsAndStatutoryRef: 'IPS Sec 12 & OSS-09 Release Freeze Governance',
+    deepDive: 'Documentation and emergency hotfixes retain logged override paths, while standard wave execution reads strictly pre-computed Tab 09 / cockpit state without surprise policy shifts.'
+  },
+  {
+    id: 'backdoor_roth_prorata',
+    title: 'Backdoor Roth & Pro-Rata Rule (Sec 408(d)(2))',
+    category: 'Tax Planning',
+    oneLiner: 'Checks all Traditional, SEP, and SIMPLE IRA balances on Dec 31 before non-deductible Roth conversions.',
+    teachMe: 'Under the IRS pro-rata rule, converting a non-deductible Traditional IRA contribution while holding any other pre-tax IRA dollars on December 31 creates unexpected taxable ordinary income.',
+    ipsAndStatutoryRef: 'IRC Sec 408(d)(2); Form 8606 Pro-Rata Formula',
+    deepDive: 'Rolling existing pre-tax Traditional IRA balances into an employer Solo 401(k) or 401(k) before December 31 clears the pro-rata denominator, enabling clean tax-free Backdoor Roth conversions.'
+  },
+  {
+    id: 'q4_safe_harbor',
+    title: 'IRC Sec 6654 Q4 Estimated-Tax Safe Harbor',
+    category: 'Tax Planning',
+    oneLiner: 'Checks whether federal withholding meets 100%/110% of prior-year tax before December 31.',
+    teachMe: 'To avoid IRS underpayment penalties without writing Q4 checks, withholding must reach 90% of current tax or 100% (110% above $150k AGI) of prior-year total tax—with IRA withholding treated as paid evenly all year.',
+    ipsAndStatutoryRef: 'IRC Sec 6654(d)(1)(B) & Sec 6654(g)(1)',
+    deepDive: 'Quarterly estimated vouchers count only from payment date, whereas December tax withholding from W-2 payroll or qualified IRA distributions counts retroactively across all four quarters under Sec 6654(g).'
+  },
+  {
+    id: 'solo_401k',
+    title: 'Solo 401(k) Employee + Employer Profit-Sharing Caps',
+    category: 'Retirement',
+    oneLiner: 'Combines W-2 elective deferrals with 20% SE net-earnings employer space up to annual Sec 415(c) limits.',
+    teachMe: 'Self-employed investors share one annual Sec 402(g) employee elective cap across all W-2 and Solo 401(k) plans, while employer profit-sharing contributions have separate plan-by-plan Sec 415(c) headroom.',
+    ipsAndStatutoryRef: 'IRC Sec 402(g), Sec 415(c), Sec 401(a)(17)',
+    deepDive: 'Switching from self-employment to W-2 employment mid-year requires careful coordination of YTD 402(g) deferrals, employer match space, and Sec 414(v)(7) high-wage Roth catch-up rules.'
+  },
+  {
+    id: 'sec_199a_qbi',
+    title: 'IRC Sec 199A 20% QBI Deduction & SSTB Phaseout',
+    category: 'Tax Planning',
+    oneLiner: 'Tests whether pre-tax retirement deferrals restore the 20% Qualified Business Income tax deduction.',
+    teachMe: 'Specified Service Trades or Businesses lose the 20% QBI deduction across a narrow taxable-income phaseout band. Pre-tax Solo 401(k) contributions can drop income below the cliff—making Pre-Tax beat Roth decisively.',
+    ipsAndStatutoryRef: 'IRC Sec 199A(d)(3); 2026/2027 Rev. Proc. Thresholds',
+    deepDive: 'Inside the QBI phaseout zone, an extra pre-tax dollar saves both marginal ordinary income tax plus 20% restored QBI deduction—creating an effective marginal hurdle well above nominal brackets.'
+  },
+  {
+    id: 'hsa_eligibility',
+    title: 'IRC Sec 223 HSA Eligibility Guard',
+    category: 'Health & Tax',
+    oneLiner: 'Blocks new HSA contributions immediately when not enrolled exclusively in an HDHP.',
+    teachMe: 'Health Savings Account contributions are permitted only while covered by a qualifying High-Deductible Health Plan with no disqualifying PPO coverage or Medicare Part A enrollment—otherwise excess contributions trigger a 6% annual penalty.',
+    ipsAndStatutoryRef: 'IRC Sec 223; IRS Pub. 969',
+    deepDive: 'Existing HSA investments continue compounding tax-free forever and stay eligible for tax-free qualified medical reimbursement (including archived receipts) even after switching to an ineligible health plan.'
+  },
+  {
+    id: 'ira_phaseout',
+    title: 'Traditional Deductible & Roth IRA MAGI Limits',
+    category: 'Retirement',
+    oneLiner: 'Routes annual IRA savings between Direct Roth, Deductible Traditional, or Backdoor based on income.',
+    teachMe: 'Workplace retirement plan coverage lowers the income threshold for deducting Traditional IRA contributions, while higher MAGI triggers Direct Roth phaseouts—requiring Backdoor Roth execution where pro-rata rules permit.',
+    ipsAndStatutoryRef: 'IRC Sec 219(g) & Sec 408A',
+    deepDive: 'Portfolio OS evaluates filing status, earned income, spouse workplace plan participation, and exact 2026/2027 IRS MAGI cliffs before outputting exact allowable contribution dollars.'
+  },
+  {
+    id: 'rebalance_only',
+    title: 'Legacy Rollover & Rebalance-Only Account Mode',
+    category: 'Compliance',
+    oneLiner: 'Manages existing legacy IRA balances cleanly without adding commingled or disallowed contributions.',
+    teachMe: 'Marking an older Traditional or Rollover IRA as REBALANCE_ONLY prevents adding non-deductible dollars that muddy pro-rata Backdoor Roth math, while keeping internal zero-tax asset location and rebalancing active.',
+    ipsAndStatutoryRef: 'IPS Sec 8; IRC Sec 408(d)(2) Isolation',
+    deepDive: 'Combined with the Rollover-In guard, large incoming custodian rollovers never look like new annual IRA contributions, keeping annual IRS limits and pro-rata warnings accurate.'
+  },
+  {
+    id: 'acats_migration',
+    title: 'Zero-Tax In-Kind ACATS Transfer & X-Ray',
+    category: 'Migration',
+    oneLiner: 'Moves existing robo-advisor ETFs in-kind with zero taxes and counts legacy lots inside target sleeves.',
+    teachMe: 'When leaving Betterment or Wealthfront, use an in-kind ACATS transfer rather than liquidating to cash. Portfolio OS X-Rays common legacy ETFs (like VEA, VWO, SCHX, VTV) into your global asset mix at $0 tax cost.',
+    ipsAndStatutoryRef: 'FINRA Rule 11870 ACATS; IPS Legacy Lot Map',
+    deepDive: 'Note that fractional share slivers do not transfer via ACATS and liquidate as cash-in-lieu—so inspect underwater fractional remainders ahead of transfer to avoid micro wash-sale locks.'
+  },
+  {
+    id: 'zero_ltcg_room',
+    title: '0% Federal Long-Term Capital Gains Headroom',
+    category: 'Tax Planning',
+    oneLiner: 'Shows how much gain realization or Roth conversion fits inside the 0% LTCG tax ceiling.',
+    teachMe: 'Ordinary income fills the bottom of your federal brackets before long-term capital gains stack on top. In lower-income years, remaining space below the 0% LTCG ceiling lets you step up basis tax-free.',
+    ipsAndStatutoryRef: 'IRC Sec 1(h); 2026/2027 Statutory Tax Pack',
+    deepDive: 'Notice that realizing 0% federal capital gains still raises AGI—potentially impacting state income tax, Pre-65 ACA healthcare subsidies, or taxable Social Security percentages.'
+  },
+  {
+    id: 'aca_cliff',
+    title: 'Pre-65 ACA 400% FPL Subsidy Cliff',
+    category: 'Tax Cliff',
+    oneLiner: 'Monitors household MAGI against the exact 400% Federal Poverty Level dollar cliff.',
+    teachMe: 'One dollar over 400% FPL when purchasing Pre-65 ACA Marketplace health insurance can abruptly forfeit thousands of dollars in annual Premium Tax Credits under statutory rules.',
+    ipsAndStatutoryRef: 'IRC Sec 36B; HHS 2026/2027 Poverty Guidelines',
+    deepDive: 'In early retirement years, coordinating Roth conversions, taxable interest, and LTCG realization strictly below the household 400% FPL ceiling preserves full marketplace affordability.'
+  },
+  {
+    id: 'irmaa_lookback',
+    title: 'Medicare IRMAA 2-Year MAGI Lookback Tiers',
+    category: 'Tax Cliff',
+    oneLiner: 'Flags Roth conversions at age 63+ that increase Medicare Part B/D premiums two years later.',
+    teachMe: 'Medicare Income-Related Monthly Adjustment Amount (IRMAA) surcharges use your tax return from two years prior—meaning high income at age 63 sets surcharges starting at age 65, with hard $1 cliff jumps.',
+    ipsAndStatutoryRef: '42 U.S.C. Sec 1395r; CMS 2026/2027 IRMAA Tables',
+    deepDive: 'Modeling multi-year Roth conversions across ages 52 to 85 prevents accidental IRMAA tier spikes right before RMD age by spreading conversions evenly into low-bracket years.'
+  },
+  {
+    id: 'roth_glidepath',
+    title: 'Multi-Year Roth Conversion & RMD Glidepath',
+    category: 'Tax Planning',
+    oneLiner: 'Projects Pre-Tax RMD growth vs Roth conversions through age 85 to smooth lifetime tax brackets.',
+    teachMe: 'Deferring all taxes until Required Minimum Distributions begin at age 73 or 75 can push future income into high brackets and widow/survivor single-filer spikes. Moderate early Roth conversions reduce lifetime tax.',
+    ipsAndStatutoryRef: 'SECURE 2.0 Act; IRC Sec 401(a)(9)',
+    deepDive: 'The deterministic glidepath pairs ordinary living draws, Pre-65 ACA limits, age-63+ IRMAA tiers, and statutory IRS Uniform Lifetime divisors year-by-year from today through age 85.'
+  },
+  {
+    id: 'tax_cliff_tradeoff_grid',
+    title: 'Multi-Variable Tax-Cliff Trade-Off Grid',
+    category: 'Tax Planning',
+    oneLiner: 'Evaluates Roth conversion or LTCG increments in $5k steps across all tax and cliff thresholds.',
+    teachMe: 'Choosing the right Roth conversion or gain-harvest amount requires seeing every threshold side by side: ordinary brackets, 0% LTCG space, QBI phaseout, 3.8% NIIT, ACA 400% FPL, and Medicare IRMAA.',
+    ipsAndStatutoryRef: 'IPS Tax Solver; Official 2026/2027 Tax Packs',
+    deepDive: 'The grid computes exact marginal rates, incremental tax dollars, and named cliffs crossed at every step so an AI copilot can walk you through clean on-grid sweet spots without inventing numbers.'
+  },
+  {
+    id: 'withdrawal_order',
+    title: 'Tax-Aware Retirement Withdrawal Ordering',
+    category: 'Decumulation',
+    oneLiner: 'Sequences retirement spending across Taxable cash, LTCG, Pre-Tax bracket fills, and Roth last.',
+    teachMe: 'Effective decumulation preserves Pre-59.5 bridge liquidity while avoiding early-withdrawal penalties: spend taxable interest and low-tax lots first, fill low ordinary brackets from Pre-Tax if appropriate, and leave tax-free Roth compounding last.',
+    ipsAndStatutoryRef: 'IPS Decumulation Sequencer; IRC Sec 72(t)',
+    deepDive: 'Pre-59.5 retirees need explicit taxable bridge buffers covering living expenses until penalty-free retirement access or Rule of 55/72(t) options apply.'
+  },
+  {
+    id: 'rmd_qcd',
+    title: 'Required Minimum Distributions & QCDs (Age 70.5+ / 73)',
+    category: 'Retirement',
+    oneLiner: 'Satisfies IRS mandatory Pre-Tax withdrawals and uses Qualified Charitable Distributions to reduce AGI.',
+    teachMe: 'Starting at age 73 (75 for 1960+ births), Traditional IRAs require annual taxable withdrawals. At age 70.5+, directing Qualified Charitable Distributions straight from an IRA satisfies RMDs without raising AGI.',
+    ipsAndStatutoryRef: 'IRC Sec 401(a)(9) & Sec 408(d)(8); SECURE 2.0',
+    deepDive: 'Keeping AGI lower via QCDs reduces taxable Social Security under Sec 86 and protects against Medicare IRMAA cliff jumps even when you take the standard deduction.'
+  },
+  {
+    id: 'pre_595_liquidity',
+    title: 'Pre-59.5 Retirement Bridge Liquidity',
+    category: 'Decumulation',
+    oneLiner: 'Verifies taxable and Roth-basis funds cover early-retirement spending before penalty-free age 59.5.',
+    teachMe: 'Retiring before age 59.5 requires enough accessible taxable investments, settled cash, and original Roth contribution basis to cover living expenses without incurring 10% early-distribution penalties.',
+    ipsAndStatutoryRef: 'IRC Sec 72(t); IRS Early Distribution Rules',
+    deepDive: 'Checking bridge years against conservative drawdown buffers ensures you never face forced retirement-account liquidation during early bear markets.'
+  },
+  {
+    id: 'daf_bunching',
+    title: 'Donor-Advised Fund (DAF) Appreciated-Lot Bunching',
+    category: 'Charitable',
+    oneLiner: 'Donates lowest-basis long-term taxable shares in high-income years to bypass capital gains.',
+    teachMe: 'Gifting your lowest-basis long-term profitable shares directly into a Donor-Advised Fund permanently avoids capital gains tax on the appreciation while bundling multi-year giving to exceed the standard deduction.',
+    ipsAndStatutoryRef: 'IRC Sec 170(e); 2026+ 0.5% AGI Floor Rules',
+    deepDive: 'Always verify long-term holding (>365 days) before gifting stock, and model against the statutory 0.5% AGI charitable floor and itemization hurdle so net tax savings are positive.'
+  },
+  {
+    id: 'concentrated_unwind',
+    title: 'Tax-Budgeted Concentrated Position Unwind',
+    category: 'Tax Planning',
+    oneLiner: 'Schedules multi-year sales of concentrated stock within an annual capital-gains tax budget.',
+    teachMe: 'Selling a large concentrated holding all at once can spike federal 20% + 3.8% NIIT + state taxes. Spreading sales across tax years using highest-basis SpecID lots fills lower LTCG brackets efficiently.',
+    ipsAndStatutoryRef: 'IRC Sec 1(h) & Sec 1411 NIIT; Tax-Budgeted Solver',
+    deepDive: 'Pair each annual divestment tranche with DAF appreciated-share gifting on lowest-basis lots and tax-loss harvesting offsets in broad equity sleeves.'
+  },
+  {
+    id: 'social_security_bridge',
+    title: 'Social Security Claiming & Spousal Survivor Bridge',
+    category: 'Retirement',
+    oneLiner: 'Compares age 62 vs 67 vs 70 claiming and models higher-earner deferral for survivor protection.',
+    teachMe: 'Delaying the higher earner Social Security benefit to age 70 boosts real inflation-adjusted income by ~8% per year after Full Retirement Age and locks in a higher permanent survivor benefit for a spouse.',
+    ipsAndStatutoryRef: 'SSA Delayed Retirement Credits; Survivor Benefit Rules',
+    deepDive: 'Funding ages 62-70 from portfolio bridge withdrawals simultaneously improves longevity insurance and expands low-tax Roth conversion headroom before Social Security starts.'
+  },
+  {
+    id: 'irc_86_torpedo',
+    title: 'IRC Sec 86 Social Security Tax Torpedo',
+    category: 'Tax Cliff',
+    oneLiner: 'Flags provisional-income zones where each extra withdrawal taxes up to 85% of Social Security.',
+    teachMe: 'Once half of Social Security plus other income crosses fixed $32k/$44k MFJ ($25k/$34k Single) statutory thresholds—unindexed for inflation—each extra $1 of IRA withdrawal drags $0.50 or $0.85 of Social Security into taxable income.',
+    ipsAndStatutoryRef: 'IRC Sec 86 Provisional Income Formula',
+    deepDive: 'Drawing from Roth or 0% tax-free sources inside the torpedo zone cuts effective marginal tax rates dramatically compared with uncoordinated Pre-Tax IRA withdrawals.'
+  },
+  {
+    id: 'crisis_stress_test',
+    title: 'Historical Crisis Drawdown Stress Simulation',
+    category: 'Risk',
+    oneLiner: 'Tests your exact asset mix against 2000, 2008, 2022, and 1973 crashes before markets fall.',
+    teachMe: 'Portfolio OS simulates historical equity, bond, and factor shocks against your live portfolio and emergency runway so you can verify emotional and cash-flow survivability while markets are calm.',
+    ipsAndStatutoryRef: 'IPS Sec 3 Max Drawdown & Crisis Rehearsal',
+    deepDive: 'Rehearsing peak-to-trough dollar drops alongside your written IPS maximum drawdown trigger (-35%) turns surprise panic into pre-committed rebalancing discipline.'
+  },
+  {
+    id: 'guyton_klinger',
+    title: 'Guyton-Klinger Dynamic Withdrawal Guardrails',
+    category: 'Decumulation',
+    oneLiner: 'Adjusts annual retirement spending modestly upward or downward only when withdrawal rates breach guardrails.',
+    teachMe: 'Static inflation-adjusted spending can fail in severe early bear markets. Capital-preservation and prosperity guardrails trim spending 10% during severe drawdowns and allow raises after strong multi-year rallies.',
+    ipsAndStatutoryRef: 'Guyton-Klinger (2006) Guardrail Framework',
+    deepDive: 'Combining flexible 10% spending guardrails with a 12-to-24-month emergency cash reserve sharply raises safe withdrawal resilience without holding excessive lifetime cash.'
+  },
+  {
+    id: 'estate_stepup_1014',
+    title: 'IRC Sec 1014 Step-Up-in-Basis & Survivor Shield',
+    category: 'Estate',
+    oneLiner: 'Protects deeply appreciated low-basis lots for heirs and audits beneficiary & single-filer shifts.',
+    teachMe: 'Selling ultra-low-basis taxable shares late in life forfeits the IRC Sec 1014 step-up in cost basis that wipes out embedded capital gains at death—plus survivor planning anticipates MFJ-to-Single bracket compression.',
+    ipsAndStatutoryRef: 'IRC Sec 1014(a); Estate & Beneficiary Registry Audit',
+    deepDive: 'Portfolio OS flags low-basis senior lots with high step-up value, verifies primary/contingent beneficiaries across every Tab 02 account, and keeps SAFE_MODE ready for successor stewardship.'
+  },
+  {
+    id: 'drawdown_coaching',
+    title: 'IPS Drawdown Coaching Mode',
+    category: 'Behavioral',
+    oneLiner: 'Anchors turbulent markets to your written IPS trigger, emergency cash runway, and rebalance bands.',
+    teachMe: 'When markets drop >= 10% or cross your lower equity band, fear tempts off-plan selling. Drawdown Mode checks your IPS threshold, emergency reserve months, and closest historical analog—never allowing panic market liquidation.',
+    ipsAndStatutoryRef: 'IPS Sec 3, 5 & 14 Behavioral Pre-Commitment',
+    deepDive: 'Deterministic checks separate routine buying-opportunity band breaches from an actual -35% written-review threshold, guiding cash deployment or zero-tax qualified bond-to-equity rebalancing calmly.'
+  },
+  {
+    id: 'dual_mcp_brain_hands',
+    title: 'Dual-MCP Brain + Hands Architecture',
+    category: 'Architecture',
+    oneLiner: 'Portfolio OS computes deterministic tickets; a connected broker MCP stages human-approved Limit orders only.',
+    teachMe: 'In a Dual-MCP setup, Portfolio OS stays the read-only household Brain producing validated brokerExecutionSpec objects and ticketSha256 hashes, while any broker MCP only verifies live Bid-Ask spreads and stages unsubmitted Limit orders.',
+    ipsAndStatutoryRef: 'Portfolio OS Dual-MCP Contract v1 (docs/06)',
+    deepDive: 'Brokerage MCPs cannot see cross-custodian IRAs or spousal 401(k)s and must never recalculate weights, ignore RESOLVE_BLOCKER_FIRST locks, initiate cash sweeps, or auto-submit orders without a human click.'
+  },
+  {
+    id: 'glossary',
+    title: 'Plain-English Investing Glossary',
+    category: 'Reference',
+    oneLiner: 'Translates IPS, brokerage, and IRS jargon into plain everyday terms on demand.',
+    teachMe: 'Whenever a card or external chat uses terms like SpecID, Limit Collar, ACATS, Pro-Rata, or Sec 1091, open Settings -> Plain-English investing glossary or query the MCP glossary resource.',
+    ipsAndStatutoryRef: 'Portfolio OS UX Plain-English Accessibility Standard',
+    deepDive: 'Pairing reviewed concept cards with your own live lot numbers eliminates intimidation for non-quant household members and simplifies successor continuity.'
+  }
+]);
+
+function _countWordsConceptLib(text) {
+  const s = String(text || '').trim();
+  if (!s) return 0;
+  return s.split(/\s+/).filter(Boolean).length;
+}
+
+function validateConceptLibraryCard(card) {
+  const errors = [];
+  if (!card || typeof card !== 'object') {
+    return { valid: false, errors: ['Card must be a plain object'] };
+  }
+  const req = ['id', 'title', 'category', 'oneLiner', 'teachMe', 'ipsAndStatutoryRef', 'deepDive'];
+  for (const k of req) {
+    if (!card[k] || typeof card[k] !== 'string' || !String(card[k]).trim()) {
+      errors.push(`Missing or empty string field "${k}"`);
+    }
+  }
+  if (!/^[a-z0-9_]+$/.test(String(card.id || ''))) {
+    errors.push(`Card id "${card.id}" must be lowercase snake_case`);
+  }
+  const wOne = _countWordsConceptLib(card.oneLiner);
+  const wTeach = _countWordsConceptLib(card.teachMe);
+  const wDeep = _countWordsConceptLib(card.deepDive);
+  if (wOne > 25) errors.push(`oneLiner exceeds 25-word cap (${wOne} words)`);
+  if (wTeach > 120) errors.push(`teachMe exceeds 120-word cap (${wTeach} words)`);
+  if (wDeep > 300) errors.push(`deepDive exceeds 300-word cap (${wDeep} words)`);
+  return {
+    valid: errors.length === 0,
+    id: String(card.id || ''),
+    wordCounts: { oneLiner: wOne, teachMe: wTeach, deepDive: wDeep },
+    errors
+  };
+}
+
+function getConceptLibrary() {
+  return {
+    version: CONCEPT_LIBRARY_VERSION,
+    count: _CONCEPT_LIBRARY_CARDS.length,
+    cards: _CONCEPT_LIBRARY_CARDS
+  };
+}
+
+function getConceptCardById(conceptId) {
+  const target = String(conceptId || '').trim().toLowerCase();
+  if (!target) return null;
+  return _CONCEPT_LIBRARY_CARDS.find(c => c.id === target) || null;
+}
+
+function searchConceptLibrary(query, limit) {
+  const q = String(query || '').trim().toLowerCase();
+  const maxN = Math.max(1, parseInt(limit, 10) || 10);
+  if (!q) return _CONCEPT_LIBRARY_CARDS.slice(0, maxN);
+  return _CONCEPT_LIBRARY_CARDS.filter(c =>
+    c.id.includes(q) ||
+    c.title.toLowerCase().includes(q) ||
+    c.category.toLowerCase().includes(q) ||
+    c.oneLiner.toLowerCase().includes(q) ||
+    c.teachMe.toLowerCase().includes(q) ||
+    c.ipsAndStatutoryRef.toLowerCase().includes(q)
+  ).slice(0, maxN);
+}
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = {
+    CONCEPT_LIBRARY_VERSION,
+    getConceptLibrary,
+    getConceptCardById,
+    searchConceptLibrary,
+    validateConceptLibraryCard
   };
 }
 
@@ -5789,12 +6361,12 @@ function computeSection8Targets(totalInvestable, vTax, vTrad, vRoth, options) {
 function generateAccountConstrainedOrders(params) {
   const { targetAccount, deployableCash, holdings, txns, prices, quotes, ss } = params;
   const normBucket = normalizeTaxBucket(targetAccount.taxBucket);
+  const policyParams = loadPolicyParams(ss, params.policyParams);
   const custProfile = (typeof getCustodianProfile === 'function')
     ? getCustodianProfile(targetAccount)
     : { supportsFractionalEtf: Boolean(targetAccount.fractionalSupported) };
-  const supportsFractional = targetAccount.fractionalSupported !== undefined
-    ? Boolean(targetAccount.fractionalSupported)
-    : Boolean(custProfile.supportsFractionalEtf);
+  const fracGate = resolveEffectiveFractionalSupport(targetAccount, deployableCash, policyParams, params.householdCfg);
+  const supportsFractional = fracGate.effectiveFractional;
 
   const totalInvestablePre = _calculateTotalInvestable(holdings);
   const vTaxPre = _calculateBucketValue(holdings, 'Taxable');
@@ -5802,7 +6374,6 @@ function generateAccountConstrainedOrders(params) {
   const vRothPre = _calculateBucketValue(holdings, 'Tax-Free');
 
   // ENH-A2: Size-Aware Deposit Band Classification (opt-in enforcement via params.applySizeBand === true to preserve exact T1-T66 invariants)
-  const policyParams = loadPolicyParams(ss, params.policyParams);
   const sizePolicy = classifyDepositSizeBand({
     amount: deployableCash,
     policyParams,
@@ -6058,14 +6629,15 @@ function generateAccountConstrainedOrders(params) {
     }
   }
 
-  // Attach prescriptive orderTicketText (FEAT-10 + H5 Price Source + M2 Spread Guard) & UX-05 Plain-English Explainer
+  // Attach prescriptive orderTicketText (FEAT-10 + H5 Price Source + M2 Spread Guard) & UX-05 / LLM-11 Plain-English Explainers
   for (const o of orders) {
     o.whyThisOrder = explainOrderDecisionPlainEnglish(o, { holdings, txns, targetAccount, isPhase4Active: Boolean(params.isPhase4Active) });
+    o.explanation3Depth = buildThreeDepthTradeExplanation(o, { holdings, txns, targetAccount, isPhase4Active: Boolean(params.isPhase4Active), fractionalPolicy: fracGate });
     if (o.priceStatus === 'PRICE_UNAVAILABLE') {
       o.orderTicketText = `[PRICE_UNAVAILABLE] HALT BUY ${o.ticker} in ${o.accountId} — Live quote missing; refresh GOOGLEFINANCE or supply live quote before sizing!`;
       continue;
     }
-    const modeTag = supportsFractional ? 'Fractional/Basket' : 'Whole-Share';
+    const modeTag = supportsFractional ? 'Fractional/Basket' : (fracGate.sizeGatedToWholeShare ? 'Whole-Share (Size-Gated Limit)' : 'Whole-Share');
     const statusPrefix = o.spreadStatus !== 'OK' ? `[${o.spreadStatus}] ` : '';
     o.orderTicketText = `${statusPrefix}[${o.accountId} | ${modeTag} | Src: ${o.priceSource}] BUY ${o.shares} sh ${o.ticker} @ Mktble Limit <= $${o.limitPrice.toFixed(2)} (+${o.collarBps}bps) (~$${o.orderDollars.toFixed(2)}) | Window: ${o.executionWindow}`;
   }
@@ -6089,12 +6661,21 @@ function generateAccountConstrainedOrders(params) {
       ss
     })
     : { passed: true, violations: [], checkedOrderCount: filteredOrders.length, ticketHash: '' };
+  const brokerExecutionSpec = buildBrokerExecutionSpecs(filteredOrders, {
+    accounts: [targetAccount],
+    isFractional: supportsFractional,
+    ticketSha256: safetyCheck && safetyCheck.ticketHash ? safetyCheck.ticketHash : 'UNSIGNED_NO_HASH',
+    safetyPassed: Boolean(safetyCheck && safetyCheck.passed)
+  });
   return {
     blocked: false,
     orders: filteredOrders,
     totalAllocated: fromCents(totalAllocatedCents),
     residualCash,
     safetyCheck,
+    brokerExecutionSpec,
+    effectiveFractional: supportsFractional,
+    fractionalPolicy: fracGate,
     sec8,
     sizePolicy
   };
@@ -7445,6 +8026,7 @@ function generateInlineCockpitOrderTicket(params) {
   });
 
   const orders = sim.orders || [];
+  const useFrac = sim.effectiveFractional !== undefined ? Boolean(sim.effectiveFractional) : Boolean(targetAccount.fractionalSupported);
   let fidelityBasketAllocation = {
     basketEligible: false,
     hasPartnerDiversion: false,
@@ -7452,7 +8034,7 @@ function generateInlineCockpitOrderTicket(params) {
     warning: ''
   };
 
-  if (targetAccount.fractionalSupported && orders.length > 0 && (sim.totalAllocated || 0) > 0) {
+  if (useFrac && orders.length > 0 && (sim.totalAllocated || 0) > 0) {
     const partnerTickers = new Set(['SCHB', 'SPTM', 'IXUS', 'SPDW', 'SPEM', 'DISV', 'FNDC']);
     const diverted = orders.filter(o => partnerTickers.has(String(o.ticker || '').toUpperCase()));
     if (diverted.length > 0) {
@@ -7499,7 +8081,7 @@ function generateInlineCockpitOrderTicket(params) {
     lines.push(`HOLD / $0 ORDERS: ${sim.reason || 'Residual below 1 share or all slots at target.'}`);
   } else {
     orders.forEach((o, idx) => {
-      const qtyStr = targetAccount.fractionalSupported ? `${Number(o.shares).toFixed(4)} sh ($${Number(o.allocDollars).toFixed(2)})` : `${o.shares} sh`;
+      const qtyStr = useFrac ? `${Number(o.shares).toFixed(4)} sh ($${Number(o.allocDollars).toFixed(2)})` : `${o.shares} sh`;
       lines.push(`${idx + 1}) BUY ${qtyStr} ${o.ticker} @ Limit <= $${Number(o.limitPrice || o.price || 0).toFixed(2)} [${o.reason}]`);
       if (o.whyThisOrder) {
         lines.push(`   ↳ Why: ${o.whyThisOrder}`);
@@ -7522,8 +8104,11 @@ function generateInlineCockpitOrderTicket(params) {
     orders,
     totalAllocated: sim.totalAllocated || 0,
     residualCash: sim.residualCash || 0,
+    effectiveFractional: useFrac,
+    fractionalPolicy: sim.fractionalPolicy || null,
     fidelityBasketAllocation,
     safetyCheck: sim.safetyCheck || { passed: !sim.blocked, ticketHash: '' },
+    brokerExecutionSpec: sim.brokerExecutionSpec || [],
     copyPasteTicketText,
     zeroPiiClean: Boolean(leakAudit.clean)
   };
@@ -7531,7 +8116,7 @@ function generateInlineCockpitOrderTicket(params) {
     custodian: targetAccount.custodian,
     accountName: targetAccount.accountName || accountId,
     accountNumber: targetAccount.accountNumber || '',
-    fractionalSupported: Boolean(targetAccount.fractionalSupported)
+    fractionalSupported: useFrac
   });
 
   return ticketCore;
@@ -7608,6 +8193,210 @@ function explainOrderDecisionPlainEnglish(order, context) {
   }
   const ftcNote = (tkr === 'VXUS' || tkr === 'AVDV') ? ' (preserving Foreign Tax Credit eligibility)' : '';
   return `Buying ${tkr} in Taxable to close a ${gapStr} underweight gap with low tax drag${ftcNote}${limText}.`;
+}
+
+/**
+ * Wave B: Size-gated fractional vs whole-share Limit policy (FRACTIONAL_MAX_ORDER_USD).
+ * Preserves uncapped fractional behavior when threshold is 0 or unset; enforces whole-share Limit above threshold.
+ */
+function resolveEffectiveFractionalSupport(targetAccount, orderOrDeployableUsd, policyParams, householdCfg) {
+  const acct = targetAccount || {};
+  const pol = policyParams && typeof policyParams === 'object' ? policyParams : {};
+  const hh = householdCfg && typeof householdCfg === 'object'
+    ? householdCfg
+    : (typeof getEffectiveHouseholdConfig === 'function' ? getEffectiveHouseholdConfig() : {}) || {};
+  const custProfile = (typeof getCustodianProfile === 'function')
+    ? getCustodianProfile(acct)
+    : { supportsFractionalEtf: Boolean(acct.fractionalSupported) };
+  const acctSupportsFrac = acct.fractionalSupported !== undefined
+    ? Boolean(acct.fractionalSupported)
+    : Boolean(custProfile && custProfile.supportsFractionalEtf);
+  const capCandidates = [
+    acct.fractionalMaxOrderUsd,
+    pol.FRACTIONAL_MAX_ORDER_USD,
+    hh.fractionalMaxOrderUsd
+  ];
+  let maxOrderCapUsd = 0;
+  for (const c of capCandidates) {
+    const n = parseFloat(c);
+    if (isFinite(n) && n > 0) {
+      maxOrderCapUsd = n;
+      break;
+    }
+  }
+  const amtUsd = Math.max(0, parseFloat(orderOrDeployableUsd) || 0);
+  const sizeGatedToWholeShare = Boolean(acctSupportsFrac && maxOrderCapUsd > 0 && amtUsd > maxOrderCapUsd);
+  const effectiveFractional = Boolean(acctSupportsFrac && !sizeGatedToWholeShare);
+  return {
+    effectiveFractional,
+    acctSupportsFrac,
+    maxOrderCapUsd,
+    orderDollarsChecked: Number(amtUsd.toFixed(2)),
+    sizeGatedToWholeShare,
+    executionRegime: effectiveFractional
+      ? 'FRACTIONAL_DOLLAR_SWEEP'
+      : (sizeGatedToWholeShare ? 'WHOLE_SHARE_LIMIT_SIZE_GATED' : 'WHOLE_SHARE_LIMIT')
+  };
+}
+
+/**
+ * Wave B: Emits canonical Dual-MCP "Brain + Hands" BrokerExecutionSpec objects for approved executable orders.
+ */
+function buildBrokerExecutionSpecs(orders, options) {
+  const o = options || {};
+  const list = Array.isArray(orders) ? orders : [];
+  const accts = Array.isArray(o.accounts) ? o.accounts : [];
+  const specSha = String(o.ticketSha256 || '').trim() || 'UNSIGNED_NO_HASH';
+  const specs = [];
+  for (const ord of list) {
+    if (!ord) continue;
+    const sh = parseFloat(ord.shares) || 0;
+    const actRaw = String(ord.actionType || ord.action || 'BUY').toUpperCase();
+    const isSell = actRaw.includes('SELL');
+    if (!isSell && sh <= 0) continue;
+    if (ord.blockedByWashSale || String(ord.priceStatus || '').includes('UNAVAILABLE') || String(ord.spreadStatus || '').startsWith('HALT_')) continue;
+    if (!String(ord.ticker || '').trim() || /^(?:CASH|POLICY|SWVXX)$/i.test(String(ord.ticker || '').trim())) continue;
+
+    const acctId = String(ord.accountId || '').trim();
+    const acctObj = accts.find(a => a && a.accountId === acctId) || {};
+    const cust = String(acctObj.custodian || (/TAX-02|HSA|R401K|T401K/i.test(acctId) ? 'Fidelity' : 'Schwab'));
+    const acctMask = typeof maskAccountSuffix === 'function'
+      ? maskAccountSuffix(acctObj.accountNumber || '', acctId)
+      : ('...' + acctId.slice(-4));
+    const limPx = Number(Math.max(0, parseFloat(ord.limitPrice) || parseFloat(ord.livePrice) || parseFloat(ord.price) || 0).toFixed(2));
+    const micro = typeof getMicrostructureProfile === 'function' ? getMicrostructureProfile(ord.ticker) : { maxSpreadBps: 10, window: '10:00-11:30 ET' };
+    const maxSpreadBps = parseFloat(ord.maxSpreadBps) || micro.maxSpreadBps || 10;
+    const maxBidAskSpreadUsd = parseFloat(ord.maxSpreadDollars) || Number((limPx * (maxSpreadBps / 10000)).toFixed(4));
+    const isFrac = o.isFractional !== undefined
+      ? Boolean(o.isFractional)
+      : (Math.abs(sh - Math.round(sh)) > 1e-6 || String(actRaw).includes('DOLLAR'));
+    const ruleTrail = (ord.explanation3Depth && Array.isArray(ord.explanation3Depth.ruleTrail))
+      ? ord.explanation3Depth.ruleTrail.slice()
+      : ['IPS-SEC-8-LOCATION', isFrac ? 'FRAC-SIZE-GATE' : 'LIMIT-COLLAR-BPS'];
+    specs.push({
+      specVersion: '1.0.0',
+      custodian: cust,
+      accountId: acctId,
+      accountMask: acctMask,
+      symbol: String(ord.ticker).trim().toUpperCase(),
+      action: isSell ? 'SELL' : 'BUY',
+      quantity: Number(sh.toFixed(4)),
+      isFractional: isFrac,
+      orderType: isFrac ? 'DOLLAR_MARKET_SPREAD_GATED' : 'LIMIT',
+      limitPrice: limPx,
+      maxBidAskSpreadUsd,
+      maxSpreadBps,
+      timeInForce: 'DAY',
+      executionWindowEt: String(ord.executionWindow || ord.timing || micro.window || '10:00-11:30 AM ET'),
+      taxLotMethod: 'SPECIFIC_LOT',
+      specificLotIds: Array.isArray(ord.specificLotIds) ? ord.specificLotIds.slice() : [],
+      ruleTrail,
+      ticketSha256: specSha,
+      safetyPassed: o.safetyPassed !== false,
+      humanApprovalRequired: true
+    });
+  }
+  return specs;
+}
+
+function _capWordsHard(text, maxWords) {
+  const words = String(text || '').trim().split(/\s+/).filter(Boolean);
+  if (words.length <= maxWords) return words.join(' ');
+  const clipped = words.slice(0, Math.max(1, maxWords - 1)).join(' ').replace(/[.,;:—-]+$/, '');
+  return clipped + '...';
+}
+
+/**
+ * LLM-11: Builds hard-word-capped 3-depth trade explanations (<=25 / <=120 / <=400 words)
+ * tied to deterministic ruleTrail, Concept Library v1, and the investor's own SpecID vs FIFO lots.
+ */
+function buildThreeDepthTradeExplanation(order, context) {
+  const o = order || {};
+  const ctx = context || {};
+  const holdings = Array.isArray(ctx.holdings) ? ctx.holdings : [];
+  const tkr = String(o.ticker || '').trim().toUpperCase();
+  const reason = String(o.reason || '').toUpperCase();
+  const actionType = String(o.actionType || o.action || '').toUpperCase();
+  const isSell = actionType.includes('SELL');
+  const sh = parseFloat(o.shares) || 0;
+  const limPx = parseFloat(o.limitPrice) || parseFloat(o.livePrice) || parseFloat(o.price) || 0;
+  const estUsd = parseFloat(o.orderDollars) || parseFloat(o.estDollars) || Number((sh * limPx).toFixed(2));
+  const fracPol = ctx.fractionalPolicy || {};
+
+  const ruleTrail = ['IPS-SEC-8-LOCATION'];
+  let conceptId = 'five_tier_waterfall';
+  if (o.blockedByWashSale || reason.includes('WASH_BLOCK')) {
+    ruleTrail.push('WASH-61D-REV-RUL-2008-5');
+    conceptId = 'spousal_ira_wash_2008_5';
+  } else if (reason.includes('PARTNER') || reason.includes('UNDERWATER') || reason.includes('WASH') || ['IXUS', 'SCHB', 'SPTM', 'SPDW', 'SPEM', 'DISV', 'FNDC'].includes(tkr)) {
+    ruleTrail.push('WASH-PARTNER-DIVERT');
+    conceptId = 'substantially_identical';
+  } else if (fracPol.sizeGatedToWholeShare) {
+    ruleTrail.push('FRAC-SIZE-GATE');
+    conceptId = 'fractional_size_gate';
+  } else if (isSell) {
+    ruleTrail.push('SPECID-BEFORE-T1');
+    conceptId = 'specid_before_t1';
+  } else {
+    ruleTrail.push('WATERFALL-GAP-FILL');
+  }
+  if (limPx > 0) ruleTrail.push('LIMIT-COLLAR-BPS');
+
+  const baseOneLine = explainOrderDecisionPlainEnglish(o, ctx);
+  const oneLineWhy = _capWordsHard(baseOneLine, 25);
+
+  const card = typeof getConceptCardById === 'function' ? getConceptCardById(conceptId) : null;
+  const cardTeach = card ? card.teachMe : 'Portfolio OS sizes trades deterministically to keep your asset allocation inside IPS bands without tax leaks.';
+  const orderFact = sh > 0
+    ? `This ${isSell ? 'sell' : 'buy'} for ${sh} sh of ${tkr}${limPx > 0 ? ` uses a $${limPx.toFixed(2)} Limit price (~$${estUsd.toFixed(0)} total)` : ''}${fracPol.sizeGatedToWholeShare ? ` and switched to whole-share Limit because the order exceeds your $${fracPol.maxOrderCapUsd.toLocaleString()} fractional cap` : ''}.`
+    : `Hold status keeps your ${tkr} tax status intact.`;
+  const teachMe = _capWordsHard(`${orderFact} ${cardTeach}`, 120);
+
+  // Worked example in the household's own live lots (SpecID vs FIFO on Taxable lots when present)
+  const taxableSameTkrLots = holdings
+    .filter(h => h && String(h.ticker || '').trim().toUpperCase() === tkr && String(h.taxBucket || '').toLowerCase() === 'taxable' && (parseFloat(h.shares) || 0) > 0)
+    .slice()
+    .sort((a, b) => String(a.acquisitionDate || '9999-99-99').localeCompare(String(b.acquisitionDate || '9999-99-99')));
+  let workedExample = '';
+  if (taxableSameTkrLots.length >= 2) {
+    const oldest = taxableSameTkrLots[0];
+    const highestBasis = taxableSameTkrLots.slice().sort((a, b) => {
+      const aBps = (parseFloat(a.costBasisPerShare) || ((parseFloat(a.costBasis) || 0) / Math.max(0.0001, parseFloat(a.shares) || 1)));
+      const bBps = (parseFloat(b.costBasisPerShare) || ((parseFloat(b.costBasis) || 0) / Math.max(0.0001, parseFloat(b.shares) || 1)));
+      return bBps - aBps;
+    })[0];
+    const pxNow = limPx > 0 ? limPx : (parseFloat(oldest.price) || 100);
+    const oldBps = parseFloat(oldest.costBasisPerShare) || ((parseFloat(oldest.costBasis) || 0) / Math.max(0.0001, parseFloat(oldest.shares) || 1));
+    const bestBps = parseFloat(highestBasis.costBasisPerShare) || ((parseFloat(highestBasis.costBasis) || 0) / Math.max(0.0001, parseFloat(highestBasis.shares) || 1));
+    const exShares = Math.min(sh > 0 ? sh : 20, parseFloat(oldest.shares) || 20, parseFloat(highestBasis.shares) || 20);
+    const fifoGl = (pxNow - oldBps) * exShares;
+    const specIdGl = (pxNow - bestBps) * exShares;
+    workedExample = `Worked Lot Example (${exShares.toFixed(2)} sh ${tkr}): Default FIFO sells ${oldest.lotId || oldest.acquisitionDate} ($${oldBps.toFixed(2)}/sh basis -> ${fifoGl >= 0 ? '+' : '-'}$${Math.abs(fifoGl).toFixed(0)} gain/loss), whereas SpecID picks ${highestBasis.lotId || highestBasis.acquisitionDate} ($${bestBps.toFixed(2)}/sh -> ${specIdGl >= 0 ? '+' : '-'}$${Math.abs(specIdGl).toFixed(0)} gain/loss). Selection locks irreversibly at T+1 settlement.`;
+  } else if (sh > 0 && limPx > 0) {
+    const collarReserve = sh * limPx;
+    workedExample = `Worked Order Check: ${sh} sh x $${limPx.toFixed(2)} collared Limit reserves $${collarReserve.toFixed(2)} against settled cash before execution, capping adverse fill slippage while maintaining SpecID lot identity.`;
+  }
+
+  const refText = card ? `[${card.ipsAndStatutoryRef}] ${card.deepDive}` : 'Governed by IPS v1.4.8 deterministic rules.';
+  const goDeeper = _capWordsHard(`${refText} ${workedExample}`, 400);
+
+  return {
+    conceptId,
+    ruleTrail,
+    oneLineWhy,
+    teachMe,
+    goDeeper,
+    wordCounts: {
+      oneLineWhy: _countWordsMonth(oneLineWhy),
+      teachMe: _countWordsMonth(teachMe),
+      goDeeper: _countWordsMonth(goDeeper)
+    }
+  };
+}
+
+function _countWordsMonth(text) {
+  const s = String(text || '').trim();
+  return s ? s.split(/\s+/).filter(Boolean).length : 0;
 }
 
 // =========================================================================
@@ -11795,6 +12584,160 @@ function renderTaxBudgetedTaxableRebalanceHtml(params) {
   `;
   const leakCheck = typeof scanForPiiLeaks === 'function' ? scanForPiiLeaks(html) : { clean: true };
   return { html, solver: res, zeroPiiClean: Boolean(leakCheck.clean) };
+}
+
+/**
+ * Wave B (Truthifi-Style Portfolio Hygiene Audit):
+ * Flags >25 bps non-policy expense-ratio drag (exempting IPS-approved tickers such as AVDV),
+ * redundant Taxable index-equivalence tickers outside active 61-day wash transitions, and
+ * idle non-Emergency cash / low-yield sweep holdings without adding external dependencies.
+ */
+function evaluatePortfolioHygieneAudit(params) {
+  const p = params || {};
+  const holdings = Array.isArray(p.holdings) ? p.holdings : [];
+  const accounts = Array.isArray(p.accounts) ? p.accounts : [];
+  const txns = Array.isArray(p.txns) ? p.txns : [];
+  const policyParams = p.policyParams || {};
+  const archetypeId = p.archetypeId || policyParams.PORTFOLIO_ARCHETYPE || policyParams.ARCHETYPE_ID || '';
+
+  const DEFAULT_ER_MAP = {
+    VTI: 0.0003, ITOT: 0.0003, SCHB: 0.0003, SPTM: 0.0003, VOO: 0.0003, SPY: 0.0009, IVV: 0.0003,
+    VXUS: 0.0005, IXUS: 0.0007, VEA: 0.0003, VWO: 0.0007, SPDW: 0.0003, SPEM: 0.0007,
+    AVLV: 0.0015, DFLV: 0.0022, AVUV: 0.0025, DFSV: 0.0031, AVDV: 0.0036, DISV: 0.0042, FNDC: 0.0039,
+    BND: 0.0003, AGG: 0.0003, SCHR: 0.0003, VGIT: 0.0004, SCHP: 0.0004, SGOV: 0.0009,
+    SWVXX: 0.0034, SPAXX: 0.0042, FDRXX: 0.0034, FXAIX: 0.00015, VTSAX: 0.0004, VTIAX: 0.0011,
+    LEGACY_MF_HIGH_ER: 0.0075
+  };
+  const policyApprovedTickers = new Set(['VTI', 'ITOT', 'VXUS', 'AVLV', 'AVUV', 'AVDV', 'SCHR', 'SCHP', 'BND', 'AGG', 'SGOV']);
+  if (typeof resolveStrategyMatrixForArchetype === 'function' && archetypeId) {
+    try {
+      const m = resolveStrategyMatrixForArchetype(archetypeId);
+      if (Array.isArray(m)) {
+        m.forEach(s => {
+          if (s.primaryTicker) policyApprovedTickers.add(String(s.primaryTicker).toUpperCase());
+          if (s.taxablePrimary) policyApprovedTickers.add(String(s.taxablePrimary).toUpperCase());
+          if (s.qualifiedPrimary) policyApprovedTickers.add(String(s.qualifiedPrimary).toUpperCase());
+        });
+      }
+    } catch (e) { }
+  }
+  const acctBucketMap = {};
+  for (const a of accounts) {
+    if (a && a.accountId) acctBucketMap[a.accountId] = typeof normalizeTaxBucket === 'function' ? normalizeTaxBucket(a.taxBucket || 'Taxable') : (a.taxBucket || 'Taxable');
+  }
+  const activeLossSaleEquivClasses = new Set();
+  const eqFn = typeof getIndexEquivalenceClass === 'function' ? getIndexEquivalenceClass : (t => `SOLO_${t}`);
+  for (const tx of txns) {
+    if (!tx) continue;
+    const tp = String(tx.type || '').toUpperCase();
+    const d = Math.abs(parseFloat(tx.daysSinceTrade) || 0);
+    if ((tp === 'SELL_LOSS' || tp === 'SELL_UNRECONCILED') && d <= 61 && tx.ticker) {
+      activeLossSaleEquivClasses.add(eqFn(tx.ticker));
+    }
+  }
+
+  const erThreshold = parseFloat(p.feeThresholdRatio) || 0.0025; // 25 bps
+  const feeDragFlags = [];
+  const cashSweepYieldFlags = [];
+  const taxableByEquivClass = {};
+  const qualAcctByEquivClass = {};
+  const cashByKey = {};
+
+  for (const h of holdings) {
+    if (!h) continue;
+    const tkr = String(h.ticker || '').trim().toUpperCase();
+    const acctId = String(h.accountId || '').trim();
+    const mv = Math.max(0, parseFloat(h.marketValue) || 0);
+    const bucket = acctBucketMap[acctId] || (typeof normalizeTaxBucket === 'function' ? normalizeTaxBucket(h.taxBucket || 'Taxable') : (h.taxBucket || 'Taxable'));
+    if (!tkr || bucket === 'Emergency_Reserve' || mv <= 0) continue;
+
+    if (tkr.startsWith('CASH')) {
+      if (tkr === 'CASH_P4' || tkr === 'CASH_EMERG') continue;
+      const days = Math.max(0, parseFloat(h.daysHeld) || 0);
+      const yld = h.sweepYieldPct !== undefined ? parseFloat(h.sweepYieldPct) : null;
+      const lowYieldExplicit = yld !== null && !isNaN(yld) && yld < 0.01;
+      if (mv > 1000 && (days > 5 || lowYieldExplicit)) {
+        const key = `${acctId}::${tkr}`;
+        if (!cashByKey[key]) {
+          cashByKey[key] = { accountId: acctId, ticker: tkr, marketValueUsd: 0, maxDaysHeld: days, currentYieldPct: lowYieldExplicit ? Number((yld * 100).toFixed(2)) : 0 };
+        }
+        cashByKey[key].marketValueUsd += mv;
+        cashByKey[key].maxDaysHeld = Math.max(cashByKey[key].maxDaysHeld, days);
+      }
+      continue;
+    }
+
+    // Fee drag check (exempt IPS-approved tickers unless caller marks h.forceAudit)
+    const explicitEr = h.expenseRatio !== undefined ? parseFloat(h.expenseRatio) : (h.er !== undefined ? parseFloat(h.er) : NaN);
+    const estEr = !isNaN(explicitEr) ? explicitEr : (DEFAULT_ER_MAP[tkr] !== undefined ? DEFAULT_ER_MAP[tkr] : NaN);
+    const isPolicyExempt = policyApprovedTickers.has(tkr) && !h.forceFeeAudit;
+    if (!isNaN(estEr) && estEr > erThreshold && !isPolicyExempt && mv >= 100) {
+      const annualExcessFeeUsd = Number((mv * Math.max(0, estEr - 0.0005)).toFixed(2));
+      feeDragFlags.push({
+        accountId: acctId,
+        ticker: tkr,
+        taxBucket: bucket,
+        marketValueUsd: Number(mv.toFixed(2)),
+        expenseRatioBps: Number((estEr * 10000).toFixed(1)),
+        annualExcessFeeUsd,
+        note: `${tkr} (${(estEr * 100).toFixed(2)}% ER) exceeds 25 bps benchmark vs ~0.05% core ETF; estimate ~$${Math.round(annualExcessFeeUsd)}/yr excess fee.`
+      });
+    }
+
+    const eqCls = eqFn(tkr);
+    const targetMap = bucket === 'Taxable' ? taxableByEquivClass : qualAcctByEquivClass;
+    const groupKey = bucket === 'Taxable' ? eqCls : `${acctId}::${eqCls}`;
+    if (!targetMap[groupKey]) targetMap[groupKey] = { scope: bucket === 'Taxable' ? 'Taxable Household' : acctId, eqCls, tickers: {} };
+    targetMap[groupKey].tickers[tkr] = (targetMap[groupKey].tickers[tkr] || 0) + mv;
+  }
+
+  const indexOverlapFlags = [];
+  for (const grp of Object.values(taxableByEquivClass).concat(Object.values(qualAcctByEquivClass))) {
+    const tkrs = Object.keys(grp.tickers);
+    if (tkrs.length >= 2 && !activeLossSaleEquivClasses.has(grp.eqCls)) {
+      const totalOverlapUsd = Number(tkrs.reduce((s, k) => s + grp.tickers[k], 0).toFixed(2));
+      indexOverlapFlags.push({
+        scope: grp.scope,
+        equivalenceClass: grp.eqCls,
+        tickers: tkrs,
+        totalValueUsd: totalOverlapUsd,
+        note: `Duplicate exposure across ${tkrs.join(' + ')} (${grp.eqCls}) in ${grp.scope} with no active 61d harvest transition.`
+      });
+    }
+  }
+
+  for (const item of Object.values(cashByKey)) {
+    const curRate = item.currentYieldPct > 0 ? item.currentYieldPct / 100 : 0.0001;
+    const pickupUsd = Number((item.marketValueUsd * Math.max(0, 0.040 - curRate)).toFixed(2));
+    cashSweepYieldFlags.push({
+      accountId: item.accountId,
+      ticker: item.ticker,
+      marketValueUsd: Number(item.marketValueUsd.toFixed(2)),
+      maxDaysHeld: item.maxDaysHeld,
+      annualYieldPickupUsd: pickupUsd,
+      note: `$${Math.round(item.marketValueUsd).toLocaleString()} idle in ${item.accountId} (${item.ticker}, ${item.maxDaysHeld}d) vs 4.0% Treasury/MMF benchmark (~$${Math.round(pickupUsd)}/yr drag).`
+    });
+  }
+
+  const totalAnnualizedDragUsd = Number((
+    feeDragFlags.reduce((s, x) => s + x.annualExcessFeeUsd, 0) +
+    cashSweepYieldFlags.reduce((s, x) => s + x.annualYieldPickupUsd, 0)
+  ).toFixed(2));
+  const totalFlags = feeDragFlags.length + indexOverlapFlags.length + cashSweepYieldFlags.length;
+  const status = totalFlags === 0 ? 'CLEAN' : 'FINDINGS_DETECTED';
+  const summary = totalFlags === 0
+    ? 'Portfolio Hygiene Audit: CLEAN (0 fee-drag alerts >25 bps, 0 unexplained index overlaps, $0 stale low-yield cash).'
+    : `Portfolio Hygiene Audit: ${totalFlags} finding(s) (${feeDragFlags.length} fee drag, ${indexOverlapFlags.length} overlap, ${cashSweepYieldFlags.length} cash sweep) totaling ~$${Math.round(totalAnnualizedDragUsd).toLocaleString()}/yr avoidable drag.`;
+
+  return {
+    status,
+    totalFlags,
+    totalAnnualizedDragUsd,
+    feeDragFlags,
+    indexOverlapFlags,
+    cashSweepYieldFlags,
+    summary
+  };
 }
 
 
@@ -17160,6 +18103,199 @@ function renderConcentratedUnwindHtml(params) {
   return { html, plan, zeroPiiClean: Boolean(leakCheck.clean && plan.zeroPiiClean) };
 }
 
+/**
+ * LLM-13: Multi-Variable Tax-Cliff Trade-Off Grid Engine.
+ * Evaluates incremental $5k steps of Roth Conversion or LTCG Harvest across ordinary brackets,
+ * 0% LTCG headroom, 3.8% NIIT, ACA 400% FPL cliff, Medicare IRMAA tiers, Sec 199A QBI phaseout,
+ * and IRC Sec 86 Social Security provisional-income torpedo using official 2026/2027 tax packs.
+ */
+function evaluateTaxCliffTradeoffGrid(params) {
+  const p = params || {};
+  const hh = Object.assign({}, (typeof getEffectiveHouseholdConfig === 'function' ? getEffectiveHouseholdConfig() : {}), p.householdConfig || p.householdCfg || {});
+  const { yrInfo, resolvedTp, pack } = _resolvePackForPlanner(p, hh);
+  if (resolvedTp.paused && !p.taxPack) {
+    return {
+      status: 'PAUSED_MISSING_TAX_PACK',
+      taxPackPaused: true,
+      taxYear: yrInfo.activeTaxYear,
+      packId: resolvedTp.packId || 'MISSING',
+      warning: resolvedTp.bannerWarning || `Statutory tax pack missing for ${yrInfo.activeTaxYear}`,
+      rows: [],
+      frontierSummary: {},
+      summary: `Paused: Statutory Tax Pack for ${yrInfo.activeTaxYear} is not available yet.`
+    };
+  }
+
+  const status = String(p.filingStatus || hh.filingStatus || 'mfj').toLowerCase();
+  const stateCode = String(p.stateOfResidence || hh.stateOfResidence || 'TX').toUpperCase();
+  const actionMode = String(p.actionMode || 'ROTH_CONVERSION').trim().toUpperCase() === 'LTCG_HARVEST' ? 'LTCG_HARVEST' : 'ROTH_CONVERSION';
+  const baseOrdAgi = Math.max(0, parseFloat(p.projectedOrdinaryAgi !== undefined ? p.projectedOrdinaryAgi : (hh.projectedMagi || 80000)) || 0);
+  const taxExemptInt = Math.max(0, parseFloat(p.taxExemptInterest) || 0);
+  const ssGrossAnnual = Math.max(0, parseFloat(p.ssGrossAnnualBenefitUsd) || 0);
+  const enrolledAca = Boolean(p.enrolledInAcaMarketplace || p.enrolledInAcaPre65);
+  const isSstb = p.isSstb !== undefined ? Boolean(p.isSstb) : true;
+  const maxOwnerAge = Array.isArray(hh.investors) && hh.investors.length > 0
+    ? Math.max(...hh.investors.map(inv => inv.ageAtYearEnd || inv.age || 0))
+    : 52;
+  const irmaaGateActive = p.checkIrmaa !== undefined ? Boolean(p.checkIrmaa) : (maxOwnerAge >= 63);
+
+  const minUsd = Math.max(0, parseFloat(p.minUsd) || 0);
+  const maxUsd = Math.max(minUsd, parseFloat(p.maxUsd !== undefined ? p.maxUsd : 100000) || 100000);
+  const stepUsd = Math.max(1000, parseFloat(p.stepUsd) || 5000);
+
+  const stdDed = ((pack.standardDeduction && pack.standardDeduction[status]) || 32200) +
+    ((Array.isArray(hh.investors) ? hh.investors.filter(i => (i.ageAtYearEnd || i.age || 0) >= 65).length : 0) * ((pack.senior65AddOnPerPerson && pack.senior65AddOnPerPerson[status]) || 0));
+  const ordBrackets = (pack.ordinaryBrackets && pack.ordinaryBrackets[status]) || pack.ordinaryBrackets.mfj;
+  const ltcgBrackets = (pack.ltcgBrackets && pack.ltcgBrackets[status]) || pack.ltcgBrackets.mfj;
+  const zeroPctTop = (ltcgBrackets[0] && ltcgBrackets[0].upTo) || 98900;
+  const stateProf = (pack.states && pack.states[stateCode]) || { ordRate: 0, ltcgRate: 0 };
+  const niitThresh = (pack.niit && pack.niit.threshold && pack.niit.threshold[status]) || 250000;
+  const niitRateVal = (pack.niit && pack.niit.rate) || 0.038;
+  const qbiThresh = (pack.sec199A && pack.sec199A.threshold && pack.sec199A.threshold[status]) || 403500;
+  const qbiPhaseSpan = status === 'mfj' ? 150000 : 75000;
+  const aca400Ceiling = ((pack.cliffs && pack.cliffs.fpl100BaseConus) || 15650) * 4 +
+    Math.max(0, ((p.householdSize || (Array.isArray(hh.investors) ? hh.investors.length : 2)) - 1)) * ((pack.cliffs && pack.cliffs.fpl100PerAdditionalPerson) || 5500) * 4;
+  const irmaaTier1 = (pack.cliffs && pack.cliffs.irmaaTier1Magi && pack.cliffs.irmaaTier1Magi[status]) || 218000;
+  const ssBase1 = status === 'mfj' ? 32000 : 25000;
+  const ssBase2 = status === 'mfj' ? 44000 : 34000;
+
+  const _computeBracketTax = (ordTaxable, ltcgTaxable) => {
+    let ordTax = 0;
+    let prev = 0;
+    let topOrdRate = ordBrackets[0].rate;
+    for (const b of ordBrackets) {
+      const cap = (b.upTo === null || b.upTo === undefined) ? Infinity : b.upTo;
+      if (ordTaxable > prev) {
+        const slice = Math.min(ordTaxable, cap) - prev;
+        ordTax += slice * b.rate;
+        topOrdRate = b.rate;
+      }
+      prev = cap;
+      if (ordTaxable <= cap) break;
+    }
+    let cgTax = 0;
+    let cgPrev = ordTaxable;
+    let topCgRate = ltcgBrackets[0].rate;
+    const totalTaxable = ordTaxable + ltcgTaxable;
+    for (const b of ltcgBrackets) {
+      const cap = (b.upTo === null || b.upTo === undefined) ? Infinity : b.upTo;
+      if (totalTaxable > cgPrev && cap > cgPrev) {
+        const slice = Math.min(totalTaxable, cap) - cgPrev;
+        cgTax += Math.max(0, slice) * b.rate;
+        topCgRate = b.rate;
+        cgPrev = Math.min(totalTaxable, cap);
+      }
+      if (totalTaxable <= cap) break;
+    }
+    if (ltcgTaxable <= 0) {
+      topCgRate = ltcgBrackets.find(b => b.upTo === null || b.upTo === undefined || ordTaxable <= b.upTo).rate;
+    }
+    return { totalFedTax: ordTax + cgTax, topOrdRate, topCgRate };
+  };
+
+  const baseOrdTaxable = Math.max(0, baseOrdAgi - stdDed);
+  const baseTaxObj = _computeBracketTax(baseOrdTaxable, 0);
+  const baseAgiTotal = baseOrdAgi + taxExemptInt;
+  const baseNiit = Math.max(0, baseAgiTotal - niitThresh) * 0 * niitRateVal; // 0 investment income at base step
+
+  const rows = [];
+  for (let sAmt = minUsd; sAmt <= maxUsd && rows.length < 41; sAmt += stepUsd) {
+    const addedOrd = actionMode === 'ROTH_CONVERSION' ? sAmt : 0;
+    const addedCg = actionMode === 'LTCG_HARVEST' ? sAmt : 0;
+    const resAgi = baseOrdAgi + addedOrd + addedCg;
+    const ordTaxable = Math.max(0, baseOrdAgi + addedOrd - stdDed);
+    const cgTaxable = actionMode === 'LTCG_HARVEST'
+      ? Math.max(0, Math.min(addedCg, baseOrdAgi + addedCg - stdDed - ordTaxable))
+      : 0;
+    const resTaxable = Math.max(0, resAgi - stdDed);
+    const fedObj = _computeBracketTax(ordTaxable, cgTaxable);
+
+    const magiForNiit = resAgi + taxExemptInt;
+    const niitApplies = magiForNiit > niitThresh;
+    const niitTaxUsd = (actionMode === 'LTCG_HARVEST' && niitApplies)
+      ? Math.min(cgTaxable, Math.max(0, magiForNiit - niitThresh)) * niitRateVal
+      : 0;
+    const stateTaxUsd = (addedOrd * (stateProf.ordRate || 0)) + (cgTaxable * (stateProf.ltcgRate || 0));
+    const totalTaxAtStep = fedObj.totalFedTax + niitTaxUsd + stateTaxUsd;
+    const incrementalTaxUsd = Number(Math.max(0, totalTaxAtStep - baseTaxObj.totalFedTax - baseNiit).toFixed(2));
+    const effectiveStepTaxRate = sAmt > 0 ? Number(((incrementalTaxUsd / sAmt) * 100).toFixed(2)) : 0;
+
+    const zeroPctRoomRem = Math.max(0, zeroPctTop - resTaxable);
+    const acaBreached = (resAgi + taxExemptInt) > aca400Ceiling;
+    const irmaaBreached = (resAgi + taxExemptInt) > irmaaTier1;
+    const qbiZone = !isSstb
+      ? 'FULL_20PCT_NON_SSTB'
+      : (resTaxable <= qbiThresh ? 'BELOW_CLIFF_FULL_QBI' : (resTaxable < qbiThresh + qbiPhaseSpan ? 'PHASEOUT_ZONE' : 'PHASED_OUT'));
+    const provisionalInc = baseOrdAgi + addedOrd + addedCg + taxExemptInt + 0.5 * ssGrossAnnual;
+    const ssTorpedoActive = ssGrossAnnual > 0 && provisionalInc > ssBase1;
+
+    const cliffsCrossed = [];
+    if (resTaxable > zeroPctTop && baseOrdTaxable <= zeroPctTop) cliffsCrossed.push('0%_LTCG_CEILING');
+    if (acaBreached) cliffsCrossed.push(enrolledAca ? 'ACA_400_FPL_ACTIVE' : 'ACA_400_FPL_REF');
+    if (irmaaBreached) cliffsCrossed.push(irmaaGateActive ? 'IRMAA_TIER1_ACTIVE' : 'IRMAA_TIER1_REF');
+    if (qbiZone === 'PHASEOUT_ZONE') cliffsCrossed.push('SEC_199A_QBI_PHASEOUT');
+    if (niitApplies) cliffsCrossed.push('NIIT_3.8PCT');
+    if (ssTorpedoActive && provisionalInc <= ssBase2) cliffsCrossed.push('SEC_86_SS_50PCT_ZONE');
+    if (ssTorpedoActive && provisionalInc > ssBase2) cliffsCrossed.push('SEC_86_SS_85PCT_TORPEDO');
+
+    rows.push({
+      stepAmountUsd: sAmt,
+      resultingAgiUsd: Number(resAgi.toFixed(2)),
+      resultingTaxableIncomeUsd: Number(resTaxable.toFixed(2)),
+      marginalFedOrdRatePct: Number((fedObj.topOrdRate * 100).toFixed(1)),
+      marginalFedLtcgRatePct: Number((fedObj.topCgRate * 100).toFixed(1)),
+      stateRatePct: Number((((actionMode === 'ROTH_CONVERSION' ? stateProf.ordRate : stateProf.ltcgRate) || 0) * 100).toFixed(2)),
+      niitApplies,
+      incrementalTaxUsd,
+      effectiveStepTaxRatePct: effectiveStepTaxRate,
+      zeroPctLtcgRoomRemainingUsd: Number(zeroPctRoomRem.toFixed(2)),
+      aca400FplCeilingUsd: aca400Ceiling,
+      acaCliffBreached: acaBreached,
+      irmaaTier1CeilingUsd: irmaaTier1,
+      irmaaCliffBreached: irmaaBreached,
+      sec199AQbiZone: qbiZone,
+      ssTorpedoActive,
+      cliffsCrossed
+    });
+  }
+
+  const lastZeroLtcgRow = rows.slice().reverse().find(r => r.resultingTaxableIncomeUsd <= zeroPctTop) || rows[0];
+  const lastAcaSafeRow = rows.slice().reverse().find(r => !r.acaCliffBreached) || null;
+  const lastIrmaaSafeRow = rows.slice().reverse().find(r => !r.irmaaCliffBreached) || null;
+  const lastQbiFullRow = rows.slice().reverse().find(r => r.sec199AQbiZone === 'BELOW_CLIFF_FULL_QBI') || null;
+
+  const frontierSummary = {
+    actionMode,
+    taxYear: pack.taxYear,
+    packId: pack.packId,
+    maxZeroPctLtcgStepUsd: lastZeroLtcgRow ? lastZeroLtcgRow.stepAmountUsd : 0,
+    maxBeforeAcaCliffUsd: lastAcaSafeRow ? lastAcaSafeRow.stepAmountUsd : 0,
+    maxBeforeIrmaaTier1Usd: lastIrmaaSafeRow ? lastIrmaaSafeRow.stepAmountUsd : 0,
+    maxBeforeQbiPhaseoutUsd: lastQbiFullRow ? lastQbiFullRow.stepAmountUsd : 0,
+    aca400FplCeilingUsd: aca400Ceiling,
+    irmaaTier1CeilingUsd: irmaaTier1,
+    qbiThresholdUsd: qbiThresh,
+    zeroPctLtcgCeilingUsd: zeroPctTop
+  };
+
+  const summary = `Tax-Cliff Trade-Off Grid (${pack.packId} | ${actionMode}, $${stepUsd.toLocaleString()} steps from $${baseOrdAgi.toLocaleString()} AGI): max <= ACA 400% FPL ($${aca400Ceiling.toLocaleString()}) is $${frontierSummary.maxBeforeAcaCliffUsd.toLocaleString()}; max <= IRMAA T1 ($${irmaaTier1.toLocaleString()}) is $${frontierSummary.maxBeforeIrmaaTier1Usd.toLocaleString()}; max 0% LTCG room is $${frontierSummary.maxZeroPctLtcgStepUsd.toLocaleString()}.`;
+  return {
+    status: 'OK',
+    taxPackPaused: false,
+    taxYear: pack.taxYear,
+    packId: pack.packId,
+    actionMode,
+    filingStatus: status,
+    stateCode,
+    baseOrdinaryAgiUsd: baseOrdAgi,
+    stepUsd,
+    rowCount: rows.length,
+    rows,
+    frontierSummary,
+    summary
+  };
+}
+
 
 
 
@@ -18175,11 +19311,25 @@ function buildActionCockpitHtml(params) {
     const isDueWave = item.sourceType === 'STAGED_WAVE' && !isUpcomingWave;
     const canInlineTicket = !conductor.suppressExecutionCards && !isPlaced && !isUpcomingWave && !isDueWave && item.priority !== 'HOLD' && item.deployableCash > 0;
     const waveMenuLbl = typeof getMenuLabel === 'function' ? getMenuLabel('GET_WAVE_ORDERS', "Get today's wave orders") : "Get today's wave orders";
+    const cardConceptId = effectivePhase4Active && item.sourceType === 'STAGED_WAVE' ? 'staged_deployment' : (item.priority === 'HOLD' ? 'wash_sale' : 'five_tier_waterfall');
+    const cardConcept = typeof getConceptCardById === 'function' ? getConceptCardById(cardConceptId) : null;
+    const fadeState = typeof getConceptFadeState === 'function' ? getConceptFadeState(cardConceptId, { propsStore: p.props, useScriptProps: !__POS_UNIT_TEST_ISOLATION__ }) : { faded: false, viewCount: 0 };
+    const whyOneLine = safeProv || (cardConcept ? cardConcept.oneLiner : 'Keeps your portfolio aligned to written IPS target bands.');
+    const teachPanelHtml = cardConcept ? `
+      <details style="margin-top:4px; font-size:10.5px; color:#334155;" ontoggle="if(this.open){onConceptOpened('${esc(cardConceptId)}')}">
+        <summary style="cursor:pointer; color:#1d4ed8;">${fadeState.faded ? `Remind me (${esc(cardConcept.title)})` : `Why this trade? &mdash; ${esc(whyOneLine.slice(0, 72))}`}</summary>
+        <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:3px; padding:5px; margin-top:3px;">
+          <div><strong>1-Line Why:</strong> ${esc(whyOneLine)}</div>
+          <div style="margin-top:3px;"><strong>Teach me:</strong> ${esc(cardConcept.teachMe)}</div>
+          <div style="margin-top:3px; color:#475569;"><strong>Go deeper (${esc(cardConcept.ipsAndStatutoryRef)}):</strong> ${esc(cardConcept.deepDive)}</div>
+        </div>
+      </details>` : '';
     return `
       <div style="border:1px solid #d1d5db; border-left:4px solid ${item.priority === 'HOLD' ? '#c62828' : (isUpcomingWave ? '#64748b' : '#1b365d')}; border-radius:4px; padding:8px; margin-bottom:8px; background:#fff;">
         <div style="font-size:11.5px; font-weight:bold; color:#1b365d;">[${esc(item.priority)}] ${esc(friendlyLabel)} &bull; $${Number(item.deployableCash || 0).toFixed(0)}</div>
         <div style="font-size:11px; color:#374151; margin:3px 0;">${esc(safeTicker)} — ${esc(safeNote)}</div>
         ${safeProv ? `<div style="font-size:10.5px; color:#475569; background:#f8fafc; border-radius:3px; padding:3px 5px; margin:3px 0;">${esc(safeProv)}</div>` : ''}
+        ${teachPanelHtml}
         ${canInlineTicket
         ? `<div style="display:flex; gap:5px; margin-top:4px; flex-wrap:wrap;">
              <button onclick="previewBeginnerCard('${esc(safeAcct)}',${Number(item.deployableCash || 0)})" style="font-size:11px; padding:3px 7px; background:#0f766e; color:#fff; border:none; border-radius:3px; cursor:pointer;">Beginner Order Guide</button>
@@ -18258,6 +19408,17 @@ function buildActionCockpitHtml(params) {
   const wrongLotHtml = wrongLot.hasWrongLotAlert
     ? `<div style="background:#f4cccc; color:#990000; padding:8px; border-radius:4px; font-size:11.5px; margin-bottom:10px; font-weight:bold;">🚨 ${esc(wrongLot.summary)}</div>`
     : '';
+  const drawdownCoach = typeof evaluateDrawdownCoachingState === 'function'
+    ? evaluateDrawdownCoachingState({ accounts: accountsList, holdings: p.holdings, txns: txnsList, policyParams: policyParamsMap, householdConfig: p.householdConfig, asOfDate: p.asOfDate, ss })
+    : { active: false };
+  const drawdownHtml = drawdownCoach && drawdownCoach.active
+    ? `<div style="background:#eef2ff; border:1px solid #818cf8; border-left:5px solid #4338ca; border-radius:4px; padding:8px 10px; margin-bottom:8px;">
+         <div style="font-size:11.5px; font-weight:bold; color:#1e1b4b;">🛡️ IPS Drawdown Coach [${esc(drawdownCoach.severity)}]</div>
+         <div style="font-size:10.5px; color:#312e81; margin:3px 0;">${esc(drawdownCoach.ipsMandateSummary)}</div>
+         <div style="font-size:10px; color:#4338ca; margin-bottom:4px;">Analog: ${esc(drawdownCoach.historicalAnalog)}</div>
+         <button type="button" onclick="askAiDrawdownCoach()" style="font-size:10.5px; padding:3px 7px; background:#4338ca; color:#fff; border:none; border-radius:3px; cursor:pointer;">🤖 Ask AI Drawdown Coach</button>
+       </div>`
+    : '';
 
   const aiSettings = typeof resolveAiCopilotSettings === 'function'
     ? resolveAiCopilotSettings({ propsStore: p.props })
@@ -18315,10 +19476,11 @@ function buildActionCockpitHtml(params) {
         <details id="aiAdvDetails" style="margin-top:2px; font-size:10px; color:#475569;">
           <summary style="cursor:pointer;">Prompt preview box &amp; manual Ctrl+C fallback</summary>
           <textarea id="aiOut" rows="5" readonly placeholder="Click Copy above or switch privacy mode to preview the live prompt + HouseholdSnapshot v1 JSON here..." style="width:100%; box-sizing:border-box; font-size:10px; margin-top:3px; padding:4px;"></textarea>
-          <button type="button" onclick="openAiWorkspaceModal()" style="margin-top:4px; font-size:10px; padding:3px 6px; background:#1b365d; color:#fff; border:none; border-radius:3px; cursor:pointer; width:100%;">Open Full External Chat &amp; Local MCP Bridge (14 Tools)</button>
+          <button type="button" onclick="openAiWorkspaceModal()" style="margin-top:4px; font-size:10px; padding:3px 6px; background:#1b365d; color:#fff; border:none; border-radius:3px; cursor:pointer; width:100%;">Open Full External Chat &amp; Local MCP Bridge (15 Tools)</button>
         </details>
       </div>
 
+      ${drawdownHtml}
       <div style="background:${badgeBg}; color:${badgeFg}; padding:6px 10px; border-radius:4px; font-weight:bold; margin-bottom:5px; font-size:11px;">
         Health: ${esc(health.status)} [${esc(health.bannerBadge)}]
       </div>
@@ -18389,6 +19551,15 @@ function buildActionCockpitHtml(params) {
         var inp = document.getElementById('aiQuestionInput');
         if (inp) inp.value = q;
         copyAiContextPrompt();
+      }
+      function askAiDrawdownCoach() {
+        var q = 'Markets are volatile: walk me through drawdownCoach (my written IPS MAX_DRAWDOWN_TRIGGER, emergency reserve runway, rebalance band status, and allowed vs prohibited actions) in plain English.';
+        var inp = document.getElementById('aiQuestionInput');
+        if (inp) inp.value = q;
+        copyAiContextPrompt();
+      }
+      function onConceptOpened(cId) {
+        try { google.script.run.cockpitRecordConceptView(cId); } catch (e) { }
       }
       function openAiWorkspaceModal() { google.script.run.menuOpenAiCopilotWorkspace(); }
       function openAiSettingsModal() { google.script.run.menuOpenAiSettingsAndProfileModal(); }
@@ -18582,6 +19753,10 @@ function cockpitBuildOneClickAiCoachPrompt(userQuestion, privacyMode) {
 function cockpitParkAccountCashForWave(accountId) {
   const res = parkAccountCashIntoPhase4Wave({ accountId: String(accountId || '').trim() });
   return res.ok ? res.summary : (res.error || res.summary || 'Could not park cash.');
+}
+
+function cockpitRecordConceptView(conceptId) {
+  return typeof recordConceptViewed === 'function' ? recordConceptViewed(conceptId) : { conceptId, viewCount: 1, faded: false };
 }
 
 function aiSetDefaultPrivacyMode(privacyMode) {
@@ -18914,7 +20089,10 @@ function buildAiSettingsAndProfileHtml(params) {
             <label><strong>Spouse/Partner Age (blank if Single):</strong><br/>
               <input id="hhAge2" type="number" value="${esc(inv1.ageAtYearEnd || '')}" style="width:100%; padding:4px; box-sizing:border-box;" />
             </label>
-            <label style="display:flex; align-items:center; gap:5px; margin-top:16px; font-size:11.5px;">
+            <label><strong>Max Fractional Order ($ &mdash; 0 = uncapped, e.g. 5000):</strong><br/>
+              <input id="hhFracMaxUsd" type="number" placeholder="0 (unlimited) or 5000" value="${esc(hh.fractionalMaxOrderUsd || '')}" style="width:100%; padding:4px; box-sizing:border-box;" />
+            </label>
+            <label style="display:flex; align-items:center; gap:5px; margin-top:4px; font-size:11.5px;">
               <input id="hh401k" type="checkbox" ${inv0.coveredByWorkplacePlan || inv1.coveredByWorkplacePlan ? 'checked' : ''} /> Workplace 401(k) Covered
             </label>
           </div>
@@ -18943,6 +20121,7 @@ function buildAiSettingsAndProfileHtml(params) {
             annualSpendingNeedUsd: parseFloat(document.getElementById('hhSpend').value) || undefined,
             fiTargetBaseUsd: parseFloat(document.getElementById('hhFiBase').value) || undefined,
             outsideNetWorthUsd: parseFloat(document.getElementById('hhOutsideNw').value) || undefined,
+            fractionalMaxOrderUsd: parseFloat(document.getElementById('hhFracMaxUsd').value) || undefined,
             investors: inv
           }
         };
@@ -19887,7 +21066,17 @@ function runAllAcceptanceTests(headless) {
       _runIsolatedTest('T231', 'Wave A: Dashboard & Tab 07 Dynamic FI Formula Generation (Zero Hardcoded 3566000/4326000)', _testT231_WaveADashboardAndTab07DynamicFiRender),
       _runIsolatedTest('T232', 'Wave A: MCP Snapshot 2027 Tax Year Compatibility & fiAndOutsideContext Privacy Scrubbing', _testT232_WaveAMcpSnapshot2027AndOutsidePrivacy),
       _runIsolatedTest('T233', 'Wave A: Plain-English Glossary & Policy Resource Payloads Ready for MCP Resources', _testT233_WaveAResourcePayloadsGlossaryAndPolicy),
-      _runIsolatedTest('T234', 'v3.17.0 Wave A Release Gate (234 Core + 12 Ingestion = 246 Tests, 2026+2027 Tax Packs)', _testT234_V3170WaveAReleaseGate)
+      _runIsolatedTest('T234', 'v3.17.0 Wave A Release Gate (234 Core + 12 Ingestion = 246 Tests, 2026+2027 Tax Packs)', _testT234_V3170WaveAReleaseGate),
+      _runIsolatedTest('T235', 'Wave B: Concept Library v1 (>=40 Cards, Word Caps & 100% Registry Coverage)', _testT235_ConceptLibraryV1AndRegistryCoverage),
+      _runIsolatedTest('T236', 'Wave B: LLM-10 EngineResult Contract (15/15 Tools), FactRef Substitution & Numeric Grounding', _testT236_Llm10EngineResultFactRefAndGrounding),
+      _runIsolatedTest('T237', 'Wave B: LLM-11 3-Depth Explanations (<=25/<=120/<=400 Words), SpecID vs FIFO & Teach-Once Fade', _testT237_Llm11ThreeDepthAndTeachOnceFade),
+      _runIsolatedTest('T238', 'Wave B: Size-Gated Fractional Policy (FRACTIONAL_MAX_ORDER_USD Forces Whole-Share Limit > Cap)', _testT238_SizeGatedFractionalAndSettingsPolicy),
+      _runIsolatedTest('T239', 'Wave B: Dual-MCP Brain+Hands BrokerExecutionSpec Contract (Tickets & Waves)', _testT239_BrokerExecutionSpecDualMcpContract),
+      _runIsolatedTest('T240', 'Wave B: Truthifi-Style Portfolio Hygiene Audit (Fee Drag, Overlap, Sweep & Exempt AVDV)', _testT240_PortfolioHygieneAuditFeeOverlapSweep),
+      _runIsolatedTest('T241', 'Wave B: LLM-13 Multi-Variable Tax-Cliff Trade-Off Grid (2026/2027 & 2028 Fail-Closed)', _testT241_Llm13TaxCliffTradeoffGridEngine),
+      _runIsolatedTest('T242', 'Wave B: LLM-15 Deterministic Drawdown Coaching Mode, Today Banner & DRAWDOWN_COACH Prompt', _testT242_Llm15DrawdownCoachingModeAndCockpitUi),
+      _runIsolatedTest('T243', 'Wave B: CLIFF_PRESERVING Zero-PII & Schema Validation on Trade-Off Grid + BrokerExecutionSpec', _testT243_WaveBCliffPreservingPrivacyAudit),
+      _runIsolatedTest('T244', 'v3.18.0 Wave B Release Gate (244 Core + 12 Ingestion = 256 Tests, 15 Tools & 13 Contracts)', _testT244_V3180WaveBReleaseGate)
     ];
   } finally {
     __POS_UNIT_TEST_ISOLATION__ = false;
@@ -26656,8 +27845,8 @@ function _testT177_Feat23ConcentratedPositionUnwindAndStepUpHold() {
 
 function _testT178_Oss07TypedDomainContractsAndCoreRuntime() {
   const keys = Object.keys(DOMAIN_CONTRACT_REQUIRED_KEYS);
-  const reqContracts = ['Household', 'Account', 'Lot', 'Txn', 'Price', 'PolicyParams', 'TaxPack', 'Ticket', 'TicketBundle', 'PlannerResult', 'HouseholdSnapshot'];
-  const all11Present = reqContracts.every(k => keys.includes(k));
+  const reqContracts = ['Household', 'Account', 'Lot', 'Txn', 'Price', 'PolicyParams', 'TaxPack', 'Ticket', 'TicketBundle', 'PlannerResult', 'HouseholdSnapshot', 'EngineResult', 'BrokerExecutionSpec'];
+  const all13Present = reqContracts.every(k => keys.includes(k));
 
   const validAcct = validateDomainContract('Account', { accountId: 'ACCT-TAX-01', accountType: 'Taxable' });
   const badLot = validateDomainContract('Lot', { accountId: 'ACCT-TAX-01', ticker: 'VTI', shares: 'NAN' });
@@ -26666,8 +27855,8 @@ function _testT178_Oss07TypedDomainContractsAndCoreRuntime() {
   const bundle = rt.generateTickets({ asOfDate: '2026-12-17', depositAmount: 3500 });
   const golden = evaluateArchetypeGoldenScenario({ asOfDate: '2026-12-17', depositAmount: 3500 });
 
-  const passed = all11Present &&
-    keys.length === 11 &&
+  const passed = all13Present &&
+    keys.length === 13 &&
     validAcct.valid === true &&
     badLot.valid === false &&
     badLot.errors.length >= 2 &&
@@ -28522,7 +29711,7 @@ function _testT213_V3140ReleaseGate() {
   const toolSpecs = getPortfolioOsCopilotToolSpecs();
   const passed = isSemverAtLeast(CONFIG.VERSION, '3.16.0') &&
     CONFIG.SCHEMA_VERSION === 3 &&
-    toolSpecs.length === 14 &&
+    toolSpecs.length === 15 &&
     typeof buildAiCopilotPromptPack === 'function' &&
     typeof exportAiProjectKnowledgeBundle === 'function' &&
     typeof aiRefreshWorkspacePacks === 'function' &&
@@ -28713,15 +29902,15 @@ function _testT219_Llm05EngineRegistryAndGeminiSchemaParity() {
   const allGeminiSafe = schemaChecks.every(c => c.valid);
   const sheetNames = new Set(copilotSpecs.map(s => s.name));
   const regNames = new Set(reg.map(t => t.name));
-  const parityOk = sheetNames.size === 14 && regNames.size === 14 && [...regNames].every(n => sheetNames.has(n));
+  const parityOk = sheetNames.size === 15 && regNames.size === 15 && [...regNames].every(n => sheetNames.has(n));
   const zeroStage = reg.every(t => t.kind === 'read');
 
   const legacyAlias = getPortfolioOsRegistryEntry('pos_get_next_steps');
   const stageExec = executePortfolioOsCopilotTool('stage_park_cash_for_wave', { accountId: 'ACCT-TAX-01', reason: 'Removed' }, { accounts: CONFIG.DEFAULT_ACCOUNTS });
 
-  const passed = reg.length === 14 &&
-    readTools.length === 14 &&
-    sheetTools.length === 14 &&
+  const passed = reg.length === 15 &&
+    readTools.length === 15 &&
+    sheetTools.length === 15 &&
     zeroStage &&
     parityOk &&
     allGeminiSafe &&
@@ -28755,10 +29944,10 @@ function _testT220_Llm06PromptCachingAndTelemetryLogging() {
   const p1 = buildAiCopilotPromptPack({ accounts: dtAccounts, holdings: dtHoldings, txns: dtTxns, asOfDate: '2026-11-29', userQuestion: 'Check cash' });
   const p2 = buildAiCopilotPromptPack({ accounts: dtAccounts, holdings: dtHoldings, txns: dtTxns, asOfDate: '2026-11-29', userQuestion: 'Check cash' });
 
-  const passed = dateSafeCount === 14 && p1.promptText === p2.promptText && p1.ok;
+  const passed = dateSafeCount === 15 && p1.promptText === p2.promptText && p1.ok;
   return {
     id: 'T220',
-    name: 'LLM-06: Prompt Determinism & Date-Safe JSON Across All 14 Canonical Read Tools',
+    name: 'LLM-06: Prompt Determinism & Date-Safe JSON Across All 15 Canonical Read Tools',
     passed,
     expected: 'DateSafeTools=14/14, DeterministicPrompt=true',
     actual: `DateSafeTools=${dateSafeCount}/14, Deterministic=${p1.promptText === p2.promptText}`
@@ -28917,8 +30106,8 @@ function _testT225_AgentUiModelPresetsNoScaleAndRehydration() {
 function _testT226_V3150ReleaseGate() {
   const hash = computeCanonicalConfigHash();
   const passed = isSemverAtLeast(CONFIG.VERSION, '3.16.0') &&
-    getPortfolioOsEngineRegistry().length === 14 &&
-    buildMcpToolSpecsFromRegistry().length === 14 &&
+    getPortfolioOsEngineRegistry().length === 15 &&
+    buildMcpToolSpecsFromRegistry().length === 15 &&
     typeof runPortfolioOsAiCopilotTurn === 'undefined' &&
     typeof aiRefreshWorkspacePacks === 'function' &&
     typeof buildHouseholdSnapshot === 'function' &&
@@ -29267,7 +30456,7 @@ function _testT234_V3170WaveAReleaseGate() {
     v26.valid && v27.valid &&
     typeof resolveHouseholdFiAndOutsideContext === 'function' &&
     typeof autoExportLatestHouseholdSnapshotToDrive === 'function' &&
-    getPortfolioOsEngineRegistry().length === 14 &&
+    getPortfolioOsEngineRegistry().length === 15 &&
     /^[0-9a-f]{64}$/.test(hash);
   return {
     id: 'T234',
@@ -29275,6 +30464,318 @@ function _testT234_V3170WaveAReleaseGate() {
     passed,
     expected: 'VERSION>=3.17.0, 2026+2027TaxPacksValid=true, FI+DriveAutoExport=true, 64-hex Hash',
     actual: `v${CONFIG.VERSION}, TP=${v26.valid}/${v27.valid}, Reg=${getPortfolioOsEngineRegistry().length}, SHA=${hash.slice(0, 8)}`
+  };
+}
+
+function _testT235_ConceptLibraryV1AndRegistryCoverage() {
+  const lib = typeof getConceptLibrary === 'function' ? getConceptLibrary() : null;
+  const reg = getPortfolioOsEngineRegistry();
+  const cardChecks = lib && Array.isArray(lib.cards) ? lib.cards.map(c => validateConceptLibraryCard(c)) : [];
+  const allCardsValid = cardChecks.length >= 40 && cardChecks.every(r => r.valid);
+  const regConceptIds = new Set();
+  reg.forEach(t => (t.conceptIds || []).forEach(cId => regConceptIds.add(cId)));
+  const missingConceptIds = [...regConceptIds].filter(cId => !getConceptCardById(cId));
+  const washHits = searchConceptLibrary('wash', 5);
+  const passed = Boolean(lib && lib.count >= 40 && allCardsValid && missingConceptIds.length === 0 && washHits.length >= 1);
+  return {
+    id: 'T235',
+    name: 'Wave B: Concept Library v1 (>=40 Cards, Word Caps & 100% Registry Coverage)',
+    passed,
+    expected: 'Cards>=40, AllValid=true, MissingRegistryConceptIds=0, SearchHits>=1',
+    actual: `Count=${lib ? lib.count : 0}, Valid=${allCardsValid}, Missing=${missingConceptIds.join(',') || '0'}, WashHits=${washHits.length}`
+  };
+}
+
+function _testT236_Llm10EngineResultFactRefAndGrounding() {
+  const reg = getPortfolioOsEngineRegistry();
+  const rc = { accounts: CONFIG.DEFAULT_ACCOUNTS, holdings: [_mockHolding('ACCT-TAX-01', 'Taxable', 'VTI', 'EQ_US_CORE', 50000, 45000, 400)], txns: [], prices: CONFIG.REFERENCE_PRICES, asOfDate: '2026-11-30' };
+  let validCount = 0;
+  for (const entry of reg) {
+    const out = executePortfolioOsCopilotTool(entry.name, { asOfDate: '2026-11-30', amountUsd: 3500, annualSpendingNeedUsd: 90000 }, rc);
+    const val = validateDomainContract('EngineResult', out);
+    if (val.valid && Array.isArray(out.facts) && Array.isArray(out.ruleTrail) && Array.isArray(out.conceptIds)) {
+      validCount++;
+    }
+  }
+  const facts = [
+    { id: 'lock.VTI.until', label: 'Unlock date', value: '2026-12-31', formatted: '2026-12-31' },
+    { id: 'order.VTI.shares', label: 'Shares', value: 14, formatted: '14 sh' },
+    { id: 'order.VTI.limit', label: 'Limit', value: 340.50, formatted: '$340.50' }
+  ];
+  const refRender = renderFactRefsInText('Buy {{fact:order.VTI.shares}} VTI at {{fact:order.VTI.limit}} after {{fact:lock.VTI.until}}.', facts);
+  const okGround = verifyAnswerNumericGrounding(refRender.text, facts);
+  const badGround = verifyAnswerNumericGrounding('Buy 99 sh VTI at $99,999.00 on 2029-05-05.', facts);
+  const unresolvedGround = verifyAnswerNumericGrounding('Check {{fact:missing.id}} now.', facts);
+  const passed = validCount === 15 &&
+    refRender.allResolved &&
+    refRender.text.includes('14 sh') &&
+    okGround.grounded === true &&
+    badGround.grounded === false &&
+    badGround.ungroundedTokens.length >= 2 &&
+    unresolvedGround.grounded === false;
+  return {
+    id: 'T236',
+    name: 'Wave B: LLM-10 EngineResult Contract (15/15 Tools), FactRef Substitution & Numeric Grounding',
+    passed,
+    expected: 'EngineResult=15/15, FactRefResolved=true, GroundedOk=true, HallucinatedCaught=true',
+    actual: `Env=${validCount}/15, RefOk=${refRender.allResolved}, GroundOk=${okGround.grounded}, BadCaught=${!badGround.grounded}(${badGround.ungroundedTokens.length})`
+  };
+}
+
+function _testT237_Llm11ThreeDepthAndTeachOnceFade() {
+  const lots = [
+    Object.assign(_mockHolding('ACCT-TAX-01', 'Taxable', 'VTI', 'EQ_US_CORE', 34000, 20000, 900), { lotId: 'LOT_OLD', shares: 100, price: 340, costBasisPerShare: 200, acquisitionDate: '2022-01-10' }),
+    Object.assign(_mockHolding('ACCT-TAX-01', 'Taxable', 'VTI', 'EQ_US_CORE', 34000, 35000, 120), { lotId: 'LOT_NEW', shares: 100, price: 340, costBasisPerShare: 350, acquisitionDate: '2026-07-01' })
+  ];
+  const exp = buildThreeDepthTradeExplanation(
+    { action: 'SELL', accountId: 'ACCT-TAX-01', ticker: 'VTI', shares: 20, limitPrice: 340.00, orderDollars: 6800, slotGap: 5000, reason: 'SpecID Sale' },
+    { holdings: lots, txns: [], targetAccount: { accountId: 'ACCT-TAX-01', taxBucket: 'Taxable' } }
+  );
+  const propsStore = {};
+  const s0 = getConceptFadeState('specid_before_t1', { propsStore, useScriptProps: false });
+  recordConceptViewed('specid_before_t1', { propsStore, useScriptProps: false });
+  recordConceptViewed('specid_before_t1', { propsStore, useScriptProps: false });
+  const s2 = getConceptFadeState('specid_before_t1', { propsStore, useScriptProps: false });
+  recordConceptViewed('specid_before_t1', { propsStore, useScriptProps: false });
+  const s3 = getConceptFadeState('specid_before_t1', { propsStore, useScriptProps: false });
+
+  const passed = Boolean(
+    exp &&
+    exp.wordCounts.oneLineWhy > 0 && exp.wordCounts.oneLineWhy <= 25 &&
+    exp.wordCounts.teachMe > 0 && exp.wordCounts.teachMe <= 120 &&
+    exp.wordCounts.goDeeper > 0 && exp.wordCounts.goDeeper <= 400 &&
+    exp.goDeeper.includes('LOT_OLD') && exp.goDeeper.includes('LOT_NEW') &&
+    s0.faded === false && s2.faded === false && s3.faded === true && s3.viewCount === 3
+  );
+  return {
+    id: 'T237',
+    name: 'Wave B: LLM-11 3-Depth Explanations (<=25/<=120/<=400 Words), SpecID vs FIFO & Teach-Once Fade',
+    passed,
+    expected: 'Caps<=25/120/400=true, WorkedLots=true, FadeAt3Views=true',
+    actual: `Words=${exp.wordCounts.oneLineWhy}/${exp.wordCounts.teachMe}/${exp.wordCounts.goDeeper}, Fade=${s0.faded}->${s2.faded}->${s3.faded}`
+  };
+}
+
+function _testT238_SizeGatedFractionalAndSettingsPolicy() {
+  const fidAcct = { accountId: 'ACCT-TAX-02', custodian: 'Fidelity', taxBucket: 'Taxable', fractionalSupported: true, phase0Cleared: true };
+  const holdings = [
+    _mockHolding('ACCT-TAX-02', 'Taxable', 'VXUS', 'EQ_INTL_CORE', 10000, 10000, 400),
+    _mockHolding('ACCT-TRAD-01', 'Tax-Deferred', 'SCHR', 'FI_TREAS', 100000, 100000, 400)
+  ];
+  const smallTkt = generateInlineCockpitOrderTicket({
+    accountId: 'ACCT-TAX-02', deployableCash: 2500, accounts: [fidAcct], holdings, txns: [], prices: CONFIG.REFERENCE_PRICES,
+    policyParams: { FRACTIONAL_MAX_ORDER_USD: 5000, PHASE4_ACTIVE: false }
+  });
+  const largeTkt = generateInlineCockpitOrderTicket({
+    accountId: 'ACCT-TAX-02', deployableCash: 8000, accounts: [fidAcct], holdings, txns: [], prices: CONFIG.REFERENCE_PRICES,
+    policyParams: { FRACTIONAL_MAX_ORDER_USD: 5000, PHASE4_ACTIVE: false }
+  });
+  const allWholeLarge = largeTkt.orders.length > 0 && largeTkt.orders.every(o => Math.abs(o.shares - Math.round(o.shares)) < 1e-6);
+  const valSettings = validatePolicyAndHouseholdUpdates({ FRACTIONAL_MAX_ORDER_USD: 5000 }, { fractionalMaxOrderUsd: 5000 });
+  const badSettings = validatePolicyAndHouseholdUpdates({ FRACTIONAL_MAX_ORDER_USD: -10 }, {});
+
+  const passed = smallTkt.effectiveFractional === true &&
+    largeTkt.effectiveFractional === false &&
+    largeTkt.fractionalPolicy && largeTkt.fractionalPolicy.sizeGatedToWholeShare === true &&
+    allWholeLarge &&
+    valSettings.ok && !badSettings.ok;
+  return {
+    id: 'T238',
+    name: 'Wave B: Size-Gated Fractional Policy (FRACTIONAL_MAX_ORDER_USD Forces Whole-Share Limit > Cap)',
+    passed,
+    expected: 'SmallFrac=true, LargeWholeGated=true, AllWholeLarge=true, SettingsValid=true',
+    actual: `SmallFrac=${smallTkt.effectiveFractional}, LargeFrac=${largeTkt.effectiveFractional}(Gated=${largeTkt.fractionalPolicy && largeTkt.fractionalPolicy.sizeGatedToWholeShare}), Whole=${allWholeLarge}`
+  };
+}
+
+function _testT239_BrokerExecutionSpecDualMcpContract() {
+  const buyRes = executePortfolioOsCopilotTool('preview_buy_tickets', { accountId: 'ACCT-TAX-01', deployableCash: 4000 }, {
+    accounts: CONFIG.DEFAULT_ACCOUNTS,
+    holdings: [_mockHolding('ACCT-TAX-01', 'Taxable', 'VTI', 'EQ_US_CORE', 50000, 45000, 400)],
+    txns: [],
+    prices: CONFIG.REFERENCE_PRICES
+  });
+  const waveRes = executePortfolioOsCopilotTool('preview_staged_waves', { waveNumber: 1, asOfDate: '2026-11-16' }, {
+    accounts: CONFIG.DEFAULT_ACCOUNTS,
+    holdings: buildSyntheticDemoHouseholdFixture().lots,
+    txns: [],
+    prices: CONFIG.REFERENCE_PRICES
+  });
+  const buySpecs = Array.isArray(buyRes.brokerExecutionSpec) ? buyRes.brokerExecutionSpec : [];
+  const buyValid = buySpecs.length >= 1 && buySpecs.every(sp => validateDomainContract('BrokerExecutionSpec', sp).valid && sp.orderType === 'LIMIT' && sp.taxLotMethod === 'SPECIFIC_LOT' && sp.humanApprovalRequired === true && sp.ticketSha256);
+  const waveSpecs = Array.isArray(waveRes.brokerExecutionSpec) ? waveRes.brokerExecutionSpec : [];
+  const waveValid = waveSpecs.every(sp => validateDomainContract('BrokerExecutionSpec', sp).valid && sp.humanApprovalRequired === true);
+
+  const passed = buyValid && waveValid;
+  return {
+    id: 'T239',
+    name: 'Wave B: Dual-MCP Brain+Hands BrokerExecutionSpec Contract (Tickets & Waves)',
+    passed,
+    expected: 'BuySpecs>=1(Valid+LIMIT+SPECIFIC_LOT+HumanApproval)=true, WaveSpecsValid=true',
+    actual: `BuySpecs=${buySpecs.length}(Valid=${buyValid}), WaveSpecs=${waveSpecs.length}(Valid=${waveValid})`
+  };
+}
+
+function _testT240_PortfolioHygieneAuditFeeOverlapSweep() {
+  const holdings = [
+    _mockHolding('ACCT-TAX-02', 'Taxable', 'AVDV', 'EQ_INTL_SCV', 35000, 30000, 400),
+    _mockHolding('ACCT-TAX-01', 'Taxable', 'VTI', 'EQ_US_CORE', 60000, 50000, 400),
+    _mockHolding('ACCT-TAX-02', 'Taxable', 'ITOT', 'EQ_US_CORE', 20000, 18000, 400),
+    Object.assign(_mockHolding('ACCT-TRAD-01', 'Tax-Deferred', 'LEGACY_MF_HIGH_ER', 'EX_LEGACY', 40000, 30000, 800), { expenseRatio: 0.0075 }),
+    Object.assign(_mockHolding('ACCT-TAX-01', 'Taxable', 'CASH_CONTRIB', 'CASH_CONTRIB', 5000, 5000, 20), { sweepYieldPct: 0.0001 })
+  ];
+  const audit = evaluatePortfolioHygieneAudit({ accounts: CONFIG.DEFAULT_ACCOUNTS, holdings, txns: [], policyParams: {} });
+  const avdvNotFlagged = !audit.feeDragFlags.some(f => f.ticker === 'AVDV');
+  const legacyFlagged = audit.feeDragFlags.some(f => f.ticker === 'LEGACY_MF_HIGH_ER' && f.annualExcessFeeUsd > 200);
+  const overlapFlagged = audit.indexOverlapFlags.some(o => o.tickers.includes('VTI') && o.tickers.includes('ITOT'));
+  const cashFlagged = audit.cashSweepYieldFlags.some(c => c.accountId === 'ACCT-TAX-01' && c.annualYieldPickupUsd > 150);
+
+  const rebTool = executePortfolioOsCopilotTool('check_rebalance', {}, { accounts: CONFIG.DEFAULT_ACCOUNTS, holdings, txns: [] });
+  const snap = buildHouseholdSnapshot({ accounts: CONFIG.DEFAULT_ACCOUNTS, holdings, txns: [] });
+  const wired = Boolean(rebTool && rebTool.hygieneAudit && snap.precomputedDigest && snap.precomputedDigest.portfolioHygieneAudit);
+
+  const passed = audit.status === 'FINDINGS_DETECTED' && avdvNotFlagged && legacyFlagged && overlapFlagged && cashFlagged && wired;
+  return {
+    id: 'T240',
+    name: 'Wave B: Truthifi-Style Portfolio Hygiene Audit (Fee Drag, Overlap, Sweep & Exempt AVDV)',
+    passed,
+    expected: 'AvdvExempt=true, LegacyFeeFlag=true, OverlapFlag=true, SweepFlag=true, Tool+SnapWired=true',
+    actual: `AvdvOk=${avdvNotFlagged}, Fee=${legacyFlagged}, Overlap=${overlapFlagged}, Cash=${cashFlagged}, Wired=${wired}`
+  };
+}
+
+function _testT241_Llm13TaxCliffTradeoffGridEngine() {
+  const g26 = evaluateTaxCliffTradeoffGrid({
+    taxYear: 2026,
+    filingStatus: 'mfj',
+    projectedOrdinaryAgi: 55000,
+    minUsd: 0,
+    maxUsd: 60000,
+    stepUsd: 5000,
+    enrolledInAcaMarketplace: true,
+    isSstb: true
+  });
+  const g27 = evaluateTaxCliffTradeoffGrid({
+    taxYear: 2027,
+    filingStatus: 'mfj',
+    projectedOrdinaryAgi: 55000,
+    minUsd: 0,
+    maxUsd: 60000,
+    stepUsd: 5000,
+    enrolledInAcaMarketplace: true
+  });
+  const g28 = evaluateTaxCliffTradeoffGrid({ taxYear: 2028, projectedOrdinaryAgi: 55000 });
+  const toolOut = executePortfolioOsCopilotTool('plan_tax_cliff_tradeoff_grid', { actionMode: 'ROTH_CONVERSION', projectedOrdinaryAgi: 60000, maxUsd: 50000, stepUsd: 5000, enrolledInAcaMarketplace: true }, { accounts: CONFIG.DEFAULT_ACCOUNTS, holdings: [], txns: [] });
+
+  const passed = g26.status === 'OK' && g26.rowCount === 13 &&
+    g26.frontierSummary.aca400FplCeilingUsd === 84600 &&
+    g26.frontierSummary.maxBeforeAcaCliffUsd === 25000 &&
+    g27.status === 'OK' && g27.packId === 'US-2027.v1' &&
+    g27.frontierSummary.maxBeforeAcaCliffUsd === 30000 &&
+    g28.status === 'PAUSED_MISSING_TAX_PACK' && g28.taxPackPaused === true &&
+    toolOut && toolOut.contractType === 'EngineResult' && toolOut.engine === 'plan_tax_cliff_tradeoff_grid';
+  return {
+    id: 'T241',
+    name: 'Wave B: LLM-13 Multi-Variable Tax-Cliff Trade-Off Grid (2026/2027 & 2028 Fail-Closed)',
+    passed,
+    expected: '2026MaxACA=25000, 2027MaxACA=30000, 2028Paused=true, ToolEnvelopeOk=true',
+    actual: `2026ACA=${g26.frontierSummary.maxBeforeAcaCliffUsd}, 2027ACA=${g27.frontierSummary.maxBeforeAcaCliffUsd}, 2028Paused=${g28.taxPackPaused}`
+  };
+}
+
+function _testT242_Llm15DrawdownCoachingModeAndCockpitUi() {
+  const holdings = [
+    _mockHolding('ACCT-EMERG-01', 'Emergency_Reserve', 'CASH_EMERG', 'CASH_EMERG', 150000, 150000, 365),
+    _mockHolding('ACCT-TAX-01', 'Taxable', 'CASH_CONTRIB', 'CASH_CONTRIB', 4000, 4000, 3),
+    _mockHolding('ACCT-TAX-01', 'Taxable', 'VTI', 'EQ_US_CORE', 350000, 450000, 500),
+    _mockHolding('ACCT-TRAD-01', 'Tax-Deferred', 'SCHR', 'FI_TREAS', 150000, 150000, 500)
+  ];
+  const calm = evaluateDrawdownCoachingState({ accounts: CONFIG.DEFAULT_ACCOUNTS, holdings, simulatedDrawdownPct: -0.03, householdConfig: { annualSpendingNeedUsd: 100000 } });
+  const stress22 = evaluateDrawdownCoachingState({ accounts: CONFIG.DEFAULT_ACCOUNTS, holdings, simulatedDrawdownPct: -0.22, householdConfig: { annualSpendingNeedUsd: 100000 } });
+  const written36 = evaluateDrawdownCoachingState({ accounts: CONFIG.DEFAULT_ACCOUNTS, holdings, simulatedDrawdownPct: -0.36, householdConfig: { annualSpendingNeedUsd: 100000 } });
+  const cockpitView = buildActionCockpitHtml({
+    accounts: CONFIG.DEFAULT_ACCOUNTS,
+    holdings,
+    txns: [],
+    policyParams: { PHASE4_ACTIVE: false },
+    props: {}
+  });
+  const ddPack = buildAiCopilotPromptPack({
+    mode: 'DRAWDOWN_COACH',
+    privacyMode: 'CLIFF_PRESERVING',
+    accounts: CONFIG.DEFAULT_ACCOUNTS,
+    holdings,
+    txns: [],
+    asOfDate: '2026-11-30'
+  });
+
+  const passed = calm.active === false &&
+    stress22.active === true && stress22.emergencyRunwayMonths === 18 && stress22.historicalAnalog.includes('2022') &&
+    written36.breachWrittenTrigger === true && written36.severity === 'WRITTEN_REVIEW_TRIGGERED' &&
+    cockpitView.html.includes('IPS Drawdown Coach') &&
+    cockpitView.html.includes('Why this trade?') &&
+    ddPack.ok && ddPack.zeroPiiClean && Boolean(ddPack.snapshot.drawdownCoach && ddPack.snapshot.drawdownCoach.active);
+  return {
+    id: 'T242',
+    name: 'Wave B: LLM-15 Deterministic Drawdown Coaching Mode, Today Banner & DRAWDOWN_COACH Prompt',
+    passed,
+    expected: 'Calm=false, Stress22=true(18mo/2022), Written36=true, CockpitBanner+Why=true, PromptClean=true',
+    actual: `Calm=${calm.active}, Stress22=${stress22.active}(${stress22.emergencyRunwayMonths}mo), CockpitDd=${cockpitView.html.includes('IPS Drawdown Coach')}`
+  };
+}
+
+function _testT243_WaveBCliffPreservingPrivacyAudit() {
+  const realId = 'FID' + '-BRK-' + '42';
+  const accts = [{ accountId: realId, accountName: 'Fidelity Taxable Brokerage', custodian: 'Fidelity', accountNumber: '...' + '4242', owner: 'Pat', taxBucket: 'Taxable', phase0Cleared: true, fractionalSupported: true }];
+  const holdings = [
+    _mockHolding(realId, 'Taxable', 'CASH_CONTRIB', 'CASH_CONTRIB', 8000, 8000, 10),
+    _mockHolding(realId, 'Taxable', 'VTI', 'EQ_US_CORE', 50000, 48000, 400)
+  ];
+  const buyCliff = executePortfolioOsCopilotTool('preview_buy_tickets', { accountId: 'ACCT-TAX-01', deployableCash: 8000 }, {
+    privacyMode: 'CLIFF_PRESERVING', accounts: accts, holdings, txns: [], policyParams: { FRACTIONAL_MAX_ORDER_USD: 5000 }
+  });
+  const gridCliff = executePortfolioOsCopilotTool('plan_tax_cliff_tradeoff_grid', { actionMode: 'ROTH_CONVERSION', maxUsd: 40000, stepUsd: 5000 }, {
+    privacyMode: 'CLIFF_PRESERVING', accounts: accts, holdings, txns: []
+  });
+  const txtBuy = JSON.stringify(buyCliff);
+  const txtGrid = JSON.stringify(gridCliff);
+  const piiBuy = scanForPiiLeaks(txtBuy);
+  const sfxBuy = scanForNonSyntheticAccountSuffixes(txtBuy);
+  const piiGrid = scanForPiiLeaks(txtGrid);
+
+  const passed = !txtBuy.includes(realId) &&
+    txtBuy.includes('ACCT-TAX-01') &&
+    piiBuy.clean && sfxBuy.clean && piiGrid.clean &&
+    buyCliff.contractType === 'EngineResult' && gridCliff.contractType === 'EngineResult';
+  return {
+    id: 'T243',
+    name: 'Wave B: CLIFF_PRESERVING Zero-PII & Schema Validation on Trade-Off Grid + BrokerExecutionSpec',
+    passed,
+    expected: 'MasksRealId=true, ZeroPII=true, SuffixClean=true, EngineResult=true',
+    actual: `Masked=${!txtBuy.includes(realId)}, PiiBuy=${piiBuy.clean}, SfxBuy=${sfxBuy.clean}, PiiGrid=${piiGrid.clean}`
+  };
+}
+
+function _testT244_V3180WaveBReleaseGate() {
+  const hash = computeCanonicalConfigHash();
+  const lib = typeof getConceptLibrary === 'function' ? getConceptLibrary() : null;
+  const passed = isSemverAtLeast(CONFIG.VERSION, '3.18.0') &&
+    getPortfolioOsEngineRegistry().length === 15 &&
+    Object.keys(DOMAIN_CONTRACT_REQUIRED_KEYS).length === 13 &&
+    Boolean(lib && lib.count >= 40) &&
+    typeof resolveEffectiveFractionalSupport === 'function' &&
+    typeof buildBrokerExecutionSpecs === 'function' &&
+    typeof evaluatePortfolioHygieneAudit === 'function' &&
+    typeof evaluateTaxCliffTradeoffGrid === 'function' &&
+    typeof evaluateDrawdownCoachingState === 'function' &&
+    typeof verifyAnswerNumericGrounding === 'function' &&
+    /^[0-9a-f]{64}$/.test(hash);
+  return {
+    id: 'T244',
+    name: 'v3.18.0 Wave B Release Gate (244 Core + 12 Ingestion = 256 Tests, 15 Tools & 13 Contracts)',
+    passed,
+    expected: 'VERSION>=3.18.0, Tools=15, Contracts=13, Concepts>=40, WaveBFnsLoaded=true',
+    actual: `v${CONFIG.VERSION}, Tools=${getPortfolioOsEngineRegistry().length}, Contracts=${Object.keys(DOMAIN_CONTRACT_REQUIRED_KEYS).length}, Concepts=${lib ? lib.count : 0}`
   };
 }
 
@@ -35328,6 +36829,14 @@ function computeStagedWaveExecutionPlan(params) {
   else if (safeModeBlocked) modeStr = 'SAFE_MODE_PAUSED (Staging Disabled in Autopilot)';
   else if (renderState === 'FUTURE_PREVIEW') modeStr = 'PRO_FORMA_PREVIEW — NOT FOR EXECUTION (Simulated Prior Unfinished Waves)';
 
+  const brokerExecutionSpec = typeof buildBrokerExecutionSpecs === 'function'
+    ? buildBrokerExecutionSpecs(executableOrders, {
+      accounts,
+      ticketSha256: safetyCheck && safetyCheck.ticketHash ? safetyCheck.ticketHash : 'UNSIGNED_NO_HASH',
+      safetyPassed: Boolean(safetyCheck && safetyCheck.passed)
+    })
+    : [];
+
   return {
     selectedWave: targetWave,
     nextDueWave: statusEval.nextDueWave,
@@ -35353,6 +36862,7 @@ function computeStagedWaveExecutionPlan(params) {
     unreconciledSales30d,
     unreconciledNotice,
     safetyCheck,
+    brokerExecutionSpec,
     allSteps: prepSteps.concat(orderSteps),
     totalBondDollars: ticketBonds,
     totalEquityDollars: ticketEquities,
@@ -35464,8 +36974,11 @@ function _buildSingleWaveTickets(waveNum, holdings, accounts, txns, explicitPric
     return `${reg.custodian} \u2014 ${acctSuffix(acctId)} (${rawDesc})`;
   };
 
-  const isFractionalAcct = (acctId) => {
+  const isFractionalAcct = (acctId, orderDollars) => {
     const reg = (accounts || []).find(a => a.accountId === acctId);
+    if (typeof resolveEffectiveFractionalSupport === 'function') {
+      return resolveEffectiveFractionalSupport(reg || { accountId: acctId }, orderDollars || 0, policyParams).effectiveFractional;
+    }
     if (reg && reg.fractionalSupported !== undefined) return Boolean(reg.fractionalSupported);
     const custProf = getCustodianProfile(reg || acctId);
     return Boolean(custProf && custProf.supportsFractionalEtf);
@@ -35596,7 +37109,7 @@ function _buildSingleWaveTickets(waveNum, holdings, accounts, txns, explicitPric
 
     const px = pxObj.price;
     const { limitPx, collarBps, maxSpreadDollars, spreadStatus } = getLimitCollar(tkr, px);
-    const frac = isFractionalAcct(acctId);
+    const frac = isFractionalAcct(acctId, alloc);
     const sfx = acctSuffix(acctId);
     const isFi = slotId.startsWith('FI_');
 
@@ -35681,6 +37194,9 @@ function _buildSingleWaveTickets(waveNum, holdings, accounts, txns, explicitPric
     stepObj.whyThisOrder = typeof explainOrderDecisionPlainEnglish === 'function'
       ? explainOrderDecisionPlainEnglish(stepObj, { holdings: hList, txns })
       : '';
+    stepObj.explanation3Depth = typeof buildThreeDepthTradeExplanation === 'function'
+      ? buildThreeDepthTradeExplanation(stepObj, { holdings: hList, txns })
+      : null;
     orderSteps.push(stepObj);
     return stepObj;
   };
@@ -35857,7 +37373,7 @@ function _buildSingleWaveTickets(waveNum, holdings, accounts, txns, explicitPric
       .filter(h => h.accountId === taxDcaId && h.slotId === 'CASH_P4')
       .reduce((s, h) => s + (h.marketValue || 0), 0);
     if (dcaCashP4 >= 50) {
-      _pushGapProportionalTaxableBuys(taxDcaId, dcaCashP4, hList, pushBuyOrder, 'Gap-Proportional Phase 4 Completion', accounts);
+      _pushGapProportionalTaxableBuys(taxDcaId, dcaCashP4, hList, pushBuyOrder, 'Gap-Proportional Phase 4 Completion', accounts, policyParams);
     }
   } else if (waveNum >= 4 && waveNum <= 8) {
     const remTranches = 9 - waveNum; // Wave 4->5, Wave 5->4, Wave 6->3, Wave 7->2, Wave 8->1
@@ -35896,7 +37412,8 @@ function _buildSingleWaveTickets(waveNum, holdings, accounts, txns, explicitPric
         hList,
         pushBuyOrder,
         `Taxable Tranche ${6 - remTranches} of 5 (1/${remTranches} of CASH_P4)`,
-        accounts
+        accounts,
+        policyParams
       );
     }
 
@@ -35948,7 +37465,7 @@ function _buildSingleWaveTickets(waveNum, holdings, accounts, txns, explicitPric
 /**
  * Gap-Proportional Taxable Order Allocator with Limit-Collar-Safe Whole-Share Greedy Top-Up
  */
-function _pushGapProportionalTaxableBuys(acctId, budgetDollars, hList, pushBuyOrderFn, noteLabel, accountsList) {
+function _pushGapProportionalTaxableBuys(acctId, budgetDollars, hList, pushBuyOrderFn, noteLabel, accountsList, policyParams) {
   const totalInvestable = _calculateTotalInvestable(hList);
   const vTax = _calculateBucketValue(hList, 'Taxable');
   const vTrad = _calculateBucketValue(hList, 'Tax-Deferred');
@@ -35986,12 +37503,14 @@ function _pushGapProportionalTaxableBuys(acctId, budgetDollars, hList, pushBuyOr
     }
   }
 
-  // L7: Resolve fractional capability from registered account / CUSTODIAN_PROFILES (not hardcoded FID- prefix)
+  // L7 + Wave B Size Gate: Resolve fractional capability from registered account + FRACTIONAL_MAX_ORDER_USD
   const regAcct = (accountsList || CONFIG.DEFAULT_ACCOUNTS || []).find(a => a.accountId === acctId);
   const custProf = getCustodianProfile(regAcct || acctId);
-  const isFrac = regAcct && regAcct.fractionalSupported !== undefined
-    ? Boolean(regAcct.fractionalSupported)
-    : Boolean(custProf && custProf.supportsFractionalEtf);
+  const isFrac = (typeof resolveEffectiveFractionalSupport === 'function')
+    ? resolveEffectiveFractionalSupport(regAcct || { accountId: acctId }, cappedBudgetDollars, policyParams).effectiveFractional
+    : (regAcct && regAcct.fractionalSupported !== undefined
+      ? Boolean(regAcct.fractionalSupported)
+      : Boolean(custProf && custProf.supportsFractionalEtf));
   if (!isFrac && createdLegs.length > 0) {
     let remTrancheCents = Math.max(0, budgetCents - reservedSumCents);
     let toppedUp = true;
@@ -39670,7 +41189,9 @@ const DOMAIN_CONTRACT_REQUIRED_KEYS = Object.freeze({
   Ticket: ['accountId', 'ticker', 'shares', 'limitPrice'],
   TicketBundle: ['asOfDate', 'orders', 'totalAllocated', 'residualCash', 'ticketSha256'],
   PlannerResult: ['status', 'summary'],
-  HouseholdSnapshot: ['contractVersion', 'schema', 'asOf', 'exportedAt', 'snapshotHash', 'privacyMode', 'household', 'accounts', 'conductor', 'holdingsSummary']
+  HouseholdSnapshot: ['contractVersion', 'schema', 'asOf', 'exportedAt', 'snapshotHash', 'privacyMode', 'household', 'accounts', 'conductor', 'holdingsSummary'],
+  EngineResult: ['contractType', 'engine', 'engineVersion', 'asOf', 'status', 'facts', 'ruleTrail', 'conceptIds'],
+  BrokerExecutionSpec: ['specVersion', 'custodian', 'accountId', 'symbol', 'action', 'quantity', 'orderType', 'limitPrice', 'ticketSha256', 'humanApprovalRequired']
 });
 
 /**
@@ -39716,6 +41237,16 @@ function validateDomainContract(entityType, value) {
   }
   if (entityType === 'TaxPack' && value.taxYear !== undefined && !Number.isFinite(Number(value.taxYear))) {
     errors.push('TaxPack.taxYear must be finite numeric');
+  }
+  if (entityType === 'EngineResult') {
+    if (value.facts !== undefined && !Array.isArray(value.facts)) errors.push('EngineResult.facts must be an array');
+    if (value.ruleTrail !== undefined && !Array.isArray(value.ruleTrail)) errors.push('EngineResult.ruleTrail must be an array');
+    if (value.conceptIds !== undefined && !Array.isArray(value.conceptIds)) errors.push('EngineResult.conceptIds must be an array');
+  }
+  if (entityType === 'BrokerExecutionSpec') {
+    if (value.quantity !== undefined && !Number.isFinite(Number(value.quantity))) errors.push('BrokerExecutionSpec.quantity must be finite numeric');
+    if (value.limitPrice !== undefined && !Number.isFinite(Number(value.limitPrice))) errors.push('BrokerExecutionSpec.limitPrice must be finite numeric');
+    if (value.humanApprovalRequired !== true) errors.push('BrokerExecutionSpec.humanApprovalRequired must be strict true');
   }
   return {
     valid: errors.length === 0,
@@ -40699,7 +42230,6 @@ function buildHouseholdSnapshotWithLocalMap(params) {
       }
     } catch (e) { }
   }
-
   if (typeof computePendingSalesRealizedGlPreview === 'function') {
     try {
       const pendingSales = computePendingSalesRealizedGlPreview({ ss, holdings, txns, accounts, maxDays: 30 });
@@ -40719,6 +42249,14 @@ function buildHouseholdSnapshotWithLocalMap(params) {
       }
     } catch (e) { }
   }
+  if (typeof evaluatePortfolioHygieneAudit === 'function') {
+    try {
+      precomputedDigest.portfolioHygieneAudit = evaluatePortfolioHygieneAudit({ accounts, holdings, txns, policyParams, archetypeId: (householdConfig && householdConfig.archetypeId) || '' });
+    } catch (e) { }
+  }
+  const realDrawdownCoach = typeof evaluateDrawdownCoachingState === 'function'
+    ? evaluateDrawdownCoachingState({ accounts, holdings, txns, policyParams, householdConfig, asOfDate, ss })
+    : { active: false, severity: 'CALM', drawdownPct: 0 };
 
   const fiOut = typeof resolveHouseholdFiAndOutsideContext === 'function'
     ? resolveHouseholdFiAndOutsideContext({ householdConfig, policyParams, ss })
@@ -40755,6 +42293,7 @@ function buildHouseholdSnapshotWithLocalMap(params) {
     policyParams: safePolicyParams,
     menuLabels,
     conductor,
+    drawdownCoach: isFullHousehold ? realDrawdownCoach : mapAcctIds(realDrawdownCoach),
     holdingsSummary: {
       lotCount: sLots.length,
       totalMarketValueUsd: Number(totalInvMv.toFixed(2)),
@@ -40876,6 +42415,7 @@ function buildAiCopilotPromptPack(params) {
     WHAT_IF_SCENARIO: cleanQuestion
       ? `Evaluate this household What-If question strictly within Portfolio OS ${built.policyLabel} rules: "${cleanQuestion}". Show tax-bucket location effects (${built.taxableSharePhrase}), and which Portfolio OS planner/menu tab to verify in the live sheet.`
       : 'Ask me 3 clarifying questions about the financial scenario I am considering (bonus lump sum, sabbatical/ACA cliff, W-2 switchover, Roth conversion, or pre-59.5 withdrawal), then map the exact Portfolio OS tabs to run it.',
+    DRAWDOWN_COACH: 'Coach me calmly using `drawdownCoach` (written IPS MAX_DRAWDOWN_TRIGGER, emergency reserve runway, historical stress analog, and rebalance band status) without ever suggesting off-policy panic equity sales.',
     RECONCILE_CSV_1099B: 'Help me diagnose and cleanly resolve a custodian CSV share mismatch or 1099-B / Form 8949 reconciliation difference using the Today panel Paste-CSV drawer, Import dropped brokerage lot CSVs, or Annual 1099-B & CPA tax pack without losing § 1091(d) wash-sale adjustments.'
   };
   if (built.hasPartner || mode === 'SPOUSE_SUMMARY') {
@@ -42133,6 +43673,296 @@ function buildMobileCheckInWebPageHtml(params) {
   };
 }
 
+/**
+ * LLM-10: Substitutes `{{fact:<id>}}` references deterministically from an EngineResult.facts[] list or lookup map.
+ */
+function renderFactRefsInText(templateText, factsOrMap) {
+  const txt = String(templateText === undefined || templateText === null ? '' : templateText);
+  const lookup = {};
+  if (Array.isArray(factsOrMap)) {
+    for (const f of factsOrMap) {
+      if (f && f.id) {
+        lookup[String(f.id)] = (f.formatted !== undefined && f.formatted !== null && String(f.formatted) !== '')
+          ? String(f.formatted)
+          : String(f.value !== undefined && f.value !== null ? f.value : '');
+      }
+    }
+  } else if (factsOrMap && typeof factsOrMap === 'object') {
+    for (const [k, v] of Object.entries(factsOrMap)) {
+      if (v && typeof v === 'object' && v.value !== undefined) {
+        lookup[k] = (v.formatted !== undefined && String(v.formatted) !== '') ? String(v.formatted) : String(v.value);
+      } else if (v !== undefined && v !== null) {
+        lookup[k] = String(v);
+      }
+    }
+  }
+  const resolvedFactIds = [];
+  const unresolvedFactIds = [];
+  const rendered = txt.replace(/\{\{\s*fact\s*:\s*([A-Za-z0-9_.-]+)\s*\}\}/g, (full, fId) => {
+    if (Object.prototype.hasOwnProperty.call(lookup, fId)) {
+      resolvedFactIds.push(fId);
+      return lookup[fId];
+    }
+    unresolvedFactIds.push(fId);
+    return full;
+  });
+  return {
+    text: rendered,
+    resolvedFactIds,
+    unresolvedFactIds,
+    allResolved: unresolvedFactIds.length === 0
+  };
+}
+
+function _collectKnownGroundingValues(factsOrSnapshot, depth, seen) {
+  const numSet = new Set();
+  const strSet = new Set();
+  const addNum = (n) => {
+    if (!isFinite(n)) return;
+    const abs = Math.abs(n);
+    numSet.add(Number(abs.toFixed(4)).toString());
+    numSet.add(abs.toFixed(2));
+    numSet.add(String(Math.round(abs)));
+  };
+  const walk = (val, d) => {
+    if (val === null || val === undefined || d > 7) return;
+    if (typeof val === 'number') {
+      addNum(val);
+      return;
+    }
+    if (typeof val === 'string') {
+      const s = val.trim();
+      if (!s) return;
+      if (/^\d{4}-\d{2}-\d{2}/.test(s)) strSet.add(s.slice(0, 10));
+      const nums = s.match(/-?\d[\d,]*(?:\.\d+)?/g) || [];
+      for (const raw of nums) {
+        const cleaned = raw.replace(/,/g, '');
+        if (/^\d{4}-\d{2}-\d{2}/.test(cleaned)) continue;
+        const parsed = parseFloat(cleaned);
+        if (!isNaN(parsed)) addNum(parsed);
+      }
+      return;
+    }
+    if (typeof val !== 'object') return;
+    if (seen.has(val)) return;
+    seen.add(val);
+    if (Array.isArray(val)) {
+      for (let i = 0; i < Math.min(val.length, 300); i++) walk(val[i], d + 1);
+      return;
+    }
+    for (const k of Object.keys(val)) {
+      walk(val[k], d + 1);
+    }
+  };
+  walk(factsOrSnapshot, depth || 0);
+  return { numSet, strSet };
+}
+
+/**
+ * LLM-10: Verifies prose dollar amounts, share quantities, dates, and `{{fact:...}}` tags
+ * against deterministic engine facts / snapshot values so hallucinated figures are caught before display.
+ */
+function verifyAnswerNumericGrounding(answerText, factsOrSnapshot) {
+  const raw = String(answerText || '');
+  const refCheck = Array.isArray(factsOrSnapshot)
+    ? renderFactRefsInText(raw, factsOrSnapshot)
+    : (factsOrSnapshot && Array.isArray(factsOrSnapshot.facts)
+      ? renderFactRefsInText(raw, factsOrSnapshot.facts)
+      : renderFactRefsInText(raw, factsOrSnapshot || {}));
+  const txt = refCheck.text;
+  const { numSet, strSet } = _collectKnownGroundingValues(factsOrSnapshot || {}, 0, new Set());
+  // Exempt well-known static statutory section/tax-year constants that may appear in educational explanations
+  [0, 1, 2, 3, 4, 5, 10, 15, 20, 30, 31, 60, 61, 63, 65, 70, 73, 75, 85, 86, 100, 121, 199, 219, 223, 246, 365, 400, 401, 402, 403, 408, 414, 415, 457, 1012, 1014, 1091, 2000, 2008, 2022, 2026, 2027, 6654, 8949].forEach(c => numSet.add(String(c)));
+
+  const checkedTokens = [];
+  const ungroundedTokens = [];
+  const _checkNumTok = (tokStr) => {
+    const clean = tokStr.replace(/[$,sh\s]/gi, '');
+    const n = parseFloat(clean);
+    if (isNaN(n)) return;
+    checkedTokens.push(tokStr);
+    const abs = Math.abs(n);
+    const hit = numSet.has(Number(abs.toFixed(4)).toString()) || numSet.has(abs.toFixed(2)) || numSet.has(String(Math.round(abs)));
+    if (!hit) ungroundedTokens.push(tokStr);
+  };
+
+  const dollarMatches = txt.match(/\$[0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]+)?|\$[0-9]+(?:\.[0-9]+)?/g) || [];
+  dollarMatches.forEach(_checkNumTok);
+
+  const shareMatches = txt.match(/\b\d+(?:\.\d+)?\s*(?:sh|shares)\b/gi) || [];
+  shareMatches.forEach(m => _checkNumTok(m.replace(/\s*(?:sh|shares)/gi, '')));
+
+  const dateMatches = txt.match(/\b(?:19|20)\d{2}-\d{2}-\d{2}\b/g) || [];
+  for (const dt of dateMatches) {
+    checkedTokens.push(dt);
+    if (!strSet.has(dt)) ungroundedTokens.push(dt);
+  }
+
+  const grounded = refCheck.allResolved && ungroundedTokens.length === 0;
+  return {
+    grounded,
+    renderedText: txt,
+    resolvedFactIds: refCheck.resolvedFactIds,
+    unresolvedFactIds: refCheck.unresolvedFactIds,
+    ungroundedTokens,
+    checkedTokens,
+    retryPromptHint: grounded
+      ? ''
+      : `Rewrite without invented numbers/dates; cite exact {{fact:...}} values from facts[]. Unverified: ${refCheck.unresolvedFactIds.concat(ungroundedTokens).join(', ')}`
+  };
+}
+
+/**
+ * LLM-11: Teach-Once, Then Fade — persists per-concept open counts in ScriptProperties.CONCEPT_VIEW_COUNTS_JSON.
+ */
+function _readConceptViewMap(options) {
+  const o = options || {};
+  const key = (CONFIG.INGESTION && CONFIG.INGESTION.SCRIPT_PROPS && CONFIG.INGESTION.SCRIPT_PROPS.CONCEPT_VIEW_COUNTS_JSON) || 'CONCEPT_VIEW_COUNTS_JSON';
+  let raw = '';
+  if (o.propsStore && o.propsStore[key] !== undefined) {
+    raw = String(o.propsStore[key] || '');
+  } else if (!__POS_UNIT_TEST_ISOLATION__ && o.useScriptProps !== false && typeof PropertiesService !== 'undefined') {
+    try { raw = String(PropertiesService.getScriptProperties().getProperty(key) || ''); } catch (e) { raw = ''; }
+  }
+  let parsed = {};
+  if (raw) {
+    try { parsed = JSON.parse(raw) || {}; } catch (e) { parsed = {}; }
+  }
+  return { key, map: (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {} };
+}
+
+function getConceptFadeState(conceptId, options) {
+  const id = String(conceptId || '').trim().toLowerCase();
+  const { map } = _readConceptViewMap(options);
+  const count = Math.max(0, parseInt(map[id], 10) || 0);
+  const threshold = (options && parseInt(options.fadeAfter, 10)) || 3;
+  return {
+    conceptId: id,
+    viewCount: count,
+    faded: count >= threshold,
+    fadeThreshold: threshold
+  };
+}
+
+function recordConceptViewed(conceptId, options) {
+  const o = options || {};
+  const id = String(conceptId || '').trim().toLowerCase();
+  const { key, map } = _readConceptViewMap(o);
+  const nextCount = (parseInt(map[id], 10) || 0) + 1;
+  map[id] = nextCount;
+  const serialized = JSON.stringify(map);
+  if (o.propsStore && typeof o.propsStore === 'object') {
+    o.propsStore[key] = serialized;
+  } else if (!__POS_UNIT_TEST_ISOLATION__ && o.useScriptProps !== false && typeof PropertiesService !== 'undefined') {
+    try { PropertiesService.getScriptProperties().setProperty(key, serialized); } catch (e) { }
+  }
+  const threshold = (o && parseInt(o.fadeAfter, 10)) || 3;
+  return {
+    conceptId: id,
+    viewCount: nextCount,
+    faded: nextCount >= threshold,
+    fadeThreshold: threshold
+  };
+}
+
+/**
+ * LLM-15: Deterministic Drawdown Coaching Mode grounded in written IPS MAX_DRAWDOWN_TRIGGER,
+ * rebalance bands, Emergency Reserve cash runway, and closest historical crisis analog.
+ */
+function evaluateDrawdownCoachingState(params) {
+  const p = params || {};
+  const accounts = Array.isArray(p.accounts) ? p.accounts : [];
+  const holdings = Array.isArray(p.holdings) ? p.holdings : [];
+  const policyParams = p.policyParams || {};
+  const hh = p.householdConfig || (typeof getEffectiveHouseholdConfig === 'function' ? getEffectiveHouseholdConfig() : CONFIG.HOUSEHOLD_CONFIG) || {};
+  const maxTrigger = typeof getPolicyParam === 'function'
+    ? parseFloat(getPolicyParam(policyParams, 'MAX_DRAWDOWN_TRIGGER', -0.35))
+    : -0.35;
+
+  let invMv = 0;
+  let invBasis = 0;
+  let emergCash = 0;
+  for (const h of holdings) {
+    if (!h) continue;
+    const mv = Math.max(0, parseFloat(h.marketValue) || 0);
+    const cb = Math.max(0, parseFloat(h.costBasis) || mv);
+    const b = typeof normalizeTaxBucket === 'function' ? normalizeTaxBucket(h.taxBucket || 'Taxable') : (h.taxBucket || 'Taxable');
+    const tkr = String(h.ticker || '').toUpperCase();
+    if (b === 'Emergency_Reserve' || tkr === 'CASH_EMERG') {
+      emergCash += mv;
+    } else if (!tkr.startsWith('CASH')) {
+      invMv += mv;
+      invBasis += cb;
+    }
+  }
+  const peakRef = Math.max(invMv, parseFloat(p.peakPortfolioUsd) || 0, invBasis);
+  let drawdownPct = 0;
+  if (p.simulatedDrawdownPct !== undefined && !isNaN(parseFloat(p.simulatedDrawdownPct))) {
+    drawdownPct = parseFloat(p.simulatedDrawdownPct);
+  } else if (peakRef > 0 && invMv < peakRef) {
+    drawdownPct = (invMv - peakRef) / peakRef;
+  }
+  drawdownPct = Number(Math.min(0, drawdownPct).toFixed(4));
+
+  let bandStatus = 'IN_BAND';
+  let bandBreachedLow = false;
+  if (holdings.length > 0 && typeof evaluateQuarterlyRebalance === 'function') {
+    try {
+      const reb = evaluateQuarterlyRebalance(holdings, accounts, { policyParams, ss: p.ss });
+      if (reb) {
+        bandStatus = reb.bandStatus || reb.status || 'IN_BAND';
+        const eqWt = parseFloat(reb.equityWeight);
+        const tgtEq = parseFloat(typeof getPolicyParam === 'function' ? getPolicyParam(policyParams, 'TARGET_EQUITY_WT', 0.70) : 0.70);
+        const absBand = parseFloat(typeof getPolicyParam === 'function' ? getPolicyParam(policyParams, 'ABS_ASSET_CLASS_BAND', 0.05) : 0.05);
+        if (!isNaN(eqWt) && eqWt < (tgtEq - absBand)) bandBreachedLow = true;
+      }
+    } catch (e) { }
+  }
+
+  const annualSpend = Math.max(12000, parseFloat(hh.annualSpendingNeedUsd) || 96000);
+  const emergencyRunwayMonths = Number(((emergCash / annualSpend) * 12).toFixed(1));
+  const absDd = Math.abs(drawdownPct);
+  let historicalAnalog = 'Mild Correction (-10% to -15%) — Keep steady monthly cash deployment';
+  if (absDd >= 0.30) {
+    historicalAnalog = '2008 Global Financial Crisis / Severe Stress (-30% to -45% portfolio analog) — Conduct written IPS review & zero panic equity selling';
+  } else if (absDd >= 0.18) {
+    historicalAnalog = '2022 Inflation/Rate Shock or 2000 Dot-Com Analog (-18% to -30%) — Harvest taxable losses cleanly via partner ETFs & rebalance in Qualified';
+  }
+
+  const breachWrittenTrigger = drawdownPct <= maxTrigger;
+  const active = Boolean(absDd >= 0.10 || bandBreachedLow || breachWrittenTrigger);
+  const severity = breachWrittenTrigger ? 'WRITTEN_REVIEW_TRIGGERED' : (absDd >= 0.18 ? 'ELEVATED_COACHING' : (active ? 'MODERATE_COACHING' : 'CALM'));
+
+  const ipsMandateSummary = active
+    ? `Drawdown is ${(drawdownPct * 100).toFixed(1)}% vs your written IPS review trigger (${(maxTrigger * 100).toFixed(1)}%). Band: ${bandStatus}. Emergency runway: ${emergencyRunwayMonths} months ($${Math.round(emergCash).toLocaleString()}). Hold course—deploy arriving cash into underweight equities and rebalance tax-free inside Qualified accounts first.`
+    : `Markets calm (${(drawdownPct * 100).toFixed(1)}% vs ${(maxTrigger * 100).toFixed(1)}% IPS review trigger). Stay on normal monthly & dividend cadence.`;
+
+  return {
+    active,
+    severity,
+    drawdownPct: Number((drawdownPct * 100).toFixed(2)),
+    drawdownRatio: drawdownPct,
+    ipsMaxDrawdownTriggerPct: Number((maxTrigger * 100).toFixed(1)),
+    breachWrittenTrigger,
+    bandStatus,
+    bandBreachedLow,
+    emergencyReserveUsd: Number(emergCash.toFixed(2)),
+    emergencyRunwayMonths,
+    historicalAnalog,
+    ipsMandateSummary,
+    allowedPolicyActions: [
+      'Direct monthly CASH_CONTRIB & CASH_SETTLE dividends into underweight equity ETFs per 5-Tier Waterfall',
+      'Execute zero-tax Qualified account bond-to-equity swaps inside IRA/401(k)/HSA if equity weight breaches lower band',
+      'Harvest qualifying > -5% taxable losses via Primary/Secondary Partners while honoring 61-day Wash-Sale Firewall'
+    ],
+    prohibitedPanicActions: [
+      'Never panic-liquidate core equities into cash outside written IPS bands',
+      'Never enable automatic DRIP or turn off SpecID lot selection during volatile sessions'
+    ],
+    conceptIds: ['drawdown_coaching', 'rebalance_bands', 'crisis_stress_test']
+  };
+}
+
 
 // ==================== 13_AiAgentCopilot.js ====================
 /**
@@ -42292,7 +44122,8 @@ function validatePolicyAndHouseholdUpdates(polUpdates, hhUpdates) {
     EMERGENCY_RESERVE_FLOOR: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100000000) ? { ok: true, value: v } : { ok: false, error: 'EMERGENCY_RESERVE_FLOOR must be a finite number >= 0.' },
     FI_TARGET_LEAN_USD: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 500000000) ? { ok: true, value: v } : { ok: false, error: 'FI_TARGET_LEAN_USD must be a finite number >= 0.' },
     FI_TARGET_BASE_USD: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 500000000) ? { ok: true, value: v } : { ok: false, error: 'FI_TARGET_BASE_USD must be a finite number >= 0.' },
-    FI_TARGET_BENCHMARK_USD: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 500000000) ? { ok: true, value: v } : { ok: false, error: 'FI_TARGET_BENCHMARK_USD must be a finite number >= 0.' }
+    FI_TARGET_BENCHMARK_USD: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 500000000) ? { ok: true, value: v } : { ok: false, error: 'FI_TARGET_BENCHMARK_USD must be a finite number >= 0.' },
+    FRACTIONAL_MAX_ORDER_USD: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 10000000) ? { ok: true, value: v } : { ok: false, error: 'FRACTIONAL_MAX_ORDER_USD must be a finite number >= 0.' }
   };
 
   const HH_RULES = {
@@ -42329,7 +44160,8 @@ function validatePolicyAndHouseholdUpdates(polUpdates, hhUpdates) {
     annualSpendingNeedUsd: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100000000) ? { ok: true, value: v } : { ok: false, error: 'annualSpendingNeedUsd must be a finite number >= 0.' },
     fiTargetBaseUsd: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 500000000) ? { ok: true, value: v } : { ok: false, error: 'fiTargetBaseUsd must be a finite number >= 0.' },
     outsideNetWorthUsd: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 500000000) ? { ok: true, value: v } : { ok: false, error: 'outsideNetWorthUsd must be a finite number >= 0.' },
-    monthlySurplusTargetUsd: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 10000000) ? { ok: true, value: v } : { ok: false, error: 'monthlySurplusTargetUsd must be a finite number >= 0.' }
+    monthlySurplusTargetUsd: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 10000000) ? { ok: true, value: v } : { ok: false, error: 'monthlySurplusTargetUsd must be a finite number >= 0.' },
+    fractionalMaxOrderUsd: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 10000000) ? { ok: true, value: v } : { ok: false, error: 'fractionalMaxOrderUsd must be a finite number >= 0.' }
   };
 
   for (const [k, rawVal] of Object.entries(pol)) {
@@ -42422,7 +44254,11 @@ function executePortfolioOsCopilotTool(rawToolName, rawArgs, ctx) {
   if (reg && reg.entry && reg.entry.kind === 'stage') {
     return { error: `Read-only engine registry: ${rawToolName} is not supported.` };
   }
-  const result = _executePortfolioOsCopilotToolCore(rawToolName, rawArgs, c);
+  const result = attachEngineResultEnvelope(
+    reg && reg.canonicalName ? reg.canonicalName : rawToolName,
+    _executePortfolioOsCopilotToolCore(rawToolName, rawArgs, c),
+    _buildCopilotRuntimeContext(c)
+  );
   if (!result || typeof result !== 'object' || !isCliff) {
     return result;
   }
@@ -42570,9 +44406,9 @@ function _executePortfolioOsCopilotToolCore(rawToolName, rawArgs, ctx) {
         : null;
       const targetAcct = String(args.accountId || '').trim() || (rc.accounts.find(a => a && a.taxBucket === 'Taxable') || {}).accountId || 'ACCT-TAX-02';
       const ticket = typeof generateInlineCockpitOrderTicket === 'function'
-        ? generateInlineCockpitOrderTicket({ accountId: targetAcct, deployableCash: amt, accounts: rc.accounts, holdings: rc.holdings, txns: rc.txns, prices: rc.prices, policyParams: rc.policyParams, archetypeId: (rc.householdConfig && rc.householdConfig.archetypeId) || (rc.policyParams && (rc.policyParams.PORTFOLIO_ARCHETYPE || rc.policyParams.ARCHETYPE_ID)) || undefined, isPhase4Active: rc.isPhase4Active, ss: rc.ss })
+        ? generateInlineCockpitOrderTicket({ accountId: targetAcct, deployableCash: amt, accounts: rc.accounts, holdings: rc.holdings, txns: rc.txns, prices: rc.prices, policyParams: rc.policyParams, householdCfg: rc.householdConfig, archetypeId: (rc.householdConfig && rc.householdConfig.archetypeId) || (rc.policyParams && (rc.policyParams.PORTFOLIO_ARCHETYPE || rc.policyParams.ARCHETYPE_ID)) || undefined, isPhase4Active: rc.isPhase4Active, ss: rc.ss })
         : null;
-      return Object.assign({ savingsRouter, lumpSumComparison, ticket }, ticket && Array.isArray(ticket.orders) ? { orders: ticket.orders } : {});
+      return Object.assign({ savingsRouter, lumpSumComparison, ticket }, ticket && Array.isArray(ticket.orders) ? { orders: ticket.orders } : {}, ticket && Array.isArray(ticket.brokerExecutionSpec) ? { brokerExecutionSpec: ticket.brokerExecutionSpec } : {});
     }
     const accountId = String(args.accountId || '').trim() || (rc.accounts.find(a => a && a.taxBucket === 'Taxable') || {}).accountId || 'ACCT-TAX-02';
     return generateInlineCockpitOrderTicket({
@@ -42583,6 +44419,7 @@ function _executePortfolioOsCopilotToolCore(rawToolName, rawArgs, ctx) {
       txns: rc.txns,
       prices: rc.prices,
       policyParams: rc.policyParams,
+      householdCfg: rc.householdConfig,
       archetypeId: (rc.householdConfig && rc.householdConfig.archetypeId) || (rc.policyParams && (rc.policyParams.PORTFOLIO_ARCHETYPE || rc.policyParams.ARCHETYPE_ID)) || undefined,
       isPhase4Active: rc.isPhase4Active,
       ss: rc.ss
@@ -42604,7 +44441,7 @@ function _executePortfolioOsCopilotToolCore(rawToolName, rawArgs, ctx) {
         prices: rc.prices, policyParams: rc.policyParams, asOfDate
       })
       : null;
-    return { waveStatuses, selectedWaveNumber: targetWaveNum || 1, wavePlan };
+    return { waveStatuses, selectedWaveNumber: targetWaveNum || 1, wavePlan, brokerExecutionSpec: wavePlan && Array.isArray(wavePlan.brokerExecutionSpec) ? wavePlan.brokerExecutionSpec : [] };
   }
 
   if (toolName === 'scan_wash_sales') {
@@ -42632,6 +44469,9 @@ function _executePortfolioOsCopilotToolCore(rawToolName, rawArgs, ctx) {
     const rebalance = typeof evaluateQuarterlyRebalance === 'function'
       ? evaluateQuarterlyRebalance(rc.holdings, rc.accounts, { policyParams: rc.policyParams, isPhase4Active: rc.isPhase4Active, ss: rc.ss })
       : null;
+    const hygieneAudit = typeof evaluatePortfolioHygieneAudit === 'function'
+      ? evaluatePortfolioHygieneAudit({ accounts: rc.accounts, holdings: rc.holdings, txns: rc.txns, policyParams: rc.policyParams, archetypeId: (rc.householdConfig && rc.householdConfig.archetypeId) || '' })
+      : null;
     const budget = args.annualTaxBudget !== undefined ? parseFloat(args.annualTaxBudget)
       : (args.capGainsBudgetDollars !== undefined ? parseFloat(args.capGainsBudgetDollars) : undefined);
     let taxableSolver = null;
@@ -42646,7 +44486,7 @@ function _executePortfolioOsCopilotToolCore(rawToolName, rawArgs, ctx) {
         ss: rc.ss
       });
     }
-    return { rebalance, taxableSolver };
+    return { rebalance, hygieneAudit, taxableSolver };
   }
 
   if (toolName === 'scan_tax_harvest_and_q4') {
@@ -42805,6 +44645,23 @@ function _executePortfolioOsCopilotToolCore(rawToolName, rawArgs, ctx) {
     return { ssTorpedo };
   }
 
+  if (toolName === 'plan_tax_cliff_tradeoff_grid') {
+    const taxYrInfo = typeof resolveActiveTaxYear === 'function' ? resolveActiveTaxYear({ asOfDate, householdConfig: rc.householdConfig }) : { activeTaxYear: '2026' };
+    return evaluateTaxCliffTradeoffGrid({
+      taxYear: args.taxYear !== undefined ? parseInt(args.taxYear, 10) : parseInt(taxYrInfo.activeTaxYear, 10),
+      asOfDate,
+      actionMode: args.actionMode || 'ROTH_CONVERSION',
+      minUsd: args.minUsd !== undefined ? parseFloat(args.minUsd) : 0,
+      maxUsd: args.maxUsd !== undefined ? parseFloat(args.maxUsd) : 100000,
+      stepUsd: args.stepUsd !== undefined ? parseFloat(args.stepUsd) : 5000,
+      projectedOrdinaryAgi: args.projectedOrdinaryAgi !== undefined ? parseFloat(args.projectedOrdinaryAgi) : (rc.householdConfig.projectedMagi || 80000),
+      enrolledInAcaMarketplace: args.enrolledInAcaMarketplace,
+      ssGrossAnnualBenefitUsd: args.ssGrossAnnualBenefitUsd,
+      isSstb: args.isSstb,
+      householdConfig: rc.householdConfig
+    });
+  }
+
   if (toolName === 'run_stress_and_estate_audit') {
     const stressTest = typeof runHistoricalCrisisAndSequenceStress === 'function'
       ? runHistoricalCrisisAndSequenceStress({
@@ -42952,4 +44809,88 @@ function exportLiveHouseholdMcpSnapshot(options) {
     });
   }
   return {};
+}
+
+/**
+ * LLM-10: Attaches deterministic `EngineResult` contract envelope (facts[], ruleTrail[], conceptIds[])
+ * across all 15 canonical read engines while preserving every existing response property.
+ */
+function attachEngineResultEnvelope(toolName, rawObj, rc) {
+  if (!rawObj || typeof rawObj !== 'object' || Array.isArray(rawObj)) return rawObj;
+  const regEntry = typeof getPortfolioOsRegistryEntry === 'function' ? getPortfolioOsRegistryEntry(toolName) : null;
+  const canonical = (regEntry && regEntry.canonicalName) || String(toolName || 'unknown');
+  const asOf = (rc && rc.asOfDate) ? String(rc.asOfDate).slice(0, 10) : new Date().toISOString().slice(0, 10);
+  const conceptIds = (regEntry && regEntry.entry && Array.isArray(regEntry.entry.conceptIds))
+    ? regEntry.entry.conceptIds.slice()
+    : ['conductor_gates'];
+  const ruleTrail = ['IPS-V1.4.8', canonical.toUpperCase()];
+  const facts = [];
+  const pushFact = (id, label, value, formatted) => {
+    if (value === undefined || value === null) return;
+    facts.push({
+      id: String(id),
+      label: String(label),
+      value,
+      formatted: formatted !== undefined ? String(formatted) : String(value)
+    });
+  };
+
+  if (canonical === 'get_today') {
+    if (rawObj.conductor) {
+      pushFact('today.conductor.state', 'Today Conductor State', rawObj.conductor.state);
+      if (rawObj.conductor.state === 'RESOLVE_BLOCKER_FIRST') ruleTrail.push('RESOLVE-BLOCKER-FIRST');
+    }
+    if (rawObj.queue) pushFact('today.queue.deployableUsd', 'Total Deployable Cash', rawObj.queue.totalDeployableUsd || 0, '$' + Number(rawObj.queue.totalDeployableUsd || 0).toFixed(2));
+    if (rawObj.cashDrag) pushFact('today.cashDrag.annualizedUsd', 'Annualized Cash Drag', rawObj.cashDrag.annualizedDragUsd || 0, '$' + Number(rawObj.cashDrag.annualizedDragUsd || 0).toFixed(0));
+  } else if (canonical === 'inspect_lots') {
+    pushFact('lots.matchedCount', 'Matched Tax Lots', rawObj.totalMatchedLots || 0);
+    pushFact('lots.transactionsCount', 'Recent Transactions Count', rawObj.transactionCount || 0);
+  } else if (canonical === 'check_unreconciled_sales') {
+    pushFact('sales.pendingCount', 'Unreconciled Taxable Sales', rawObj.pendingCount || 0);
+  } else if (canonical === 'preview_buy_tickets') {
+    const ords = Array.isArray(rawObj.orders) ? rawObj.orders : [];
+    const totAlloc = rawObj.totalAllocated !== undefined ? rawObj.totalAllocated : ords.reduce((s, o) => s + (parseFloat(o.orderDollars) || 0), 0);
+    pushFact('tickets.orderCount', 'Generated Buy Orders', ords.length);
+    pushFact('tickets.totalAllocatedUsd', 'Total Allocated Dollars', Number(totAlloc || 0), '$' + Number(totAlloc || 0).toFixed(2));
+    ords.slice(0, 4).forEach((o, i) => {
+      pushFact(`tickets.order_${i}.${o.ticker}.shares`, `${o.ticker} Shares`, o.shares || 0, `${o.shares || 0} sh`);
+      pushFact(`tickets.order_${i}.${o.ticker}.limitPrice`, `${o.ticker} Limit Price`, o.limitPrice || 0, '$' + Number(o.limitPrice || 0).toFixed(2));
+    });
+    if (rawObj.fractionalPolicy && rawObj.fractionalPolicy.sizeGatedToWholeShare) ruleTrail.push('FRAC-SIZE-GATE');
+  } else if (canonical === 'scan_wash_sales') {
+    const tlhArr = Array.isArray(rawObj.tlhSignals) ? rawObj.tlhSignals : [];
+    pushFact('wash.signalCount', 'TLH & Wash-Sale Signals', tlhArr.length);
+    ruleTrail.push('WASH-61D-REV-RUL-2008-5');
+  } else if (canonical === 'check_rebalance') {
+    if (rawObj.rebalance) pushFact('rebalance.bandStatus', 'Band Status', rawObj.rebalance.bandStatus || rawObj.rebalance.status || 'IN_BAND');
+    if (rawObj.hygieneAudit) pushFact('hygiene.totalAnnualizedDragUsd', 'Avoidable Hygiene Drag', rawObj.hygieneAudit.totalAnnualizedDragUsd || 0, '$' + Number(rawObj.hygieneAudit.totalAnnualizedDragUsd || 0).toFixed(0));
+  } else if (canonical === 'preview_staged_waves') {
+    pushFact('waves.selectedWaveNumber', 'Selected Wave', rawObj.selectedWaveNumber || 1);
+    if (rawObj.wavePlan) pushFact('waves.washSaleStatus', 'Wave Wash-Sale Gate', rawObj.wavePlan.washSaleStatus || 'CLEAR');
+  } else if (canonical === 'plan_tax_cliff_tradeoff_grid') {
+    pushFact('grid.rowCount', 'Trade-Off Grid Steps', rawObj.rowCount || 0);
+    if (rawObj.frontierSummary) {
+      pushFact('grid.maxBeforeAcaCliffUsd', 'Max Step <= ACA 400% FPL', rawObj.frontierSummary.maxBeforeAcaCliffUsd || 0, '$' + Number(rawObj.frontierSummary.maxBeforeAcaCliffUsd || 0).toLocaleString());
+      pushFact('grid.maxBeforeIrmaaTier1Usd', 'Max Step <= IRMAA Tier 1', rawObj.frontierSummary.maxBeforeIrmaaTier1Usd || 0, '$' + Number(rawObj.frontierSummary.maxBeforeIrmaaTier1Usd || 0).toLocaleString());
+      pushFact('grid.maxZeroPctLtcgStepUsd', 'Max 0% LTCG Step', rawObj.frontierSummary.maxZeroPctLtcgStepUsd || 0, '$' + Number(rawObj.frontierSummary.maxZeroPctLtcgStepUsd || 0).toLocaleString());
+    }
+    ruleTrail.push('TAX-CLIFF-GRID');
+  } else {
+    pushFact(`engine.${canonical}.asOf`, 'Evaluation Date', asOf);
+  }
+
+  let status = rawObj.status;
+  if (!status) {
+    status = rawObj.error ? 'BLOCKED' : (rawObj.blocked ? 'BLOCKED' : 'OK');
+  }
+  return Object.assign({}, rawObj, {
+    contractType: 'EngineResult',
+    engine: canonical,
+    engineVersion: CONFIG.VERSION,
+    asOf,
+    status,
+    facts,
+    ruleTrail,
+    conceptIds
+  });
 }

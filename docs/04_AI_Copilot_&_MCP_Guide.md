@@ -1,4 +1,4 @@
-# 04 — External Paid Chat & Local MCP Bridge Guide (`v3.17.0`)
+# 04 — External Paid Chat & Local MCP Bridge Guide (`v3.18.0`)
 
 **Purpose:** Connect Portfolio OS directly to your frontier subscription (**Claude Pro/Max**, **ChatGPT Plus/Pro**, **Gemini Advanced**) or local desktop agent (**Claude Desktop**, **Gemini CLI**, **Cursor**) with **zero API keys stored inside Google Sheets**, **zero per-token API billing**, and **100% of portfolio math, cash waterfalls, limit collars, `SpecID` lot picking, HSA/IRA eligibility, and 61-day wash-sale firewalls pre-computed deterministically by Portfolio OS's V8 engine**.
 
@@ -79,28 +79,30 @@ Connect **Claude Desktop**, **Gemini CLI**, or **Cursor** directly to Portfolio 
   }
   ```
 
-### All `14` Canonical Read-Only MCP Tools (`core/engine_registry.js`)
+### All `15` Canonical Read-Only MCP Tools (`core/engine_registry.js` — Returning `EngineResult` `facts[]`)
 
 1. `get_today` — Authoritative `⚡ Today` banner (`conductor`), system health, cash-drag monitor, guided routine & cash/wave deploy queue.
 2. `inspect_lots` — Filtered tax lots (by `accountId`, `ticker`, `taxBucket`, `onlyLosses`), 61-day transactions, 35-day dividends & fill attribution.
 3. `check_unreconciled_sales` — Pending unreconciled Taxable sales (`SK_*` keys + deterministic closed-lot G/L preview) or CSV dry-run validation.
-4. `preview_buy_tickets` — Deterministic ETF ticker, whole-share / basket `%` limits (honoring `BOGLEHEAD_3_FUND` and custom archetypes), new-savings waterfall & lump-sum vs. 4-wave comparator.
+4. `preview_buy_tickets` — Deterministic ETF ticker, `FRACTIONAL_MAX_ORDER_USD` whole-share vs. fractional sizing, limit collars, `brokerExecutionSpec[]`, 3-depth *"Why this trade?"*, new-savings waterfall & lump-sum comparator.
 5. `scan_wash_sales` — 61-day Household Spousal/IRA/401(k) Wash-Sale Firewall, TLH partner candidates, `§ 246(c)` & 401(k) counter-tilt checks.
-6. `check_rebalance` — Portfolio drift, asset-location cascade, qualified zero-tax swaps & tax-budgeted taxable solver.
-7. `preview_staged_waves` — Generic `StagedDeploymentEngine` status evaluation & exact wave tickets (`STAGE4_PHASE4_DEFAULT` / custom).
+6. `check_rebalance` — Portfolio drift, asset-location cascade, qualified zero-tax swaps, Truthifi-style `hygieneAudit` (fee drag, index overlap & sweep cash) & tax-budgeted taxable solver.
+7. `preview_staged_waves` — Generic `StagedDeploymentEngine` status evaluation, `FRACTIONAL_MAX_ORDER_USD` sizing & Dual-MCP `brokerExecutionSpec[]` wave tickets.
 8. `scan_tax_harvest_and_q4` — December checklist, Backdoor Roth pro-rata (`§ 408(d)(2)`) & `§ 6654` Q4 estimated-tax safe harbor (`NEEDS_INPUT` guard).
 9. `check_contribution_eligibility` — `§ 223` HSA, `§ 219(g)` / `§ 408A` IRA eligibility, robo-exit consolidation & portfolio archetypes.
 10. `plan_roth_and_aca_cliffs` — `0%` LTCG / Roth fill, `400% FPL` ACA cliff & multi-year (`Current -> 85`) Roth/RMD/IRMAA glidepath solver.
 11. `plan_retirement_drawdown` — Retirement withdrawal sequence & Tax-Deferred `RMD` / `QCD` (`§ 408(d)(8)`) schedules.
 12. `plan_charitable_and_unwind` — Donor-Advised Fund low-basis lot selector, concentrated-stock unwind & tax-budgeted rebalance solver.
 13. `plan_social_security` — Social Security timing & `§ 86` provisional-income tax-torpedo optimizer.
-14. `run_stress_and_estate_audit` — Crisis stress tests (2000/2008/2022/1973 + Guyton-Klinger guardrails), Estate / `§ 1014` audit, `.ics` feed & plain-English glossary.
+14. `plan_tax_cliff_tradeoff_grid` — `$5k`-step frontier sweep (`2026`/`2027` packs) mapping marginal tax rates & exact dollar cliffs (`ACA 400% FPL`, `IRMAA Tier 1`, `§ 199A QBI`, `0% LTCG`, `3.8% NIIT`, `§ 86` torpedo).
+15. `run_stress_and_estate_audit` — Crisis stress tests (2000/2008/2022/1973 + Guyton-Klinger guardrails), Estate / `§ 1014` audit, `.ics` feed & plain-English glossary.
 
-### First-Class MCP `resources/*` (`3` Attachable Contexts)
+### First-Class MCP `resources/*` (`4` Attachable Contexts)
 
-1. `portfolio-os://household/snapshot` — Latest privacy-filtered `PortfolioOS_HouseholdSnapshot_v1` JSON (accounts, reconciliations, `fiAndOutsideContext`, lots, transactions).
+1. `portfolio-os://household/snapshot` — Latest privacy-filtered `PortfolioOS_HouseholdSnapshot_v1` JSON (accounts, reconciliations, `fiAndOutsideContext`, `portfolioHygieneAudit`, `drawdownCoach`, lots, transactions).
 2. `portfolio-os://policy/ips-config` — Active IPS `v1.4.8` parameters, target allocation weights, asset-location rules, and `2026`/`2027` statutory tax-pack metadata.
 3. `portfolio-os://reference/glossary` — Built-in plain-English investing & tax glossary (Limit Orders, `SpecID`, `§ 1091` Wash Sales, `§ 246(c)` Ex-Div Holds, `ACATS`, Phase 4).
+4. `portfolio-os://reference/concepts` — **Concept Library v1** (`51` reviewed cards with `<= 25`/`<= 120`/`<= 300`-word explanations and IRS/IPS citations).
 
 ### First-Class MCP `prompts/*` (`4` Slash-Command Workflows & Dual-MCP "Brain + Hands")
 

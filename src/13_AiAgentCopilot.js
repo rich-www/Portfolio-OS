@@ -155,7 +155,8 @@ function validatePolicyAndHouseholdUpdates(polUpdates, hhUpdates) {
     EMERGENCY_RESERVE_FLOOR: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100000000) ? { ok: true, value: v } : { ok: false, error: 'EMERGENCY_RESERVE_FLOOR must be a finite number >= 0.' },
     FI_TARGET_LEAN_USD: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 500000000) ? { ok: true, value: v } : { ok: false, error: 'FI_TARGET_LEAN_USD must be a finite number >= 0.' },
     FI_TARGET_BASE_USD: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 500000000) ? { ok: true, value: v } : { ok: false, error: 'FI_TARGET_BASE_USD must be a finite number >= 0.' },
-    FI_TARGET_BENCHMARK_USD: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 500000000) ? { ok: true, value: v } : { ok: false, error: 'FI_TARGET_BENCHMARK_USD must be a finite number >= 0.' }
+    FI_TARGET_BENCHMARK_USD: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 500000000) ? { ok: true, value: v } : { ok: false, error: 'FI_TARGET_BENCHMARK_USD must be a finite number >= 0.' },
+    FRACTIONAL_MAX_ORDER_USD: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 10000000) ? { ok: true, value: v } : { ok: false, error: 'FRACTIONAL_MAX_ORDER_USD must be a finite number >= 0.' }
   };
 
   const HH_RULES = {
@@ -192,7 +193,8 @@ function validatePolicyAndHouseholdUpdates(polUpdates, hhUpdates) {
     annualSpendingNeedUsd: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100000000) ? { ok: true, value: v } : { ok: false, error: 'annualSpendingNeedUsd must be a finite number >= 0.' },
     fiTargetBaseUsd: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 500000000) ? { ok: true, value: v } : { ok: false, error: 'fiTargetBaseUsd must be a finite number >= 0.' },
     outsideNetWorthUsd: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 500000000) ? { ok: true, value: v } : { ok: false, error: 'outsideNetWorthUsd must be a finite number >= 0.' },
-    monthlySurplusTargetUsd: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 10000000) ? { ok: true, value: v } : { ok: false, error: 'monthlySurplusTargetUsd must be a finite number >= 0.' }
+    monthlySurplusTargetUsd: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 10000000) ? { ok: true, value: v } : { ok: false, error: 'monthlySurplusTargetUsd must be a finite number >= 0.' },
+    fractionalMaxOrderUsd: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 10000000) ? { ok: true, value: v } : { ok: false, error: 'fractionalMaxOrderUsd must be a finite number >= 0.' }
   };
 
   for (const [k, rawVal] of Object.entries(pol)) {
@@ -285,7 +287,11 @@ function executePortfolioOsCopilotTool(rawToolName, rawArgs, ctx) {
   if (reg && reg.entry && reg.entry.kind === 'stage') {
     return { error: `Read-only engine registry: ${rawToolName} is not supported.` };
   }
-  const result = _executePortfolioOsCopilotToolCore(rawToolName, rawArgs, c);
+  const result = attachEngineResultEnvelope(
+    reg && reg.canonicalName ? reg.canonicalName : rawToolName,
+    _executePortfolioOsCopilotToolCore(rawToolName, rawArgs, c),
+    _buildCopilotRuntimeContext(c)
+  );
   if (!result || typeof result !== 'object' || !isCliff) {
     return result;
   }
@@ -433,9 +439,9 @@ function _executePortfolioOsCopilotToolCore(rawToolName, rawArgs, ctx) {
         : null;
       const targetAcct = String(args.accountId || '').trim() || (rc.accounts.find(a => a && a.taxBucket === 'Taxable') || {}).accountId || 'ACCT-TAX-02';
       const ticket = typeof generateInlineCockpitOrderTicket === 'function'
-        ? generateInlineCockpitOrderTicket({ accountId: targetAcct, deployableCash: amt, accounts: rc.accounts, holdings: rc.holdings, txns: rc.txns, prices: rc.prices, policyParams: rc.policyParams, archetypeId: (rc.householdConfig && rc.householdConfig.archetypeId) || (rc.policyParams && (rc.policyParams.PORTFOLIO_ARCHETYPE || rc.policyParams.ARCHETYPE_ID)) || undefined, isPhase4Active: rc.isPhase4Active, ss: rc.ss })
+        ? generateInlineCockpitOrderTicket({ accountId: targetAcct, deployableCash: amt, accounts: rc.accounts, holdings: rc.holdings, txns: rc.txns, prices: rc.prices, policyParams: rc.policyParams, householdCfg: rc.householdConfig, archetypeId: (rc.householdConfig && rc.householdConfig.archetypeId) || (rc.policyParams && (rc.policyParams.PORTFOLIO_ARCHETYPE || rc.policyParams.ARCHETYPE_ID)) || undefined, isPhase4Active: rc.isPhase4Active, ss: rc.ss })
         : null;
-      return Object.assign({ savingsRouter, lumpSumComparison, ticket }, ticket && Array.isArray(ticket.orders) ? { orders: ticket.orders } : {});
+      return Object.assign({ savingsRouter, lumpSumComparison, ticket }, ticket && Array.isArray(ticket.orders) ? { orders: ticket.orders } : {}, ticket && Array.isArray(ticket.brokerExecutionSpec) ? { brokerExecutionSpec: ticket.brokerExecutionSpec } : {});
     }
     const accountId = String(args.accountId || '').trim() || (rc.accounts.find(a => a && a.taxBucket === 'Taxable') || {}).accountId || 'ACCT-TAX-02';
     return generateInlineCockpitOrderTicket({
@@ -446,6 +452,7 @@ function _executePortfolioOsCopilotToolCore(rawToolName, rawArgs, ctx) {
       txns: rc.txns,
       prices: rc.prices,
       policyParams: rc.policyParams,
+      householdCfg: rc.householdConfig,
       archetypeId: (rc.householdConfig && rc.householdConfig.archetypeId) || (rc.policyParams && (rc.policyParams.PORTFOLIO_ARCHETYPE || rc.policyParams.ARCHETYPE_ID)) || undefined,
       isPhase4Active: rc.isPhase4Active,
       ss: rc.ss
@@ -467,7 +474,7 @@ function _executePortfolioOsCopilotToolCore(rawToolName, rawArgs, ctx) {
         prices: rc.prices, policyParams: rc.policyParams, asOfDate
       })
       : null;
-    return { waveStatuses, selectedWaveNumber: targetWaveNum || 1, wavePlan };
+    return { waveStatuses, selectedWaveNumber: targetWaveNum || 1, wavePlan, brokerExecutionSpec: wavePlan && Array.isArray(wavePlan.brokerExecutionSpec) ? wavePlan.brokerExecutionSpec : [] };
   }
 
   if (toolName === 'scan_wash_sales') {
@@ -495,6 +502,9 @@ function _executePortfolioOsCopilotToolCore(rawToolName, rawArgs, ctx) {
     const rebalance = typeof evaluateQuarterlyRebalance === 'function'
       ? evaluateQuarterlyRebalance(rc.holdings, rc.accounts, { policyParams: rc.policyParams, isPhase4Active: rc.isPhase4Active, ss: rc.ss })
       : null;
+    const hygieneAudit = typeof evaluatePortfolioHygieneAudit === 'function'
+      ? evaluatePortfolioHygieneAudit({ accounts: rc.accounts, holdings: rc.holdings, txns: rc.txns, policyParams: rc.policyParams, archetypeId: (rc.householdConfig && rc.householdConfig.archetypeId) || '' })
+      : null;
     const budget = args.annualTaxBudget !== undefined ? parseFloat(args.annualTaxBudget)
       : (args.capGainsBudgetDollars !== undefined ? parseFloat(args.capGainsBudgetDollars) : undefined);
     let taxableSolver = null;
@@ -509,7 +519,7 @@ function _executePortfolioOsCopilotToolCore(rawToolName, rawArgs, ctx) {
         ss: rc.ss
       });
     }
-    return { rebalance, taxableSolver };
+    return { rebalance, hygieneAudit, taxableSolver };
   }
 
   if (toolName === 'scan_tax_harvest_and_q4') {
@@ -668,6 +678,23 @@ function _executePortfolioOsCopilotToolCore(rawToolName, rawArgs, ctx) {
     return { ssTorpedo };
   }
 
+  if (toolName === 'plan_tax_cliff_tradeoff_grid') {
+    const taxYrInfo = typeof resolveActiveTaxYear === 'function' ? resolveActiveTaxYear({ asOfDate, householdConfig: rc.householdConfig }) : { activeTaxYear: '2026' };
+    return evaluateTaxCliffTradeoffGrid({
+      taxYear: args.taxYear !== undefined ? parseInt(args.taxYear, 10) : parseInt(taxYrInfo.activeTaxYear, 10),
+      asOfDate,
+      actionMode: args.actionMode || 'ROTH_CONVERSION',
+      minUsd: args.minUsd !== undefined ? parseFloat(args.minUsd) : 0,
+      maxUsd: args.maxUsd !== undefined ? parseFloat(args.maxUsd) : 100000,
+      stepUsd: args.stepUsd !== undefined ? parseFloat(args.stepUsd) : 5000,
+      projectedOrdinaryAgi: args.projectedOrdinaryAgi !== undefined ? parseFloat(args.projectedOrdinaryAgi) : (rc.householdConfig.projectedMagi || 80000),
+      enrolledInAcaMarketplace: args.enrolledInAcaMarketplace,
+      ssGrossAnnualBenefitUsd: args.ssGrossAnnualBenefitUsd,
+      isSstb: args.isSstb,
+      householdConfig: rc.householdConfig
+    });
+  }
+
   if (toolName === 'run_stress_and_estate_audit') {
     const stressTest = typeof runHistoricalCrisisAndSequenceStress === 'function'
       ? runHistoricalCrisisAndSequenceStress({
@@ -815,4 +842,88 @@ function exportLiveHouseholdMcpSnapshot(options) {
     });
   }
   return {};
+}
+
+/**
+ * LLM-10: Attaches deterministic `EngineResult` contract envelope (facts[], ruleTrail[], conceptIds[])
+ * across all 15 canonical read engines while preserving every existing response property.
+ */
+function attachEngineResultEnvelope(toolName, rawObj, rc) {
+  if (!rawObj || typeof rawObj !== 'object' || Array.isArray(rawObj)) return rawObj;
+  const regEntry = typeof getPortfolioOsRegistryEntry === 'function' ? getPortfolioOsRegistryEntry(toolName) : null;
+  const canonical = (regEntry && regEntry.canonicalName) || String(toolName || 'unknown');
+  const asOf = (rc && rc.asOfDate) ? String(rc.asOfDate).slice(0, 10) : new Date().toISOString().slice(0, 10);
+  const conceptIds = (regEntry && regEntry.entry && Array.isArray(regEntry.entry.conceptIds))
+    ? regEntry.entry.conceptIds.slice()
+    : ['conductor_gates'];
+  const ruleTrail = ['IPS-V1.4.8', canonical.toUpperCase()];
+  const facts = [];
+  const pushFact = (id, label, value, formatted) => {
+    if (value === undefined || value === null) return;
+    facts.push({
+      id: String(id),
+      label: String(label),
+      value,
+      formatted: formatted !== undefined ? String(formatted) : String(value)
+    });
+  };
+
+  if (canonical === 'get_today') {
+    if (rawObj.conductor) {
+      pushFact('today.conductor.state', 'Today Conductor State', rawObj.conductor.state);
+      if (rawObj.conductor.state === 'RESOLVE_BLOCKER_FIRST') ruleTrail.push('RESOLVE-BLOCKER-FIRST');
+    }
+    if (rawObj.queue) pushFact('today.queue.deployableUsd', 'Total Deployable Cash', rawObj.queue.totalDeployableUsd || 0, '$' + Number(rawObj.queue.totalDeployableUsd || 0).toFixed(2));
+    if (rawObj.cashDrag) pushFact('today.cashDrag.annualizedUsd', 'Annualized Cash Drag', rawObj.cashDrag.annualizedDragUsd || 0, '$' + Number(rawObj.cashDrag.annualizedDragUsd || 0).toFixed(0));
+  } else if (canonical === 'inspect_lots') {
+    pushFact('lots.matchedCount', 'Matched Tax Lots', rawObj.totalMatchedLots || 0);
+    pushFact('lots.transactionsCount', 'Recent Transactions Count', rawObj.transactionCount || 0);
+  } else if (canonical === 'check_unreconciled_sales') {
+    pushFact('sales.pendingCount', 'Unreconciled Taxable Sales', rawObj.pendingCount || 0);
+  } else if (canonical === 'preview_buy_tickets') {
+    const ords = Array.isArray(rawObj.orders) ? rawObj.orders : [];
+    const totAlloc = rawObj.totalAllocated !== undefined ? rawObj.totalAllocated : ords.reduce((s, o) => s + (parseFloat(o.orderDollars) || 0), 0);
+    pushFact('tickets.orderCount', 'Generated Buy Orders', ords.length);
+    pushFact('tickets.totalAllocatedUsd', 'Total Allocated Dollars', Number(totAlloc || 0), '$' + Number(totAlloc || 0).toFixed(2));
+    ords.slice(0, 4).forEach((o, i) => {
+      pushFact(`tickets.order_${i}.${o.ticker}.shares`, `${o.ticker} Shares`, o.shares || 0, `${o.shares || 0} sh`);
+      pushFact(`tickets.order_${i}.${o.ticker}.limitPrice`, `${o.ticker} Limit Price`, o.limitPrice || 0, '$' + Number(o.limitPrice || 0).toFixed(2));
+    });
+    if (rawObj.fractionalPolicy && rawObj.fractionalPolicy.sizeGatedToWholeShare) ruleTrail.push('FRAC-SIZE-GATE');
+  } else if (canonical === 'scan_wash_sales') {
+    const tlhArr = Array.isArray(rawObj.tlhSignals) ? rawObj.tlhSignals : [];
+    pushFact('wash.signalCount', 'TLH & Wash-Sale Signals', tlhArr.length);
+    ruleTrail.push('WASH-61D-REV-RUL-2008-5');
+  } else if (canonical === 'check_rebalance') {
+    if (rawObj.rebalance) pushFact('rebalance.bandStatus', 'Band Status', rawObj.rebalance.bandStatus || rawObj.rebalance.status || 'IN_BAND');
+    if (rawObj.hygieneAudit) pushFact('hygiene.totalAnnualizedDragUsd', 'Avoidable Hygiene Drag', rawObj.hygieneAudit.totalAnnualizedDragUsd || 0, '$' + Number(rawObj.hygieneAudit.totalAnnualizedDragUsd || 0).toFixed(0));
+  } else if (canonical === 'preview_staged_waves') {
+    pushFact('waves.selectedWaveNumber', 'Selected Wave', rawObj.selectedWaveNumber || 1);
+    if (rawObj.wavePlan) pushFact('waves.washSaleStatus', 'Wave Wash-Sale Gate', rawObj.wavePlan.washSaleStatus || 'CLEAR');
+  } else if (canonical === 'plan_tax_cliff_tradeoff_grid') {
+    pushFact('grid.rowCount', 'Trade-Off Grid Steps', rawObj.rowCount || 0);
+    if (rawObj.frontierSummary) {
+      pushFact('grid.maxBeforeAcaCliffUsd', 'Max Step <= ACA 400% FPL', rawObj.frontierSummary.maxBeforeAcaCliffUsd || 0, '$' + Number(rawObj.frontierSummary.maxBeforeAcaCliffUsd || 0).toLocaleString());
+      pushFact('grid.maxBeforeIrmaaTier1Usd', 'Max Step <= IRMAA Tier 1', rawObj.frontierSummary.maxBeforeIrmaaTier1Usd || 0, '$' + Number(rawObj.frontierSummary.maxBeforeIrmaaTier1Usd || 0).toLocaleString());
+      pushFact('grid.maxZeroPctLtcgStepUsd', 'Max 0% LTCG Step', rawObj.frontierSummary.maxZeroPctLtcgStepUsd || 0, '$' + Number(rawObj.frontierSummary.maxZeroPctLtcgStepUsd || 0).toLocaleString());
+    }
+    ruleTrail.push('TAX-CLIFF-GRID');
+  } else {
+    pushFact(`engine.${canonical}.asOf`, 'Evaluation Date', asOf);
+  }
+
+  let status = rawObj.status;
+  if (!status) {
+    status = rawObj.error ? 'BLOCKED' : (rawObj.blocked ? 'BLOCKED' : 'OK');
+  }
+  return Object.assign({}, rawObj, {
+    contractType: 'EngineResult',
+    engine: canonical,
+    engineVersion: CONFIG.VERSION,
+    asOf,
+    status,
+    facts,
+    ruleTrail,
+    conceptIds
+  });
 }

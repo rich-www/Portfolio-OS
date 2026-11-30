@@ -12,7 +12,7 @@
 var __POS_UNIT_TEST_ISOLATION__ = false;
 
 const CONFIG = {
-  VERSION: '3.17.0',
+  VERSION: '3.18.0',
   SCHEMA_VERSION: 3,
   POLICY_VERSION: '1.4.8',
   LAST_UPDATED: '2026-11-30',
@@ -77,7 +77,7 @@ const CONFIG = {
     TAXABLE_REBALANCE_SOLVER: 'Tax-budgeted taxable rebalance solver',
     SURVIVOR_AND_SS_OPTIMIZER: 'Survivor & Social Security optimizer',
     CONCENTRATED_UNWIND_PLANNER: 'Concentrated position multi-year unwind',
-    RUN_CORE_TESTS: 'Run core acceptance suite (T1-T234)',
+    RUN_CORE_TESTS: 'Run core acceptance suite (T1-T244)',
     RUN_INGESTION_TESTS: 'Run ingestion acceptance tests (I-1 to I-12)',
     BUILD_RESET_WORKBOOK: 'Build / reset workbook structure'
   },
@@ -621,7 +621,8 @@ const CONFIG = {
       AI_API_KEY_OPENAI: 'AI_API_KEY_OPENAI',
       AI_API_KEY_COMPAT: 'AI_API_KEY_COMPAT',
       AI_DEFAULT_PRIVACY_MODE: 'AI_DEFAULT_PRIVACY_MODE',
-      AI_CHAT_HISTORY_JSON: 'AI_CHAT_HISTORY_JSON'
+      AI_CHAT_HISTORY_JSON: 'AI_CHAT_HISTORY_JSON',
+      CONCEPT_VIEW_COUNTS_JSON: 'CONCEPT_VIEW_COUNTS_JSON'
     },
     LOT_SOURCES: {
       CUSTODIAN_CSV: 'CUSTODIAN_CSV',
@@ -1969,10 +1970,10 @@ function loadPolicyParams(ssOrOverride, explicitOverrideMap) {
           for (const r of rows) {
             const key = String(r[0] || '').trim();
             const val = r[1];
-            if (key && (Object.prototype.hasOwnProperty.call(map, key) || /^FI_TARGET_(?:LEAN|BASE|STRESS|BENCHMARK|TAIL)_USD$/.test(key)) && val !== '' && val !== null && val !== undefined) {
+            if (key && (Object.prototype.hasOwnProperty.call(map, key) || /^(?:FI_TARGET_(?:LEAN|BASE|STRESS|BENCHMARK|TAIL)_USD|FRACTIONAL_MAX_ORDER_USD)$/.test(key)) && val !== '' && val !== null && val !== undefined) {
               if (typeof map[key] === 'boolean') {
                 map[key] = (val === true || String(val).trim().toUpperCase() === 'TRUE');
-              } else if (typeof map[key] === 'number' || /^FI_TARGET_(?:LEAN|BASE|STRESS|BENCHMARK|TAIL)_USD$/.test(key)) {
+              } else if (typeof map[key] === 'number' || /^(?:FI_TARGET_(?:LEAN|BASE|STRESS|BENCHMARK|TAIL)_USD|FRACTIONAL_MAX_ORDER_USD)$/.test(key)) {
                 const n = parseFloat(val);
                 if (!isNaN(n)) map[key] = n;
               } else if (val instanceof Date && !isNaN(val.getTime())) {

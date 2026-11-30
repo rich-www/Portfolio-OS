@@ -289,6 +289,12 @@ function createPortfolioOsMcpHandler(opts) {
       name: 'Plain-English Investing & Tax Glossary',
       description: 'Beginner-friendly definitions of Portfolio OS guardrails, wash-sale rules, SpecID, limit collars, and tax terms.',
       mimeType: 'application/json'
+    },
+    {
+      uri: 'portfolio-os://reference/concepts',
+      name: 'Concept Library v1 (40+ Reviewed Cards)',
+      description: 'Structured 3-depth investing, tax-cliff, wash-sale, and Dual-MCP concept cards with IRS & IPS citations.',
+      mimeType: 'application/json'
     }
   ];
 
@@ -365,6 +371,14 @@ function createPortfolioOsMcpHandler(opts) {
         contents: [{ uri, mimeType: 'application/json', text: _sanitizeMcpTextPayload(glossary) }]
       };
     }
+    if (uri === 'portfolio-os://reference/concepts') {
+      const lib = typeof sandbox.getConceptLibrary === 'function'
+        ? sandbox.getConceptLibrary()
+        : { version: 'CONCEPT-LIB-2026-11.v1', count: 0, cards: [] };
+      return {
+        contents: [{ uri, mimeType: 'application/json', text: _sanitizeMcpTextPayload(lib) }]
+      };
+    }
     throw new Error(`Unknown MCP resource URI: ${uri}`);
   }
 
@@ -384,10 +398,10 @@ function createPortfolioOsMcpHandler(opts) {
       text = `Call \`get_today\` and \`inspect_lots\` for ${acctTarget}. Explain step-by-step how deployable cash vs \`CASH_SETTLE\` (30d dividend clock), \`CASH_CONTRIB\` (5d deposit clock), and \`CASH_P4\` reserve was computed, verify zero wash-sale locks via \`scan_wash_sales\`, and walk through the exact \`preview_buy_tickets\` order.`;
     } else if (name === 'year_end_tax_and_roth_review') {
       const convAmt = parseFloat(a.proposedRothConversionUsd) || 25000;
-      text = `Run my year-end tax and retirement review as of ${snapshotAsOf}. Call \`scan_tax_harvest_and_q4\`, \`check_contribution_eligibility\`, and \`plan_roth_and_aca_cliffs\` (testing $${convAmt.toFixed(0)} Roth conversion), flag any MISSING_INPUT fields strictly as \`NEEDS_INPUT\`, and check 0% LTCG, ACA 400% FPL, and IRMAA cliffs.`;
+      text = `Run my year-end tax and retirement review as of ${snapshotAsOf}. Call \`scan_tax_harvest_and_q4\`, \`check_contribution_eligibility\`, \`plan_roth_and_aca_cliffs\` (testing $${convAmt.toFixed(0)} Roth conversion), and \`plan_tax_cliff_tradeoff_grid\`, flag any MISSING_INPUT fields strictly as \`NEEDS_INPUT\`, and check 0% LTCG, ACA 400% FPL, and IRMAA cliffs.`;
     } else if (name === 'stage_with_broker_mcp') {
       const waveNote = a.waveNumber ? ` (Wave ${parseInt(a.waveNumber, 10)})` : '';
-      text = `Dual-MCP Brain + Hands workflow${waveNote}: Portfolio OS MCP is the deterministic household brain; any connected Brokerage MCP (e.g., Schwab MCP / SnapTrade) is strictly the execution hands.\n1) Call \`get_today\` and \`preview_staged_waves\` / \`preview_buy_tickets\` on \`portfolio-os\` first. NEVER recalculate IPS weights or override \`RESOLVE_BLOCKER_FIRST\`, \`CRITICAL_WASH_BLOCK\`, or \`PHASE4_BLACKOUT\`.\n2) Only for approved tickets with a valid \`ticketSha256\`, query live Bid/Ask quotes on the Brokerage MCP to verify the spread fits Portfolio OS's limit collar.\n3) Stage \`LIMIT\` orders (\`DAY\`, \`SPECIFIC_LOT\` on sells; NEVER automate cash transfers) requiring explicit human confirmation inside the broker UI before submission.`;
+      text = `Dual-MCP Brain + Hands workflow${waveNote}: Portfolio OS MCP is the deterministic household brain; any connected Brokerage MCP (e.g., Schwab MCP / SnapTrade) is strictly the execution hands.\n1) Call \`get_today\` and \`preview_staged_waves\` / \`preview_buy_tickets\` on \`portfolio-os\` first and inspect \`brokerExecutionSpec[]\`. NEVER recalculate IPS weights or override \`RESOLVE_BLOCKER_FIRST\`, \`CRITICAL_WASH_BLOCK\`, or \`PHASE4_BLACKOUT\`.\n2) Only for approved specs with a valid \`ticketSha256\` and \`humanApprovalRequired: true\`, query live Bid/Ask quotes on the Brokerage MCP to verify the spread fits Portfolio OS's \`maxBidAskSpreadUsd\` collar.\n3) Stage \`LIMIT\` orders (\`DAY\`, \`SPECIFIC_LOT\` on sells; NEVER automate cash transfers) requiring explicit human confirmation inside the broker UI before submission.`;
     }
     const cleanText = privacyMode === 'CLIFF_PRESERVING' && typeof sandbox.scrubRawAccountNumbersInText === 'function'
       ? sandbox.scrubRawAccountNumbersInText(text)

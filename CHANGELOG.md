@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.18.0] - 2026-11-30
+
+### Wave B — Concept Library v1, `LLM-10`/`11`/`13`/`15`, Size-Gated Fractional Limit Policy, Dual-MCP `brokerExecutionSpec[]` & Portfolio Hygiene Audit
+- **Dual-Host Concept Library v1 (`core/concept_library.js`, `scripts/build_bundle.ps1`, `core/load_core.js`, `mcp/portfolio_os_mcp_server.js`):**
+  - Added 51 reviewed investing, wash-sale, tax-cliff, microstructure, and Dual-MCP concept cards covering 100% of `core/engine_registry.js` `conceptIds`, enforced hard word caps (`validateConceptLibraryCard`), and exposed `portfolio-os://reference/concepts` as a 4th MCP resource.
+- **`LLM-10` & `LLM-11`: `EngineResult` Envelope, `FactRef` Grounding & 3-Depth *"Why This Trade?"* + Teach-Once Fade (`schemas/`, `types/`, `11_*`, `12_*`, `13_*`, `02_*`, `06_*`):**
+  - Added typed domain contracts `#12` (`EngineResult`) and `#13` (`BrokerExecutionSpec`), wrapped all `15` canonical read tools in deterministic `facts[]` + `ruleTrail[]` + `conceptIds[]`, added `renderFactRefsInText()` + `verifyAnswerNumericGrounding()` post-checks, and added `buildThreeDepthTradeExplanation()` (`<= 25` / `<= 120` / `<= 400` words with `SpecID` vs `FIFO` worked lot comparisons) plus `CONCEPT_VIEW_COUNTS_JSON` fading after 3 views inside `⚡ Today`.
+- **Size-Gated Fractional vs. Whole-Share Limit Policy & Dual-MCP `brokerExecutionSpec[]` (`02_MonthlyEngine.js`, `10_StagedDeploymentEngine.js`, `06_CustomMenu.js`, `13_AiAgentCopilot.js`):**
+  - Added configurable `FRACTIONAL_MAX_ORDER_USD` (`0` = uncapped backward-compatible; `> 0` forces whole-share `FLOOR` Limit collars above cap on fractional accounts, editable via `#hhFracMaxUsd` in Settings).
+  - Emitted strict `brokerExecutionSpec[]` objects (`LIMIT` vs `DOLLAR_MARKET_SPREAD_GATED`, `maxBidAskSpreadUsd`, `SPECIFIC_LOT`, `ticketSha256`, `humanApprovalRequired: true`) from buy tickets and staged wave generators.
+- **Truthifi-Style Portfolio Hygiene Audit (`04_RebalanceEngine.js`, `12_AiCopilotBridge.js`, `13_AiAgentCopilot.js`):**
+  - Added `evaluatePortfolioHygieneAudit()` flagging `> 25 bps` non-policy expense drag (exempting IPS-approved tickers such as `AVDV`), duplicate index-equivalence overlap outside 61-day harvest transitions, and idle low-yield sweep cash inside `check_rebalance` and `HouseholdSnapshot_v1`.
+- **`LLM-13` Tax-Cliff Trade-Off Grid & `LLM-15` Drawdown Coaching Mode (`05_SpecializedPlanners.js`, `core/engine_registry.js`, `12_AiCopilotBridge.js`, `06_CustomMenu.js`):**
+  - Added `evaluateTaxCliffTradeoffGrid()` and canonical MCP tool `#15` (`plan_tax_cliff_tradeoff_grid`) sweeping `$5k` increments across federal/state brackets, `0%` LTCG room, `3.8%` NIIT, `ACA 400% FPL`, `IRMAA Tier 1`, `§ 199A QBI`, and `§ 86` torpedo on `2026` & `2027` packs.
+  - Added `evaluateDrawdownCoachingState()` anchored to `MAX_DRAWDOWN_TRIGGER`, rebalance bands, emergency reserve runway, and historical crisis analogs inside `HouseholdSnapshot_v1`, `⚡ Today` banner, and `DRAWDOWN_COACH` prompt mode.
+  - Added acceptance suite `T235`–`T244` (`244` Core + `12` Ingestion = `256` tests + `30/30` evals + `15`-tool / `4`-resource MCP smoke checks).
+
+---
+
 ## [3.17.0] - 2026-11-30
 
 ### Wave A — `2027` Tax Pack, Configurable `OSS-10` FI/Outside Net Worth, Zero-Click Drive Auto-Snapshot & First-Class MCP `Resources` / `Prompts`

@@ -20,12 +20,14 @@ const rootDir = path.resolve(__dirname, '..');
 const srcDir = path.join(rootDir, 'src');
 const srcFiles = fs.readdirSync(srcDir).filter(f => f.endsWith('.js')).sort();
 const registryPath = path.join(rootDir, 'core', 'engine_registry.js');
+const conceptLibPathCi = path.join(rootDir, 'core', 'concept_library.js');
 
 const concatenatedParts = [];
 for (const f of srcFiles) {
   concatenatedParts.push(fs.readFileSync(path.join(srcDir, f), 'utf8'));
-  if (f === '00_Config.js' && fs.existsSync(registryPath)) {
-    concatenatedParts.push(fs.readFileSync(registryPath, 'utf8'));
+  if (f === '00_Config.js') {
+    if (fs.existsSync(registryPath)) concatenatedParts.push(fs.readFileSync(registryPath, 'utf8'));
+    if (fs.existsSync(conceptLibPathCi)) concatenatedParts.push(fs.readFileSync(conceptLibPathCi, 'utf8'));
   }
 }
 const concatenated = concatenatedParts.join('\n\n');
@@ -212,7 +214,7 @@ try {
   const pureCore = loadCore({ rootDir });
   const schemaPath = path.join(rootDir, 'schemas', 'domain_contracts.schema.json');
   const schemaJson = JSON.parse(fs.readFileSync(schemaPath, 'utf8'));
-  const reqContracts = ['Household', 'Account', 'Lot', 'Txn', 'Price', 'PolicyParams', 'TaxPack', 'Ticket', 'TicketBundle', 'PlannerResult', 'HouseholdSnapshot'];
+  const reqContracts = ['Household', 'Account', 'Lot', 'Txn', 'Price', 'PolicyParams', 'TaxPack', 'Ticket', 'TicketBundle', 'PlannerResult', 'HouseholdSnapshot', 'EngineResult', 'BrokerExecutionSpec'];
   for (const cName of reqContracts) {
     if (!schemaJson.$defs || !schemaJson.$defs[cName] || !pureCore.runtime || !pureCore.runtime.contracts[cName]) {
       runtimeError = new Error(`OSS-07 Gate failed: missing domain contract ${cName}`);
@@ -222,11 +224,11 @@ try {
   if (!bundleCheck || !bundleCheck.ticketSha256 || !bundleCheck.contractValidation || !bundleCheck.contractValidation.valid) {
     runtimeError = new Error('OSS-07 pureCore.runtime.generateTickets contract validation failed');
   }
-  // LLM-05 Registry Parity + Gemini Schema Subset Check (v3.16.0: 14 canonical read tools across registry, UI & MCP)
+  // LLM-05 Registry Parity + Gemini Schema Subset Check (v3.18.0: 15 canonical read tools across registry, UI & MCP)
   const registryEntries = typeof sandbox.getPortfolioOsEngineRegistry === 'function' ? sandbox.getPortfolioOsEngineRegistry() : [];
   const sheetToolSpecs = typeof sandbox.getPortfolioOsCopilotToolSpecs === 'function' ? sandbox.getPortfolioOsCopilotToolSpecs() : [];
   const mcpRegistryTools = typeof sandbox.buildMcpToolSpecsFromRegistry === 'function' ? sandbox.buildMcpToolSpecsFromRegistry() : [];
-  if (registryEntries.length !== 14 || sheetToolSpecs.length !== 14 || mcpRegistryTools.length !== 14) {
+  if (registryEntries.length !== 15 || sheetToolSpecs.length !== 15 || mcpRegistryTools.length !== 15) {
     runtimeError = new Error(`LLM-05 Registry parity check failed: reg=${registryEntries.length}, sheet=${sheetToolSpecs.length}, mcpRead=${mcpRegistryTools.length}`);
   } else {
     for (const regItem of registryEntries) {
@@ -270,6 +272,7 @@ try {
       ['plan_retirement_drawdown', mcp({ jsonrpc: '2.0', id: 14, method: 'tools/call', params: { name: 'plan_retirement_drawdown', arguments: { annualSpendingNeedUsd: 95000 } } }), 'plan_retirement_drawdown'],
       ['plan_charitable_and_unwind', mcp({ jsonrpc: '2.0', id: 15, method: 'tools/call', params: { name: 'plan_charitable_and_unwind', arguments: { targetCharitableGiftUsd: 15000, capGainsBudgetDollars: 5000 } } }), 'plan_charitable_and_unwind'],
       ['plan_social_security', mcp({ jsonrpc: '2.0', id: 16, method: 'tools/call', params: { name: 'plan_social_security', arguments: { otherRetirementOrdIncomeUsd: 45000 } } }), 'plan_social_security'],
+      ['plan_tax_cliff_tradeoff_grid', mcp({ jsonrpc: '2.0', id: 161, method: 'tools/call', params: { name: 'plan_tax_cliff_tradeoff_grid', arguments: { actionMode: 'ROTH_CONVERSION', maxUsd: 60000, stepUsd: 5000, enrolledInAcaMarketplace: true } } }), 'plan_tax_cliff_tradeoff_grid'],
       ['run_stress_and_estate_audit', mcp({ jsonrpc: '2.0', id: 17, method: 'tools/call', params: { name: 'run_stress_and_estate_audit', arguments: { annualSpendingNeedUsd: 100000, glossaryQuery: 'wash', seedCount: 8, asOfDate: '2026-12-01' } } }), 'run_stress_and_estate_audit'],
       ['legacy_alias_pos_get_next_steps', mcp({ jsonrpc: '2.0', id: 18, method: 'tools/call', params: { name: 'pos_get_next_steps', arguments: { asOfDate: '2026-11-27' } } }), 'pos_get_next_steps']
     ];
@@ -281,7 +284,7 @@ try {
     const missingToolCalls = listedToolNames.filter(n => !calledToolSet.has(n) || !mcpReadSet.has(n));
     const failedCalls = namedCalls.filter(([, resp]) => !resp || !resp.result || resp.error);
     const stageBlocked = mcp({ jsonrpc: '2.0', id: 19, method: 'tools/call', params: { name: 'stage_park_cash_for_wave', arguments: { accountId: 'ACCT-TAX-01' } } });
-    if (!initResp || !initResp.result || !initResp.result.serverInfo || initResp.result.serverInfo.version !== engineVersion || !listResp || !listResp.result || listedToolNames.length !== 14 || missingToolCalls.length > 0 || failedCalls.length > 0 || !stageBlocked || !stageBlocked.error) {
+    if (!initResp || !initResp.result || !initResp.result.serverInfo || initResp.result.serverInfo.version !== engineVersion || !listResp || !listResp.result || listedToolNames.length !== 15 || missingToolCalls.length > 0 || failedCalls.length > 0 || !stageBlocked || !stageBlocked.error) {
       const detail = [
         `listed=${listedToolNames.length}`,
         missingToolCalls.length > 0 ? `untested=[${missingToolCalls.join(',')}]` : '',
@@ -349,16 +352,19 @@ try {
     const snapResRead = mcp({ jsonrpc: '2.0', id: 24, method: 'resources/read', params: { uri: 'portfolio-os://household/snapshot' } });
     const ipsResRead = mcp({ jsonrpc: '2.0', id: 25, method: 'resources/read', params: { uri: 'portfolio-os://policy/ips-config' } });
     const glosResRead = mcp({ jsonrpc: '2.0', id: 26, method: 'resources/read', params: { uri: 'portfolio-os://reference/glossary' } });
+    const conceptsResRead = mcp({ jsonrpc: '2.0', id: 261, method: 'resources/read', params: { uri: 'portfolio-os://reference/concepts' } });
     const promListResp = mcp({ jsonrpc: '2.0', id: 27, method: 'prompts/list' });
     const promNames = ((promListResp && promListResp.result && promListResp.result.prompts) || []).map(p => p.name);
     const brokerProm = mcp({ jsonrpc: '2.0', id: 28, method: 'prompts/get', params: { name: 'stage_with_broker_mcp', arguments: { waveNumber: 2 } } });
     const sessionProm = mcp({ jsonrpc: '2.0', id: 29, method: 'prompts/get', params: { name: 'monthly_10min_session', arguments: { depositUsd: 3500 } } });
     const ipsParsed = ipsResRead && ipsResRead.result ? JSON.parse(ipsResRead.result.contents[0].text) : null;
-    if (!caps.resources || !caps.prompts || resUris.length !== 3 || promNames.length !== 4 ||
+    const conceptsParsed = conceptsResRead && conceptsResRead.result ? JSON.parse(conceptsResRead.result.contents[0].text) : null;
+    if (!caps.resources || !caps.prompts || resUris.length !== 4 || promNames.length !== 4 ||
         !snapResRead.result || !ipsParsed || !ipsParsed.fiAndOutsideContext || !glosResRead.result ||
+        !conceptsParsed || conceptsParsed.count < 40 ||
         !brokerProm.result || !brokerProm.result.messages[0].content.text.includes('ticketSha256') ||
         !sessionProm.result || !sessionProm.result.messages[0].content.text.includes('3500')) {
-      runtimeError = new Error('Wave A MCP resources/* or prompts/* verification failed');
+      runtimeError = new Error('Wave A/B MCP resources/* or prompts/* verification failed');
     }
 
     const os = require('os');
@@ -398,6 +404,8 @@ try {
   const suffixDenyRe = /\b(?:SCHW|FID|CHS|VANG|IBKR)-[A-Z0-9]+-\d{2,4}\b|\b(?:SCHW|FID|CHS)_[A-Z0-9]+_\d{2,4}\b|(?:\.\.\.|…)(?!00\d\d\b|1234\b|5678\b|9999\b)\d{4}\b/g;
   const checkFiles = srcFiles.map(f => path.join(srcDir, f));
   if (fs.existsSync(registryPath)) checkFiles.push(registryPath);
+  const conceptLibPath = path.join(rootDir, 'core', 'concept_library.js');
+  if (fs.existsSync(conceptLibPath)) checkFiles.push(conceptLibPath);
   if (fs.existsSync(mcpPath)) checkFiles.push(mcpPath);
   const evalsDir = path.join(__dirname, 'evals');
   if (fs.existsSync(evalsDir)) {

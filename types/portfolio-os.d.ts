@@ -121,6 +121,48 @@ export interface HouseholdSnapshot {
   menuLabels?: string[];
 }
 
+export interface EngineFact {
+  id: string;
+  label: string;
+  value: unknown;
+  formatted?: string;
+}
+
+export interface EngineResult {
+  contractType: 'EngineResult';
+  engine: string;
+  engineVersion: string;
+  asOf: string;
+  status: string;
+  facts: EngineFact[];
+  ruleTrail: string[];
+  conceptIds: string[];
+  [key: string]: unknown;
+}
+
+export interface BrokerExecutionSpec {
+  specVersion: string;
+  custodian: string;
+  accountId: string;
+  accountMask?: string;
+  symbol: string;
+  action: 'BUY' | 'SELL';
+  quantity: number;
+  isFractional?: boolean;
+  orderType: 'LIMIT' | 'DOLLAR_MARKET_SPREAD_GATED';
+  limitPrice: number;
+  maxBidAskSpreadUsd?: number;
+  maxSpreadBps?: number;
+  timeInForce?: string;
+  executionWindowEt?: string;
+  taxLotMethod?: string;
+  specificLotIds?: string[];
+  ruleTrail?: string[];
+  ticketSha256: string;
+  safetyPassed?: boolean;
+  humanApprovalRequired: boolean;
+}
+
 export type DomainEntityType =
   | 'Household'
   | 'Account'
@@ -132,7 +174,9 @@ export type DomainEntityType =
   | 'Ticket'
   | 'TicketBundle'
   | 'PlannerResult'
-  | 'HouseholdSnapshot';
+  | 'HouseholdSnapshot'
+  | 'EngineResult'
+  | 'BrokerExecutionSpec';
 
 export interface DomainContractValidationResult {
   valid: boolean;

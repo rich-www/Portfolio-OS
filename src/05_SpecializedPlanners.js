@@ -5359,5 +5359,198 @@ function renderConcentratedUnwindHtml(params) {
   return { html, plan, zeroPiiClean: Boolean(leakCheck.clean && plan.zeroPiiClean) };
 }
 
+/**
+ * LLM-13: Multi-Variable Tax-Cliff Trade-Off Grid Engine.
+ * Evaluates incremental $5k steps of Roth Conversion or LTCG Harvest across ordinary brackets,
+ * 0% LTCG headroom, 3.8% NIIT, ACA 400% FPL cliff, Medicare IRMAA tiers, Sec 199A QBI phaseout,
+ * and IRC Sec 86 Social Security provisional-income torpedo using official 2026/2027 tax packs.
+ */
+function evaluateTaxCliffTradeoffGrid(params) {
+  const p = params || {};
+  const hh = Object.assign({}, (typeof getEffectiveHouseholdConfig === 'function' ? getEffectiveHouseholdConfig() : {}), p.householdConfig || p.householdCfg || {});
+  const { yrInfo, resolvedTp, pack } = _resolvePackForPlanner(p, hh);
+  if (resolvedTp.paused && !p.taxPack) {
+    return {
+      status: 'PAUSED_MISSING_TAX_PACK',
+      taxPackPaused: true,
+      taxYear: yrInfo.activeTaxYear,
+      packId: resolvedTp.packId || 'MISSING',
+      warning: resolvedTp.bannerWarning || `Statutory tax pack missing for ${yrInfo.activeTaxYear}`,
+      rows: [],
+      frontierSummary: {},
+      summary: `Paused: Statutory Tax Pack for ${yrInfo.activeTaxYear} is not available yet.`
+    };
+  }
+
+  const status = String(p.filingStatus || hh.filingStatus || 'mfj').toLowerCase();
+  const stateCode = String(p.stateOfResidence || hh.stateOfResidence || 'TX').toUpperCase();
+  const actionMode = String(p.actionMode || 'ROTH_CONVERSION').trim().toUpperCase() === 'LTCG_HARVEST' ? 'LTCG_HARVEST' : 'ROTH_CONVERSION';
+  const baseOrdAgi = Math.max(0, parseFloat(p.projectedOrdinaryAgi !== undefined ? p.projectedOrdinaryAgi : (hh.projectedMagi || 80000)) || 0);
+  const taxExemptInt = Math.max(0, parseFloat(p.taxExemptInterest) || 0);
+  const ssGrossAnnual = Math.max(0, parseFloat(p.ssGrossAnnualBenefitUsd) || 0);
+  const enrolledAca = Boolean(p.enrolledInAcaMarketplace || p.enrolledInAcaPre65);
+  const isSstb = p.isSstb !== undefined ? Boolean(p.isSstb) : true;
+  const maxOwnerAge = Array.isArray(hh.investors) && hh.investors.length > 0
+    ? Math.max(...hh.investors.map(inv => inv.ageAtYearEnd || inv.age || 0))
+    : 52;
+  const irmaaGateActive = p.checkIrmaa !== undefined ? Boolean(p.checkIrmaa) : (maxOwnerAge >= 63);
+
+  const minUsd = Math.max(0, parseFloat(p.minUsd) || 0);
+  const maxUsd = Math.max(minUsd, parseFloat(p.maxUsd !== undefined ? p.maxUsd : 100000) || 100000);
+  const stepUsd = Math.max(1000, parseFloat(p.stepUsd) || 5000);
+
+  const stdDed = ((pack.standardDeduction && pack.standardDeduction[status]) || 32200) +
+    ((Array.isArray(hh.investors) ? hh.investors.filter(i => (i.ageAtYearEnd || i.age || 0) >= 65).length : 0) * ((pack.senior65AddOnPerPerson && pack.senior65AddOnPerPerson[status]) || 0));
+  const ordBrackets = (pack.ordinaryBrackets && pack.ordinaryBrackets[status]) || pack.ordinaryBrackets.mfj;
+  const ltcgBrackets = (pack.ltcgBrackets && pack.ltcgBrackets[status]) || pack.ltcgBrackets.mfj;
+  const zeroPctTop = (ltcgBrackets[0] && ltcgBrackets[0].upTo) || 98900;
+  const stateProf = (pack.states && pack.states[stateCode]) || { ordRate: 0, ltcgRate: 0 };
+  const niitThresh = (pack.niit && pack.niit.threshold && pack.niit.threshold[status]) || 250000;
+  const niitRateVal = (pack.niit && pack.niit.rate) || 0.038;
+  const qbiThresh = (pack.sec199A && pack.sec199A.threshold && pack.sec199A.threshold[status]) || 403500;
+  const qbiPhaseSpan = status === 'mfj' ? 150000 : 75000;
+  const aca400Ceiling = ((pack.cliffs && pack.cliffs.fpl100BaseConus) || 15650) * 4 +
+    Math.max(0, ((p.householdSize || (Array.isArray(hh.investors) ? hh.investors.length : 2)) - 1)) * ((pack.cliffs && pack.cliffs.fpl100PerAdditionalPerson) || 5500) * 4;
+  const irmaaTier1 = (pack.cliffs && pack.cliffs.irmaaTier1Magi && pack.cliffs.irmaaTier1Magi[status]) || 218000;
+  const ssBase1 = status === 'mfj' ? 32000 : 25000;
+  const ssBase2 = status === 'mfj' ? 44000 : 34000;
+
+  const _computeBracketTax = (ordTaxable, ltcgTaxable) => {
+    let ordTax = 0;
+    let prev = 0;
+    let topOrdRate = ordBrackets[0].rate;
+    for (const b of ordBrackets) {
+      const cap = (b.upTo === null || b.upTo === undefined) ? Infinity : b.upTo;
+      if (ordTaxable > prev) {
+        const slice = Math.min(ordTaxable, cap) - prev;
+        ordTax += slice * b.rate;
+        topOrdRate = b.rate;
+      }
+      prev = cap;
+      if (ordTaxable <= cap) break;
+    }
+    let cgTax = 0;
+    let cgPrev = ordTaxable;
+    let topCgRate = ltcgBrackets[0].rate;
+    const totalTaxable = ordTaxable + ltcgTaxable;
+    for (const b of ltcgBrackets) {
+      const cap = (b.upTo === null || b.upTo === undefined) ? Infinity : b.upTo;
+      if (totalTaxable > cgPrev && cap > cgPrev) {
+        const slice = Math.min(totalTaxable, cap) - cgPrev;
+        cgTax += Math.max(0, slice) * b.rate;
+        topCgRate = b.rate;
+        cgPrev = Math.min(totalTaxable, cap);
+      }
+      if (totalTaxable <= cap) break;
+    }
+    if (ltcgTaxable <= 0) {
+      topCgRate = ltcgBrackets.find(b => b.upTo === null || b.upTo === undefined || ordTaxable <= b.upTo).rate;
+    }
+    return { totalFedTax: ordTax + cgTax, topOrdRate, topCgRate };
+  };
+
+  const baseOrdTaxable = Math.max(0, baseOrdAgi - stdDed);
+  const baseTaxObj = _computeBracketTax(baseOrdTaxable, 0);
+  const baseAgiTotal = baseOrdAgi + taxExemptInt;
+  const baseNiit = Math.max(0, baseAgiTotal - niitThresh) * 0 * niitRateVal; // 0 investment income at base step
+
+  const rows = [];
+  for (let sAmt = minUsd; sAmt <= maxUsd && rows.length < 41; sAmt += stepUsd) {
+    const addedOrd = actionMode === 'ROTH_CONVERSION' ? sAmt : 0;
+    const addedCg = actionMode === 'LTCG_HARVEST' ? sAmt : 0;
+    const resAgi = baseOrdAgi + addedOrd + addedCg;
+    const ordTaxable = Math.max(0, baseOrdAgi + addedOrd - stdDed);
+    const cgTaxable = actionMode === 'LTCG_HARVEST'
+      ? Math.max(0, Math.min(addedCg, baseOrdAgi + addedCg - stdDed - ordTaxable))
+      : 0;
+    const resTaxable = Math.max(0, resAgi - stdDed);
+    const fedObj = _computeBracketTax(ordTaxable, cgTaxable);
+
+    const magiForNiit = resAgi + taxExemptInt;
+    const niitApplies = magiForNiit > niitThresh;
+    const niitTaxUsd = (actionMode === 'LTCG_HARVEST' && niitApplies)
+      ? Math.min(cgTaxable, Math.max(0, magiForNiit - niitThresh)) * niitRateVal
+      : 0;
+    const stateTaxUsd = (addedOrd * (stateProf.ordRate || 0)) + (cgTaxable * (stateProf.ltcgRate || 0));
+    const totalTaxAtStep = fedObj.totalFedTax + niitTaxUsd + stateTaxUsd;
+    const incrementalTaxUsd = Number(Math.max(0, totalTaxAtStep - baseTaxObj.totalFedTax - baseNiit).toFixed(2));
+    const effectiveStepTaxRate = sAmt > 0 ? Number(((incrementalTaxUsd / sAmt) * 100).toFixed(2)) : 0;
+
+    const zeroPctRoomRem = Math.max(0, zeroPctTop - resTaxable);
+    const acaBreached = (resAgi + taxExemptInt) > aca400Ceiling;
+    const irmaaBreached = (resAgi + taxExemptInt) > irmaaTier1;
+    const qbiZone = !isSstb
+      ? 'FULL_20PCT_NON_SSTB'
+      : (resTaxable <= qbiThresh ? 'BELOW_CLIFF_FULL_QBI' : (resTaxable < qbiThresh + qbiPhaseSpan ? 'PHASEOUT_ZONE' : 'PHASED_OUT'));
+    const provisionalInc = baseOrdAgi + addedOrd + addedCg + taxExemptInt + 0.5 * ssGrossAnnual;
+    const ssTorpedoActive = ssGrossAnnual > 0 && provisionalInc > ssBase1;
+
+    const cliffsCrossed = [];
+    if (resTaxable > zeroPctTop && baseOrdTaxable <= zeroPctTop) cliffsCrossed.push('0%_LTCG_CEILING');
+    if (acaBreached) cliffsCrossed.push(enrolledAca ? 'ACA_400_FPL_ACTIVE' : 'ACA_400_FPL_REF');
+    if (irmaaBreached) cliffsCrossed.push(irmaaGateActive ? 'IRMAA_TIER1_ACTIVE' : 'IRMAA_TIER1_REF');
+    if (qbiZone === 'PHASEOUT_ZONE') cliffsCrossed.push('SEC_199A_QBI_PHASEOUT');
+    if (niitApplies) cliffsCrossed.push('NIIT_3.8PCT');
+    if (ssTorpedoActive && provisionalInc <= ssBase2) cliffsCrossed.push('SEC_86_SS_50PCT_ZONE');
+    if (ssTorpedoActive && provisionalInc > ssBase2) cliffsCrossed.push('SEC_86_SS_85PCT_TORPEDO');
+
+    rows.push({
+      stepAmountUsd: sAmt,
+      resultingAgiUsd: Number(resAgi.toFixed(2)),
+      resultingTaxableIncomeUsd: Number(resTaxable.toFixed(2)),
+      marginalFedOrdRatePct: Number((fedObj.topOrdRate * 100).toFixed(1)),
+      marginalFedLtcgRatePct: Number((fedObj.topCgRate * 100).toFixed(1)),
+      stateRatePct: Number((((actionMode === 'ROTH_CONVERSION' ? stateProf.ordRate : stateProf.ltcgRate) || 0) * 100).toFixed(2)),
+      niitApplies,
+      incrementalTaxUsd,
+      effectiveStepTaxRatePct: effectiveStepTaxRate,
+      zeroPctLtcgRoomRemainingUsd: Number(zeroPctRoomRem.toFixed(2)),
+      aca400FplCeilingUsd: aca400Ceiling,
+      acaCliffBreached: acaBreached,
+      irmaaTier1CeilingUsd: irmaaTier1,
+      irmaaCliffBreached: irmaaBreached,
+      sec199AQbiZone: qbiZone,
+      ssTorpedoActive,
+      cliffsCrossed
+    });
+  }
+
+  const lastZeroLtcgRow = rows.slice().reverse().find(r => r.resultingTaxableIncomeUsd <= zeroPctTop) || rows[0];
+  const lastAcaSafeRow = rows.slice().reverse().find(r => !r.acaCliffBreached) || null;
+  const lastIrmaaSafeRow = rows.slice().reverse().find(r => !r.irmaaCliffBreached) || null;
+  const lastQbiFullRow = rows.slice().reverse().find(r => r.sec199AQbiZone === 'BELOW_CLIFF_FULL_QBI') || null;
+
+  const frontierSummary = {
+    actionMode,
+    taxYear: pack.taxYear,
+    packId: pack.packId,
+    maxZeroPctLtcgStepUsd: lastZeroLtcgRow ? lastZeroLtcgRow.stepAmountUsd : 0,
+    maxBeforeAcaCliffUsd: lastAcaSafeRow ? lastAcaSafeRow.stepAmountUsd : 0,
+    maxBeforeIrmaaTier1Usd: lastIrmaaSafeRow ? lastIrmaaSafeRow.stepAmountUsd : 0,
+    maxBeforeQbiPhaseoutUsd: lastQbiFullRow ? lastQbiFullRow.stepAmountUsd : 0,
+    aca400FplCeilingUsd: aca400Ceiling,
+    irmaaTier1CeilingUsd: irmaaTier1,
+    qbiThresholdUsd: qbiThresh,
+    zeroPctLtcgCeilingUsd: zeroPctTop
+  };
+
+  const summary = `Tax-Cliff Trade-Off Grid (${pack.packId} | ${actionMode}, $${stepUsd.toLocaleString()} steps from $${baseOrdAgi.toLocaleString()} AGI): max <= ACA 400% FPL ($${aca400Ceiling.toLocaleString()}) is $${frontierSummary.maxBeforeAcaCliffUsd.toLocaleString()}; max <= IRMAA T1 ($${irmaaTier1.toLocaleString()}) is $${frontierSummary.maxBeforeIrmaaTier1Usd.toLocaleString()}; max 0% LTCG room is $${frontierSummary.maxZeroPctLtcgStepUsd.toLocaleString()}.`;
+  return {
+    status: 'OK',
+    taxPackPaused: false,
+    taxYear: pack.taxYear,
+    packId: pack.packId,
+    actionMode,
+    filingStatus: status,
+    stateCode,
+    baseOrdinaryAgiUsd: baseOrdAgi,
+    stepUsd,
+    rowCount: rows.length,
+    rows,
+    frontierSummary,
+    summary
+  };
+}
+
 
 

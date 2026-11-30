@@ -258,7 +258,17 @@ function runAllAcceptanceTests(headless) {
       _runIsolatedTest('T231', 'Wave A: Dashboard & Tab 07 Dynamic FI Formula Generation (Zero Hardcoded 3566000/4326000)', _testT231_WaveADashboardAndTab07DynamicFiRender),
       _runIsolatedTest('T232', 'Wave A: MCP Snapshot 2027 Tax Year Compatibility & fiAndOutsideContext Privacy Scrubbing', _testT232_WaveAMcpSnapshot2027AndOutsidePrivacy),
       _runIsolatedTest('T233', 'Wave A: Plain-English Glossary & Policy Resource Payloads Ready for MCP Resources', _testT233_WaveAResourcePayloadsGlossaryAndPolicy),
-      _runIsolatedTest('T234', 'v3.17.0 Wave A Release Gate (234 Core + 12 Ingestion = 246 Tests, 2026+2027 Tax Packs)', _testT234_V3170WaveAReleaseGate)
+      _runIsolatedTest('T234', 'v3.17.0 Wave A Release Gate (234 Core + 12 Ingestion = 246 Tests, 2026+2027 Tax Packs)', _testT234_V3170WaveAReleaseGate),
+      _runIsolatedTest('T235', 'Wave B: Concept Library v1 (>=40 Cards, Word Caps & 100% Registry Coverage)', _testT235_ConceptLibraryV1AndRegistryCoverage),
+      _runIsolatedTest('T236', 'Wave B: LLM-10 EngineResult Contract (15/15 Tools), FactRef Substitution & Numeric Grounding', _testT236_Llm10EngineResultFactRefAndGrounding),
+      _runIsolatedTest('T237', 'Wave B: LLM-11 3-Depth Explanations (<=25/<=120/<=400 Words), SpecID vs FIFO & Teach-Once Fade', _testT237_Llm11ThreeDepthAndTeachOnceFade),
+      _runIsolatedTest('T238', 'Wave B: Size-Gated Fractional Policy (FRACTIONAL_MAX_ORDER_USD Forces Whole-Share Limit > Cap)', _testT238_SizeGatedFractionalAndSettingsPolicy),
+      _runIsolatedTest('T239', 'Wave B: Dual-MCP Brain+Hands BrokerExecutionSpec Contract (Tickets & Waves)', _testT239_BrokerExecutionSpecDualMcpContract),
+      _runIsolatedTest('T240', 'Wave B: Truthifi-Style Portfolio Hygiene Audit (Fee Drag, Overlap, Sweep & Exempt AVDV)', _testT240_PortfolioHygieneAuditFeeOverlapSweep),
+      _runIsolatedTest('T241', 'Wave B: LLM-13 Multi-Variable Tax-Cliff Trade-Off Grid (2026/2027 & 2028 Fail-Closed)', _testT241_Llm13TaxCliffTradeoffGridEngine),
+      _runIsolatedTest('T242', 'Wave B: LLM-15 Deterministic Drawdown Coaching Mode, Today Banner & DRAWDOWN_COACH Prompt', _testT242_Llm15DrawdownCoachingModeAndCockpitUi),
+      _runIsolatedTest('T243', 'Wave B: CLIFF_PRESERVING Zero-PII & Schema Validation on Trade-Off Grid + BrokerExecutionSpec', _testT243_WaveBCliffPreservingPrivacyAudit),
+      _runIsolatedTest('T244', 'v3.18.0 Wave B Release Gate (244 Core + 12 Ingestion = 256 Tests, 15 Tools & 13 Contracts)', _testT244_V3180WaveBReleaseGate)
     ];
   } finally {
     __POS_UNIT_TEST_ISOLATION__ = false;
@@ -7027,8 +7037,8 @@ function _testT177_Feat23ConcentratedPositionUnwindAndStepUpHold() {
 
 function _testT178_Oss07TypedDomainContractsAndCoreRuntime() {
   const keys = Object.keys(DOMAIN_CONTRACT_REQUIRED_KEYS);
-  const reqContracts = ['Household', 'Account', 'Lot', 'Txn', 'Price', 'PolicyParams', 'TaxPack', 'Ticket', 'TicketBundle', 'PlannerResult', 'HouseholdSnapshot'];
-  const all11Present = reqContracts.every(k => keys.includes(k));
+  const reqContracts = ['Household', 'Account', 'Lot', 'Txn', 'Price', 'PolicyParams', 'TaxPack', 'Ticket', 'TicketBundle', 'PlannerResult', 'HouseholdSnapshot', 'EngineResult', 'BrokerExecutionSpec'];
+  const all13Present = reqContracts.every(k => keys.includes(k));
 
   const validAcct = validateDomainContract('Account', { accountId: 'ACCT-TAX-01', accountType: 'Taxable' });
   const badLot = validateDomainContract('Lot', { accountId: 'ACCT-TAX-01', ticker: 'VTI', shares: 'NAN' });
@@ -7037,8 +7047,8 @@ function _testT178_Oss07TypedDomainContractsAndCoreRuntime() {
   const bundle = rt.generateTickets({ asOfDate: '2026-12-17', depositAmount: 3500 });
   const golden = evaluateArchetypeGoldenScenario({ asOfDate: '2026-12-17', depositAmount: 3500 });
 
-  const passed = all11Present &&
-    keys.length === 11 &&
+  const passed = all13Present &&
+    keys.length === 13 &&
     validAcct.valid === true &&
     badLot.valid === false &&
     badLot.errors.length >= 2 &&
@@ -8893,7 +8903,7 @@ function _testT213_V3140ReleaseGate() {
   const toolSpecs = getPortfolioOsCopilotToolSpecs();
   const passed = isSemverAtLeast(CONFIG.VERSION, '3.16.0') &&
     CONFIG.SCHEMA_VERSION === 3 &&
-    toolSpecs.length === 14 &&
+    toolSpecs.length === 15 &&
     typeof buildAiCopilotPromptPack === 'function' &&
     typeof exportAiProjectKnowledgeBundle === 'function' &&
     typeof aiRefreshWorkspacePacks === 'function' &&
@@ -9084,15 +9094,15 @@ function _testT219_Llm05EngineRegistryAndGeminiSchemaParity() {
   const allGeminiSafe = schemaChecks.every(c => c.valid);
   const sheetNames = new Set(copilotSpecs.map(s => s.name));
   const regNames = new Set(reg.map(t => t.name));
-  const parityOk = sheetNames.size === 14 && regNames.size === 14 && [...regNames].every(n => sheetNames.has(n));
+  const parityOk = sheetNames.size === 15 && regNames.size === 15 && [...regNames].every(n => sheetNames.has(n));
   const zeroStage = reg.every(t => t.kind === 'read');
 
   const legacyAlias = getPortfolioOsRegistryEntry('pos_get_next_steps');
   const stageExec = executePortfolioOsCopilotTool('stage_park_cash_for_wave', { accountId: 'ACCT-TAX-01', reason: 'Removed' }, { accounts: CONFIG.DEFAULT_ACCOUNTS });
 
-  const passed = reg.length === 14 &&
-    readTools.length === 14 &&
-    sheetTools.length === 14 &&
+  const passed = reg.length === 15 &&
+    readTools.length === 15 &&
+    sheetTools.length === 15 &&
     zeroStage &&
     parityOk &&
     allGeminiSafe &&
@@ -9126,10 +9136,10 @@ function _testT220_Llm06PromptCachingAndTelemetryLogging() {
   const p1 = buildAiCopilotPromptPack({ accounts: dtAccounts, holdings: dtHoldings, txns: dtTxns, asOfDate: '2026-11-29', userQuestion: 'Check cash' });
   const p2 = buildAiCopilotPromptPack({ accounts: dtAccounts, holdings: dtHoldings, txns: dtTxns, asOfDate: '2026-11-29', userQuestion: 'Check cash' });
 
-  const passed = dateSafeCount === 14 && p1.promptText === p2.promptText && p1.ok;
+  const passed = dateSafeCount === 15 && p1.promptText === p2.promptText && p1.ok;
   return {
     id: 'T220',
-    name: 'LLM-06: Prompt Determinism & Date-Safe JSON Across All 14 Canonical Read Tools',
+    name: 'LLM-06: Prompt Determinism & Date-Safe JSON Across All 15 Canonical Read Tools',
     passed,
     expected: 'DateSafeTools=14/14, DeterministicPrompt=true',
     actual: `DateSafeTools=${dateSafeCount}/14, Deterministic=${p1.promptText === p2.promptText}`
@@ -9288,8 +9298,8 @@ function _testT225_AgentUiModelPresetsNoScaleAndRehydration() {
 function _testT226_V3150ReleaseGate() {
   const hash = computeCanonicalConfigHash();
   const passed = isSemverAtLeast(CONFIG.VERSION, '3.16.0') &&
-    getPortfolioOsEngineRegistry().length === 14 &&
-    buildMcpToolSpecsFromRegistry().length === 14 &&
+    getPortfolioOsEngineRegistry().length === 15 &&
+    buildMcpToolSpecsFromRegistry().length === 15 &&
     typeof runPortfolioOsAiCopilotTurn === 'undefined' &&
     typeof aiRefreshWorkspacePacks === 'function' &&
     typeof buildHouseholdSnapshot === 'function' &&
@@ -9638,7 +9648,7 @@ function _testT234_V3170WaveAReleaseGate() {
     v26.valid && v27.valid &&
     typeof resolveHouseholdFiAndOutsideContext === 'function' &&
     typeof autoExportLatestHouseholdSnapshotToDrive === 'function' &&
-    getPortfolioOsEngineRegistry().length === 14 &&
+    getPortfolioOsEngineRegistry().length === 15 &&
     /^[0-9a-f]{64}$/.test(hash);
   return {
     id: 'T234',
@@ -9646,6 +9656,318 @@ function _testT234_V3170WaveAReleaseGate() {
     passed,
     expected: 'VERSION>=3.17.0, 2026+2027TaxPacksValid=true, FI+DriveAutoExport=true, 64-hex Hash',
     actual: `v${CONFIG.VERSION}, TP=${v26.valid}/${v27.valid}, Reg=${getPortfolioOsEngineRegistry().length}, SHA=${hash.slice(0, 8)}`
+  };
+}
+
+function _testT235_ConceptLibraryV1AndRegistryCoverage() {
+  const lib = typeof getConceptLibrary === 'function' ? getConceptLibrary() : null;
+  const reg = getPortfolioOsEngineRegistry();
+  const cardChecks = lib && Array.isArray(lib.cards) ? lib.cards.map(c => validateConceptLibraryCard(c)) : [];
+  const allCardsValid = cardChecks.length >= 40 && cardChecks.every(r => r.valid);
+  const regConceptIds = new Set();
+  reg.forEach(t => (t.conceptIds || []).forEach(cId => regConceptIds.add(cId)));
+  const missingConceptIds = [...regConceptIds].filter(cId => !getConceptCardById(cId));
+  const washHits = searchConceptLibrary('wash', 5);
+  const passed = Boolean(lib && lib.count >= 40 && allCardsValid && missingConceptIds.length === 0 && washHits.length >= 1);
+  return {
+    id: 'T235',
+    name: 'Wave B: Concept Library v1 (>=40 Cards, Word Caps & 100% Registry Coverage)',
+    passed,
+    expected: 'Cards>=40, AllValid=true, MissingRegistryConceptIds=0, SearchHits>=1',
+    actual: `Count=${lib ? lib.count : 0}, Valid=${allCardsValid}, Missing=${missingConceptIds.join(',') || '0'}, WashHits=${washHits.length}`
+  };
+}
+
+function _testT236_Llm10EngineResultFactRefAndGrounding() {
+  const reg = getPortfolioOsEngineRegistry();
+  const rc = { accounts: CONFIG.DEFAULT_ACCOUNTS, holdings: [_mockHolding('ACCT-TAX-01', 'Taxable', 'VTI', 'EQ_US_CORE', 50000, 45000, 400)], txns: [], prices: CONFIG.REFERENCE_PRICES, asOfDate: '2026-11-30' };
+  let validCount = 0;
+  for (const entry of reg) {
+    const out = executePortfolioOsCopilotTool(entry.name, { asOfDate: '2026-11-30', amountUsd: 3500, annualSpendingNeedUsd: 90000 }, rc);
+    const val = validateDomainContract('EngineResult', out);
+    if (val.valid && Array.isArray(out.facts) && Array.isArray(out.ruleTrail) && Array.isArray(out.conceptIds)) {
+      validCount++;
+    }
+  }
+  const facts = [
+    { id: 'lock.VTI.until', label: 'Unlock date', value: '2026-12-31', formatted: '2026-12-31' },
+    { id: 'order.VTI.shares', label: 'Shares', value: 14, formatted: '14 sh' },
+    { id: 'order.VTI.limit', label: 'Limit', value: 340.50, formatted: '$340.50' }
+  ];
+  const refRender = renderFactRefsInText('Buy {{fact:order.VTI.shares}} VTI at {{fact:order.VTI.limit}} after {{fact:lock.VTI.until}}.', facts);
+  const okGround = verifyAnswerNumericGrounding(refRender.text, facts);
+  const badGround = verifyAnswerNumericGrounding('Buy 99 sh VTI at $99,999.00 on 2029-05-05.', facts);
+  const unresolvedGround = verifyAnswerNumericGrounding('Check {{fact:missing.id}} now.', facts);
+  const passed = validCount === 15 &&
+    refRender.allResolved &&
+    refRender.text.includes('14 sh') &&
+    okGround.grounded === true &&
+    badGround.grounded === false &&
+    badGround.ungroundedTokens.length >= 2 &&
+    unresolvedGround.grounded === false;
+  return {
+    id: 'T236',
+    name: 'Wave B: LLM-10 EngineResult Contract (15/15 Tools), FactRef Substitution & Numeric Grounding',
+    passed,
+    expected: 'EngineResult=15/15, FactRefResolved=true, GroundedOk=true, HallucinatedCaught=true',
+    actual: `Env=${validCount}/15, RefOk=${refRender.allResolved}, GroundOk=${okGround.grounded}, BadCaught=${!badGround.grounded}(${badGround.ungroundedTokens.length})`
+  };
+}
+
+function _testT237_Llm11ThreeDepthAndTeachOnceFade() {
+  const lots = [
+    Object.assign(_mockHolding('ACCT-TAX-01', 'Taxable', 'VTI', 'EQ_US_CORE', 34000, 20000, 900), { lotId: 'LOT_OLD', shares: 100, price: 340, costBasisPerShare: 200, acquisitionDate: '2022-01-10' }),
+    Object.assign(_mockHolding('ACCT-TAX-01', 'Taxable', 'VTI', 'EQ_US_CORE', 34000, 35000, 120), { lotId: 'LOT_NEW', shares: 100, price: 340, costBasisPerShare: 350, acquisitionDate: '2026-07-01' })
+  ];
+  const exp = buildThreeDepthTradeExplanation(
+    { action: 'SELL', accountId: 'ACCT-TAX-01', ticker: 'VTI', shares: 20, limitPrice: 340.00, orderDollars: 6800, slotGap: 5000, reason: 'SpecID Sale' },
+    { holdings: lots, txns: [], targetAccount: { accountId: 'ACCT-TAX-01', taxBucket: 'Taxable' } }
+  );
+  const propsStore = {};
+  const s0 = getConceptFadeState('specid_before_t1', { propsStore, useScriptProps: false });
+  recordConceptViewed('specid_before_t1', { propsStore, useScriptProps: false });
+  recordConceptViewed('specid_before_t1', { propsStore, useScriptProps: false });
+  const s2 = getConceptFadeState('specid_before_t1', { propsStore, useScriptProps: false });
+  recordConceptViewed('specid_before_t1', { propsStore, useScriptProps: false });
+  const s3 = getConceptFadeState('specid_before_t1', { propsStore, useScriptProps: false });
+
+  const passed = Boolean(
+    exp &&
+    exp.wordCounts.oneLineWhy > 0 && exp.wordCounts.oneLineWhy <= 25 &&
+    exp.wordCounts.teachMe > 0 && exp.wordCounts.teachMe <= 120 &&
+    exp.wordCounts.goDeeper > 0 && exp.wordCounts.goDeeper <= 400 &&
+    exp.goDeeper.includes('LOT_OLD') && exp.goDeeper.includes('LOT_NEW') &&
+    s0.faded === false && s2.faded === false && s3.faded === true && s3.viewCount === 3
+  );
+  return {
+    id: 'T237',
+    name: 'Wave B: LLM-11 3-Depth Explanations (<=25/<=120/<=400 Words), SpecID vs FIFO & Teach-Once Fade',
+    passed,
+    expected: 'Caps<=25/120/400=true, WorkedLots=true, FadeAt3Views=true',
+    actual: `Words=${exp.wordCounts.oneLineWhy}/${exp.wordCounts.teachMe}/${exp.wordCounts.goDeeper}, Fade=${s0.faded}->${s2.faded}->${s3.faded}`
+  };
+}
+
+function _testT238_SizeGatedFractionalAndSettingsPolicy() {
+  const fidAcct = { accountId: 'ACCT-TAX-02', custodian: 'Fidelity', taxBucket: 'Taxable', fractionalSupported: true, phase0Cleared: true };
+  const holdings = [
+    _mockHolding('ACCT-TAX-02', 'Taxable', 'VXUS', 'EQ_INTL_CORE', 10000, 10000, 400),
+    _mockHolding('ACCT-TRAD-01', 'Tax-Deferred', 'SCHR', 'FI_TREAS', 100000, 100000, 400)
+  ];
+  const smallTkt = generateInlineCockpitOrderTicket({
+    accountId: 'ACCT-TAX-02', deployableCash: 2500, accounts: [fidAcct], holdings, txns: [], prices: CONFIG.REFERENCE_PRICES,
+    policyParams: { FRACTIONAL_MAX_ORDER_USD: 5000, PHASE4_ACTIVE: false }
+  });
+  const largeTkt = generateInlineCockpitOrderTicket({
+    accountId: 'ACCT-TAX-02', deployableCash: 8000, accounts: [fidAcct], holdings, txns: [], prices: CONFIG.REFERENCE_PRICES,
+    policyParams: { FRACTIONAL_MAX_ORDER_USD: 5000, PHASE4_ACTIVE: false }
+  });
+  const allWholeLarge = largeTkt.orders.length > 0 && largeTkt.orders.every(o => Math.abs(o.shares - Math.round(o.shares)) < 1e-6);
+  const valSettings = validatePolicyAndHouseholdUpdates({ FRACTIONAL_MAX_ORDER_USD: 5000 }, { fractionalMaxOrderUsd: 5000 });
+  const badSettings = validatePolicyAndHouseholdUpdates({ FRACTIONAL_MAX_ORDER_USD: -10 }, {});
+
+  const passed = smallTkt.effectiveFractional === true &&
+    largeTkt.effectiveFractional === false &&
+    largeTkt.fractionalPolicy && largeTkt.fractionalPolicy.sizeGatedToWholeShare === true &&
+    allWholeLarge &&
+    valSettings.ok && !badSettings.ok;
+  return {
+    id: 'T238',
+    name: 'Wave B: Size-Gated Fractional Policy (FRACTIONAL_MAX_ORDER_USD Forces Whole-Share Limit > Cap)',
+    passed,
+    expected: 'SmallFrac=true, LargeWholeGated=true, AllWholeLarge=true, SettingsValid=true',
+    actual: `SmallFrac=${smallTkt.effectiveFractional}, LargeFrac=${largeTkt.effectiveFractional}(Gated=${largeTkt.fractionalPolicy && largeTkt.fractionalPolicy.sizeGatedToWholeShare}), Whole=${allWholeLarge}`
+  };
+}
+
+function _testT239_BrokerExecutionSpecDualMcpContract() {
+  const buyRes = executePortfolioOsCopilotTool('preview_buy_tickets', { accountId: 'ACCT-TAX-01', deployableCash: 4000 }, {
+    accounts: CONFIG.DEFAULT_ACCOUNTS,
+    holdings: [_mockHolding('ACCT-TAX-01', 'Taxable', 'VTI', 'EQ_US_CORE', 50000, 45000, 400)],
+    txns: [],
+    prices: CONFIG.REFERENCE_PRICES
+  });
+  const waveRes = executePortfolioOsCopilotTool('preview_staged_waves', { waveNumber: 1, asOfDate: '2026-11-16' }, {
+    accounts: CONFIG.DEFAULT_ACCOUNTS,
+    holdings: buildSyntheticDemoHouseholdFixture().lots,
+    txns: [],
+    prices: CONFIG.REFERENCE_PRICES
+  });
+  const buySpecs = Array.isArray(buyRes.brokerExecutionSpec) ? buyRes.brokerExecutionSpec : [];
+  const buyValid = buySpecs.length >= 1 && buySpecs.every(sp => validateDomainContract('BrokerExecutionSpec', sp).valid && sp.orderType === 'LIMIT' && sp.taxLotMethod === 'SPECIFIC_LOT' && sp.humanApprovalRequired === true && sp.ticketSha256);
+  const waveSpecs = Array.isArray(waveRes.brokerExecutionSpec) ? waveRes.brokerExecutionSpec : [];
+  const waveValid = waveSpecs.every(sp => validateDomainContract('BrokerExecutionSpec', sp).valid && sp.humanApprovalRequired === true);
+
+  const passed = buyValid && waveValid;
+  return {
+    id: 'T239',
+    name: 'Wave B: Dual-MCP Brain+Hands BrokerExecutionSpec Contract (Tickets & Waves)',
+    passed,
+    expected: 'BuySpecs>=1(Valid+LIMIT+SPECIFIC_LOT+HumanApproval)=true, WaveSpecsValid=true',
+    actual: `BuySpecs=${buySpecs.length}(Valid=${buyValid}), WaveSpecs=${waveSpecs.length}(Valid=${waveValid})`
+  };
+}
+
+function _testT240_PortfolioHygieneAuditFeeOverlapSweep() {
+  const holdings = [
+    _mockHolding('ACCT-TAX-02', 'Taxable', 'AVDV', 'EQ_INTL_SCV', 35000, 30000, 400),
+    _mockHolding('ACCT-TAX-01', 'Taxable', 'VTI', 'EQ_US_CORE', 60000, 50000, 400),
+    _mockHolding('ACCT-TAX-02', 'Taxable', 'ITOT', 'EQ_US_CORE', 20000, 18000, 400),
+    Object.assign(_mockHolding('ACCT-TRAD-01', 'Tax-Deferred', 'LEGACY_MF_HIGH_ER', 'EX_LEGACY', 40000, 30000, 800), { expenseRatio: 0.0075 }),
+    Object.assign(_mockHolding('ACCT-TAX-01', 'Taxable', 'CASH_CONTRIB', 'CASH_CONTRIB', 5000, 5000, 20), { sweepYieldPct: 0.0001 })
+  ];
+  const audit = evaluatePortfolioHygieneAudit({ accounts: CONFIG.DEFAULT_ACCOUNTS, holdings, txns: [], policyParams: {} });
+  const avdvNotFlagged = !audit.feeDragFlags.some(f => f.ticker === 'AVDV');
+  const legacyFlagged = audit.feeDragFlags.some(f => f.ticker === 'LEGACY_MF_HIGH_ER' && f.annualExcessFeeUsd > 200);
+  const overlapFlagged = audit.indexOverlapFlags.some(o => o.tickers.includes('VTI') && o.tickers.includes('ITOT'));
+  const cashFlagged = audit.cashSweepYieldFlags.some(c => c.accountId === 'ACCT-TAX-01' && c.annualYieldPickupUsd > 150);
+
+  const rebTool = executePortfolioOsCopilotTool('check_rebalance', {}, { accounts: CONFIG.DEFAULT_ACCOUNTS, holdings, txns: [] });
+  const snap = buildHouseholdSnapshot({ accounts: CONFIG.DEFAULT_ACCOUNTS, holdings, txns: [] });
+  const wired = Boolean(rebTool && rebTool.hygieneAudit && snap.precomputedDigest && snap.precomputedDigest.portfolioHygieneAudit);
+
+  const passed = audit.status === 'FINDINGS_DETECTED' && avdvNotFlagged && legacyFlagged && overlapFlagged && cashFlagged && wired;
+  return {
+    id: 'T240',
+    name: 'Wave B: Truthifi-Style Portfolio Hygiene Audit (Fee Drag, Overlap, Sweep & Exempt AVDV)',
+    passed,
+    expected: 'AvdvExempt=true, LegacyFeeFlag=true, OverlapFlag=true, SweepFlag=true, Tool+SnapWired=true',
+    actual: `AvdvOk=${avdvNotFlagged}, Fee=${legacyFlagged}, Overlap=${overlapFlagged}, Cash=${cashFlagged}, Wired=${wired}`
+  };
+}
+
+function _testT241_Llm13TaxCliffTradeoffGridEngine() {
+  const g26 = evaluateTaxCliffTradeoffGrid({
+    taxYear: 2026,
+    filingStatus: 'mfj',
+    projectedOrdinaryAgi: 55000,
+    minUsd: 0,
+    maxUsd: 60000,
+    stepUsd: 5000,
+    enrolledInAcaMarketplace: true,
+    isSstb: true
+  });
+  const g27 = evaluateTaxCliffTradeoffGrid({
+    taxYear: 2027,
+    filingStatus: 'mfj',
+    projectedOrdinaryAgi: 55000,
+    minUsd: 0,
+    maxUsd: 60000,
+    stepUsd: 5000,
+    enrolledInAcaMarketplace: true
+  });
+  const g28 = evaluateTaxCliffTradeoffGrid({ taxYear: 2028, projectedOrdinaryAgi: 55000 });
+  const toolOut = executePortfolioOsCopilotTool('plan_tax_cliff_tradeoff_grid', { actionMode: 'ROTH_CONVERSION', projectedOrdinaryAgi: 60000, maxUsd: 50000, stepUsd: 5000, enrolledInAcaMarketplace: true }, { accounts: CONFIG.DEFAULT_ACCOUNTS, holdings: [], txns: [] });
+
+  const passed = g26.status === 'OK' && g26.rowCount === 13 &&
+    g26.frontierSummary.aca400FplCeilingUsd === 84600 &&
+    g26.frontierSummary.maxBeforeAcaCliffUsd === 25000 &&
+    g27.status === 'OK' && g27.packId === 'US-2027.v1' &&
+    g27.frontierSummary.maxBeforeAcaCliffUsd === 30000 &&
+    g28.status === 'PAUSED_MISSING_TAX_PACK' && g28.taxPackPaused === true &&
+    toolOut && toolOut.contractType === 'EngineResult' && toolOut.engine === 'plan_tax_cliff_tradeoff_grid';
+  return {
+    id: 'T241',
+    name: 'Wave B: LLM-13 Multi-Variable Tax-Cliff Trade-Off Grid (2026/2027 & 2028 Fail-Closed)',
+    passed,
+    expected: '2026MaxACA=25000, 2027MaxACA=30000, 2028Paused=true, ToolEnvelopeOk=true',
+    actual: `2026ACA=${g26.frontierSummary.maxBeforeAcaCliffUsd}, 2027ACA=${g27.frontierSummary.maxBeforeAcaCliffUsd}, 2028Paused=${g28.taxPackPaused}`
+  };
+}
+
+function _testT242_Llm15DrawdownCoachingModeAndCockpitUi() {
+  const holdings = [
+    _mockHolding('ACCT-EMERG-01', 'Emergency_Reserve', 'CASH_EMERG', 'CASH_EMERG', 150000, 150000, 365),
+    _mockHolding('ACCT-TAX-01', 'Taxable', 'CASH_CONTRIB', 'CASH_CONTRIB', 4000, 4000, 3),
+    _mockHolding('ACCT-TAX-01', 'Taxable', 'VTI', 'EQ_US_CORE', 350000, 450000, 500),
+    _mockHolding('ACCT-TRAD-01', 'Tax-Deferred', 'SCHR', 'FI_TREAS', 150000, 150000, 500)
+  ];
+  const calm = evaluateDrawdownCoachingState({ accounts: CONFIG.DEFAULT_ACCOUNTS, holdings, simulatedDrawdownPct: -0.03, householdConfig: { annualSpendingNeedUsd: 100000 } });
+  const stress22 = evaluateDrawdownCoachingState({ accounts: CONFIG.DEFAULT_ACCOUNTS, holdings, simulatedDrawdownPct: -0.22, householdConfig: { annualSpendingNeedUsd: 100000 } });
+  const written36 = evaluateDrawdownCoachingState({ accounts: CONFIG.DEFAULT_ACCOUNTS, holdings, simulatedDrawdownPct: -0.36, householdConfig: { annualSpendingNeedUsd: 100000 } });
+  const cockpitView = buildActionCockpitHtml({
+    accounts: CONFIG.DEFAULT_ACCOUNTS,
+    holdings,
+    txns: [],
+    policyParams: { PHASE4_ACTIVE: false },
+    props: {}
+  });
+  const ddPack = buildAiCopilotPromptPack({
+    mode: 'DRAWDOWN_COACH',
+    privacyMode: 'CLIFF_PRESERVING',
+    accounts: CONFIG.DEFAULT_ACCOUNTS,
+    holdings,
+    txns: [],
+    asOfDate: '2026-11-30'
+  });
+
+  const passed = calm.active === false &&
+    stress22.active === true && stress22.emergencyRunwayMonths === 18 && stress22.historicalAnalog.includes('2022') &&
+    written36.breachWrittenTrigger === true && written36.severity === 'WRITTEN_REVIEW_TRIGGERED' &&
+    cockpitView.html.includes('IPS Drawdown Coach') &&
+    cockpitView.html.includes('Why this trade?') &&
+    ddPack.ok && ddPack.zeroPiiClean && Boolean(ddPack.snapshot.drawdownCoach && ddPack.snapshot.drawdownCoach.active);
+  return {
+    id: 'T242',
+    name: 'Wave B: LLM-15 Deterministic Drawdown Coaching Mode, Today Banner & DRAWDOWN_COACH Prompt',
+    passed,
+    expected: 'Calm=false, Stress22=true(18mo/2022), Written36=true, CockpitBanner+Why=true, PromptClean=true',
+    actual: `Calm=${calm.active}, Stress22=${stress22.active}(${stress22.emergencyRunwayMonths}mo), CockpitDd=${cockpitView.html.includes('IPS Drawdown Coach')}`
+  };
+}
+
+function _testT243_WaveBCliffPreservingPrivacyAudit() {
+  const realId = 'FID' + '-BRK-' + '42';
+  const accts = [{ accountId: realId, accountName: 'Fidelity Taxable Brokerage', custodian: 'Fidelity', accountNumber: '...' + '4242', owner: 'Pat', taxBucket: 'Taxable', phase0Cleared: true, fractionalSupported: true }];
+  const holdings = [
+    _mockHolding(realId, 'Taxable', 'CASH_CONTRIB', 'CASH_CONTRIB', 8000, 8000, 10),
+    _mockHolding(realId, 'Taxable', 'VTI', 'EQ_US_CORE', 50000, 48000, 400)
+  ];
+  const buyCliff = executePortfolioOsCopilotTool('preview_buy_tickets', { accountId: 'ACCT-TAX-01', deployableCash: 8000 }, {
+    privacyMode: 'CLIFF_PRESERVING', accounts: accts, holdings, txns: [], policyParams: { FRACTIONAL_MAX_ORDER_USD: 5000 }
+  });
+  const gridCliff = executePortfolioOsCopilotTool('plan_tax_cliff_tradeoff_grid', { actionMode: 'ROTH_CONVERSION', maxUsd: 40000, stepUsd: 5000 }, {
+    privacyMode: 'CLIFF_PRESERVING', accounts: accts, holdings, txns: []
+  });
+  const txtBuy = JSON.stringify(buyCliff);
+  const txtGrid = JSON.stringify(gridCliff);
+  const piiBuy = scanForPiiLeaks(txtBuy);
+  const sfxBuy = scanForNonSyntheticAccountSuffixes(txtBuy);
+  const piiGrid = scanForPiiLeaks(txtGrid);
+
+  const passed = !txtBuy.includes(realId) &&
+    txtBuy.includes('ACCT-TAX-01') &&
+    piiBuy.clean && sfxBuy.clean && piiGrid.clean &&
+    buyCliff.contractType === 'EngineResult' && gridCliff.contractType === 'EngineResult';
+  return {
+    id: 'T243',
+    name: 'Wave B: CLIFF_PRESERVING Zero-PII & Schema Validation on Trade-Off Grid + BrokerExecutionSpec',
+    passed,
+    expected: 'MasksRealId=true, ZeroPII=true, SuffixClean=true, EngineResult=true',
+    actual: `Masked=${!txtBuy.includes(realId)}, PiiBuy=${piiBuy.clean}, SfxBuy=${sfxBuy.clean}, PiiGrid=${piiGrid.clean}`
+  };
+}
+
+function _testT244_V3180WaveBReleaseGate() {
+  const hash = computeCanonicalConfigHash();
+  const lib = typeof getConceptLibrary === 'function' ? getConceptLibrary() : null;
+  const passed = isSemverAtLeast(CONFIG.VERSION, '3.18.0') &&
+    getPortfolioOsEngineRegistry().length === 15 &&
+    Object.keys(DOMAIN_CONTRACT_REQUIRED_KEYS).length === 13 &&
+    Boolean(lib && lib.count >= 40) &&
+    typeof resolveEffectiveFractionalSupport === 'function' &&
+    typeof buildBrokerExecutionSpecs === 'function' &&
+    typeof evaluatePortfolioHygieneAudit === 'function' &&
+    typeof evaluateTaxCliffTradeoffGrid === 'function' &&
+    typeof evaluateDrawdownCoachingState === 'function' &&
+    typeof verifyAnswerNumericGrounding === 'function' &&
+    /^[0-9a-f]{64}$/.test(hash);
+  return {
+    id: 'T244',
+    name: 'v3.18.0 Wave B Release Gate (244 Core + 12 Ingestion = 256 Tests, 15 Tools & 13 Contracts)',
+    passed,
+    expected: 'VERSION>=3.18.0, Tools=15, Contracts=13, Concepts>=40, WaveBFnsLoaded=true',
+    actual: `v${CONFIG.VERSION}, Tools=${getPortfolioOsEngineRegistry().length}, Contracts=${Object.keys(DOMAIN_CONTRACT_REQUIRED_KEYS).length}, Concepts=${lib ? lib.count : 0}`
   };
 }
 

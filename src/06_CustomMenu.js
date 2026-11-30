@@ -1008,11 +1008,25 @@ function buildActionCockpitHtml(params) {
     const isDueWave = item.sourceType === 'STAGED_WAVE' && !isUpcomingWave;
     const canInlineTicket = !conductor.suppressExecutionCards && !isPlaced && !isUpcomingWave && !isDueWave && item.priority !== 'HOLD' && item.deployableCash > 0;
     const waveMenuLbl = typeof getMenuLabel === 'function' ? getMenuLabel('GET_WAVE_ORDERS', "Get today's wave orders") : "Get today's wave orders";
+    const cardConceptId = effectivePhase4Active && item.sourceType === 'STAGED_WAVE' ? 'staged_deployment' : (item.priority === 'HOLD' ? 'wash_sale' : 'five_tier_waterfall');
+    const cardConcept = typeof getConceptCardById === 'function' ? getConceptCardById(cardConceptId) : null;
+    const fadeState = typeof getConceptFadeState === 'function' ? getConceptFadeState(cardConceptId, { propsStore: p.props, useScriptProps: !__POS_UNIT_TEST_ISOLATION__ }) : { faded: false, viewCount: 0 };
+    const whyOneLine = safeProv || (cardConcept ? cardConcept.oneLiner : 'Keeps your portfolio aligned to written IPS target bands.');
+    const teachPanelHtml = cardConcept ? `
+      <details style="margin-top:4px; font-size:10.5px; color:#334155;" ontoggle="if(this.open){onConceptOpened('${esc(cardConceptId)}')}">
+        <summary style="cursor:pointer; color:#1d4ed8;">${fadeState.faded ? `Remind me (${esc(cardConcept.title)})` : `Why this trade? &mdash; ${esc(whyOneLine.slice(0, 72))}`}</summary>
+        <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:3px; padding:5px; margin-top:3px;">
+          <div><strong>1-Line Why:</strong> ${esc(whyOneLine)}</div>
+          <div style="margin-top:3px;"><strong>Teach me:</strong> ${esc(cardConcept.teachMe)}</div>
+          <div style="margin-top:3px; color:#475569;"><strong>Go deeper (${esc(cardConcept.ipsAndStatutoryRef)}):</strong> ${esc(cardConcept.deepDive)}</div>
+        </div>
+      </details>` : '';
     return `
       <div style="border:1px solid #d1d5db; border-left:4px solid ${item.priority === 'HOLD' ? '#c62828' : (isUpcomingWave ? '#64748b' : '#1b365d')}; border-radius:4px; padding:8px; margin-bottom:8px; background:#fff;">
         <div style="font-size:11.5px; font-weight:bold; color:#1b365d;">[${esc(item.priority)}] ${esc(friendlyLabel)} &bull; $${Number(item.deployableCash || 0).toFixed(0)}</div>
         <div style="font-size:11px; color:#374151; margin:3px 0;">${esc(safeTicker)} — ${esc(safeNote)}</div>
         ${safeProv ? `<div style="font-size:10.5px; color:#475569; background:#f8fafc; border-radius:3px; padding:3px 5px; margin:3px 0;">${esc(safeProv)}</div>` : ''}
+        ${teachPanelHtml}
         ${canInlineTicket
         ? `<div style="display:flex; gap:5px; margin-top:4px; flex-wrap:wrap;">
              <button onclick="previewBeginnerCard('${esc(safeAcct)}',${Number(item.deployableCash || 0)})" style="font-size:11px; padding:3px 7px; background:#0f766e; color:#fff; border:none; border-radius:3px; cursor:pointer;">Beginner Order Guide</button>
@@ -1091,6 +1105,17 @@ function buildActionCockpitHtml(params) {
   const wrongLotHtml = wrongLot.hasWrongLotAlert
     ? `<div style="background:#f4cccc; color:#990000; padding:8px; border-radius:4px; font-size:11.5px; margin-bottom:10px; font-weight:bold;">🚨 ${esc(wrongLot.summary)}</div>`
     : '';
+  const drawdownCoach = typeof evaluateDrawdownCoachingState === 'function'
+    ? evaluateDrawdownCoachingState({ accounts: accountsList, holdings: p.holdings, txns: txnsList, policyParams: policyParamsMap, householdConfig: p.householdConfig, asOfDate: p.asOfDate, ss })
+    : { active: false };
+  const drawdownHtml = drawdownCoach && drawdownCoach.active
+    ? `<div style="background:#eef2ff; border:1px solid #818cf8; border-left:5px solid #4338ca; border-radius:4px; padding:8px 10px; margin-bottom:8px;">
+         <div style="font-size:11.5px; font-weight:bold; color:#1e1b4b;">🛡️ IPS Drawdown Coach [${esc(drawdownCoach.severity)}]</div>
+         <div style="font-size:10.5px; color:#312e81; margin:3px 0;">${esc(drawdownCoach.ipsMandateSummary)}</div>
+         <div style="font-size:10px; color:#4338ca; margin-bottom:4px;">Analog: ${esc(drawdownCoach.historicalAnalog)}</div>
+         <button type="button" onclick="askAiDrawdownCoach()" style="font-size:10.5px; padding:3px 7px; background:#4338ca; color:#fff; border:none; border-radius:3px; cursor:pointer;">🤖 Ask AI Drawdown Coach</button>
+       </div>`
+    : '';
 
   const aiSettings = typeof resolveAiCopilotSettings === 'function'
     ? resolveAiCopilotSettings({ propsStore: p.props })
@@ -1148,10 +1173,11 @@ function buildActionCockpitHtml(params) {
         <details id="aiAdvDetails" style="margin-top:2px; font-size:10px; color:#475569;">
           <summary style="cursor:pointer;">Prompt preview box &amp; manual Ctrl+C fallback</summary>
           <textarea id="aiOut" rows="5" readonly placeholder="Click Copy above or switch privacy mode to preview the live prompt + HouseholdSnapshot v1 JSON here..." style="width:100%; box-sizing:border-box; font-size:10px; margin-top:3px; padding:4px;"></textarea>
-          <button type="button" onclick="openAiWorkspaceModal()" style="margin-top:4px; font-size:10px; padding:3px 6px; background:#1b365d; color:#fff; border:none; border-radius:3px; cursor:pointer; width:100%;">Open Full External Chat &amp; Local MCP Bridge (14 Tools)</button>
+          <button type="button" onclick="openAiWorkspaceModal()" style="margin-top:4px; font-size:10px; padding:3px 6px; background:#1b365d; color:#fff; border:none; border-radius:3px; cursor:pointer; width:100%;">Open Full External Chat &amp; Local MCP Bridge (15 Tools)</button>
         </details>
       </div>
 
+      ${drawdownHtml}
       <div style="background:${badgeBg}; color:${badgeFg}; padding:6px 10px; border-radius:4px; font-weight:bold; margin-bottom:5px; font-size:11px;">
         Health: ${esc(health.status)} [${esc(health.bannerBadge)}]
       </div>
@@ -1222,6 +1248,15 @@ function buildActionCockpitHtml(params) {
         var inp = document.getElementById('aiQuestionInput');
         if (inp) inp.value = q;
         copyAiContextPrompt();
+      }
+      function askAiDrawdownCoach() {
+        var q = 'Markets are volatile: walk me through drawdownCoach (my written IPS MAX_DRAWDOWN_TRIGGER, emergency reserve runway, rebalance band status, and allowed vs prohibited actions) in plain English.';
+        var inp = document.getElementById('aiQuestionInput');
+        if (inp) inp.value = q;
+        copyAiContextPrompt();
+      }
+      function onConceptOpened(cId) {
+        try { google.script.run.cockpitRecordConceptView(cId); } catch (e) { }
       }
       function openAiWorkspaceModal() { google.script.run.menuOpenAiCopilotWorkspace(); }
       function openAiSettingsModal() { google.script.run.menuOpenAiSettingsAndProfileModal(); }
@@ -1415,6 +1450,10 @@ function cockpitBuildOneClickAiCoachPrompt(userQuestion, privacyMode) {
 function cockpitParkAccountCashForWave(accountId) {
   const res = parkAccountCashIntoPhase4Wave({ accountId: String(accountId || '').trim() });
   return res.ok ? res.summary : (res.error || res.summary || 'Could not park cash.');
+}
+
+function cockpitRecordConceptView(conceptId) {
+  return typeof recordConceptViewed === 'function' ? recordConceptViewed(conceptId) : { conceptId, viewCount: 1, faded: false };
 }
 
 function aiSetDefaultPrivacyMode(privacyMode) {
@@ -1747,7 +1786,10 @@ function buildAiSettingsAndProfileHtml(params) {
             <label><strong>Spouse/Partner Age (blank if Single):</strong><br/>
               <input id="hhAge2" type="number" value="${esc(inv1.ageAtYearEnd || '')}" style="width:100%; padding:4px; box-sizing:border-box;" />
             </label>
-            <label style="display:flex; align-items:center; gap:5px; margin-top:16px; font-size:11.5px;">
+            <label><strong>Max Fractional Order ($ &mdash; 0 = uncapped, e.g. 5000):</strong><br/>
+              <input id="hhFracMaxUsd" type="number" placeholder="0 (unlimited) or 5000" value="${esc(hh.fractionalMaxOrderUsd || '')}" style="width:100%; padding:4px; box-sizing:border-box;" />
+            </label>
+            <label style="display:flex; align-items:center; gap:5px; margin-top:4px; font-size:11.5px;">
               <input id="hh401k" type="checkbox" ${inv0.coveredByWorkplacePlan || inv1.coveredByWorkplacePlan ? 'checked' : ''} /> Workplace 401(k) Covered
             </label>
           </div>
@@ -1776,6 +1818,7 @@ function buildAiSettingsAndProfileHtml(params) {
             annualSpendingNeedUsd: parseFloat(document.getElementById('hhSpend').value) || undefined,
             fiTargetBaseUsd: parseFloat(document.getElementById('hhFiBase').value) || undefined,
             outsideNetWorthUsd: parseFloat(document.getElementById('hhOutsideNw').value) || undefined,
+            fractionalMaxOrderUsd: parseFloat(document.getElementById('hhFracMaxUsd').value) || undefined,
             investors: inv
           }
         };

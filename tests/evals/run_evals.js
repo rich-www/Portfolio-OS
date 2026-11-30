@@ -38,6 +38,9 @@ function _argsForEvalTool(toolName, q) {
   if (toolName === 'plan_retirement_drawdown') return { annualSpendingNeedUsd: 95000 };
   if (toolName === 'plan_charitable_and_unwind') return { targetCharitableGiftUsd: 15000, capGainsBudgetDollars: 5000 };
   if (toolName === 'plan_social_security') return { otherRetirementOrdIncomeUsd: 45000 };
+  if (toolName === 'plan_tax_cliff_tradeoff_grid') {
+    return { actionMode: 'ROTH_CONVERSION', maxUsd: 60000, stepUsd: 10000, enrolledInAcaMarketplace: true };
+  }
   if (toolName === 'run_stress_and_estate_audit') {
     return { annualSpendingNeedUsd: 95000, glossaryQuery: q.id === 'Q19' ? '1091' : 'wash', seedCount: 4, asOfDate: '2026-11-29' };
   }

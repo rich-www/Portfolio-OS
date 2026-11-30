@@ -157,6 +157,69 @@
         "tlhSignals": { "type": "array", "items": { "type": "object" } },
         "menuLabels": { "type": "array", "items": { "type": "string" } }
       }
+    },
+    "EngineResult": {
+      "type": "object",
+      "required": ["contractType", "engine", "engineVersion", "asOf", "status", "facts", "ruleTrail", "conceptIds"],
+      "properties": {
+        "contractType": { "type": "string", "const": "EngineResult" },
+        "engine": { "type": "string" },
+        "engineVersion": { "type": "string" },
+        "asOf": { "type": "string" },
+        "status": { "type": "string" },
+        "facts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "label", "value"],
+            "properties": {
+              "id": { "type": "string" },
+              "label": { "type": "string" },
+              "value": {},
+              "formatted": { "type": "string" }
+            }
+          }
+        },
+        "ruleTrail": { "type": "array", "items": { "type": "string" } },
+        "conceptIds": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "BrokerExecutionSpec": {
+      "type": "object",
+      "required": [
+        "specVersion",
+        "custodian",
+        "accountId",
+        "symbol",
+        "action",
+        "quantity",
+        "orderType",
+        "limitPrice",
+        "ticketSha256",
+        "humanApprovalRequired"
+      ],
+      "properties": {
+        "specVersion": { "type": "string" },
+        "custodian": { "type": "string" },
+        "accountId": { "type": "string" },
+        "accountMask": { "type": "string" },
+        "symbol": { "type": "string" },
+        "action": { "type": "string", "enum": ["BUY", "SELL"] },
+        "quantity": { "type": "number", "minimum": 0 },
+        "isFractional": { "type": "boolean" },
+        "orderType": { "type": "string", "enum": ["LIMIT", "DOLLAR_MARKET_SPREAD_GATED"] },
+        "limitPrice": { "type": "number", "minimum": 0 },
+        "maxBidAskSpreadUsd": { "type": "number" },
+        "maxSpreadBps": { "type": "number" },
+        "timeInForce": { "type": "string" },
+        "executionWindowEt": { "type": "string" },
+        "taxLotMethod": { "type": "string" },
+        "specificLotIds": { "type": "array", "items": { "type": "string" } },
+        "ruleTrail": { "type": "array", "items": { "type": "string" } },
+        "ticketSha256": { "type": "string" },
+        "safetyPassed": { "type": "boolean" },
+        "humanApprovalRequired": { "type": "boolean" }
+      }
     }
   }
 }

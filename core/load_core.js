@@ -23,11 +23,17 @@ function loadCore(options) {
     .sort();
 
   const registryPath = path.join(rootDir, 'core', 'engine_registry.js');
+  const conceptLibPath = path.join(rootDir, 'core', 'concept_library.js');
   const orderedContents = [];
   for (const f of srcFiles) {
     orderedContents.push(fs.readFileSync(path.join(srcDir, f), 'utf8'));
-    if (f === '00_Config.js' && fs.existsSync(registryPath)) {
-      orderedContents.push(fs.readFileSync(registryPath, 'utf8'));
+    if (f === '00_Config.js') {
+      if (fs.existsSync(registryPath)) {
+        orderedContents.push(fs.readFileSync(registryPath, 'utf8'));
+      }
+      if (fs.existsSync(conceptLibPath)) {
+        orderedContents.push(fs.readFileSync(conceptLibPath, 'utf8'));
+      }
     }
   }
   const concatenated = orderedContents.join('\n\n');
