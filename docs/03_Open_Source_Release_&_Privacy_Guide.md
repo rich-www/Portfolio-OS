@@ -1,4 +1,4 @@
-# 03 — Open-Source Release, Privacy & Contributor Guide (`v3.13.4`)
+# 03 — Open-Source Release, Privacy & Contributor Guide (`v3.20.0`)
 
 **Purpose:** Step-by-step instructions for (1) keeping personal household IDs strictly isolated from open-source code, (2) exporting a 100% PII-free public GitHub repository or `"Make a copy"` beginner starter workbook, (3) filing zero-PII bug reports, and (4) contributing annual tax packs and tests.
 
@@ -21,7 +21,8 @@ Portfolio OS separates configuration into two tiers:
 ## 2. Public Template Exporter (`BEGINNER_3_FUND` vs Reference 11-Account)
 
 When creating a public `"Make a copy"` Google Sheet or resetting a template copy:
-* **In Google Sheets:** Open **`Portfolio OS` → `All tools (advanced)` → `Developer, Privacy & QA` → `Sanitize copy as public template`** and type `PUBLIC_TEMPLATE` (only run on a *copy*, never your live workbook!).
+* **In Google Sheets (Dry-Run Audit First):** Run **`Portfolio OS` → `All tools (advanced)` → `Developer, templates & QA` → `Verify public template readiness (dry-run)`** (`auditPublicTemplateReadiness`) to verify non-destructively whether private `ScriptProperties` or non-synthetic account suffixes are present before sharing.
+* **In Google Sheets (Sanitize a Copy):** Open **`Portfolio OS` → `All tools (advanced)` → `Developer, templates & QA` → `Sanitize copy as public template`** and type `PUBLIC_TEMPLATE` (only run on a *copy*, never your live workbook!). Clear-list includes `LOCAL_HOUSEHOLD_JSON`, SimpleFIN/Drive keys, `AI_PROPOSAL_UNDO_HISTORY_JSON`, and `CONCEPT_VIEW_COUNTS_JSON`.
 * **In Apps Script (`starterMode`):**
   * `exportSanitizedPublicTemplateSpec({})` exports the 11-account reference template (100% synthetic `...0001`–`...0011` suffixes).
   * `exportSanitizedPublicTemplateSpec({ starterMode: 'BEGINNER_3_FUND', includeDemoLots: true })` exports a clean **4-account `3-Fund Boglehead` starter workbook** (`Emergency Cash Savings`, `Taxable Brokerage`, `Traditional / Rollover IRA`, `Roth IRA`) defaulted to **`UI_MODE: 'SIMPLE'`** (3 everyday tabs) with `$0` personal PII.
@@ -53,9 +54,9 @@ To share a portfolio state in a GitHub Issue or AI chat **without revealing real
 
 ---
 
-## 5. Contributor Guide: Annual Tax Packs & `202`-Test Regression Suite
+## 5. Contributor Guide: Annual Tax Packs, CLI Validators & `272`-Test Suite
 
-1. **Annual Statutory Tax Packs (`taxpacks/YYYY.json`):** Mirror every addition into `CONFIG.STATUTORY_TAX_PACKS['YYYY']` (`src/00_Config.js`) with `>= 4` cited IRS/CMS authorities and all 51 state/DC profiles (`validateTaxPackWithCitations()` verifies strict parity in CI).
-2. **Run Full Verification Suite (`190` Core + `12` Ingestion = `202 / 202` Tests):**
-   * **In Google Sheets:** Run **`All tools (advanced)` → `Developer, Privacy & QA` → `Run core acceptance suite (T1-T190)`** and **`Run ingestion acceptance tests (I-1 to I-12)`**.
-   * **In Node.js (`>= 18`):** Run `npm test` (verifies `202/202` tests, `15`-tool MCP server smoke checks, seeded invariant fuzzer, `US-2026.v4` tax-pack JSON parity, `OSS-07` contract schema validation, and Zero-PII regex checks).
+1. **Annual Statutory Tax Packs (`taxpacks/2026.json`, `taxpacks/2027.json`):** Mirror every addition into `CONFIG.STATUTORY_TAX_PACKS['YYYY']` (`src/00_Config.js`) with `>= 4` cited IRS/CMS authorities and all 51 state/DC profiles, then validate via `node bin/portfolio_os_cli.js validate-all` (`npm run validate`).
+2. **Run Full Verification Suite (`260` Core + `12` Ingestion = `272 / 272` Tests + `30/30` Offline Evals):**
+   * **In Google Sheets:** Run **`All tools (advanced)` → `Developer, templates & QA` → `Run core acceptance suite (T1-T260)`** and **`Run ingestion acceptance tests (I-1 to I-12)`**.
+   * **In Node.js (`>= 18`):** Run `npm test` (verifies `272/272` tests, `15`-tool / `4`-resource / `7`-prompt MCP server smoke checks, seeded invariant fuzzer, `2026`+`2027` tax-pack JSON parity, `14` `OSS-07` contract schemas, `30/30` offline evals, CLI `validate-all`, and Zero-PII regex checks).

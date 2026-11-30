@@ -332,6 +332,11 @@ function createPortfolioOsMcpHandler(opts) {
       name: 'guided_ips_setup_interview',
       description: 'Conduct a plain-English IPS & Household setup interview and emit a PortfolioOS_AiProposal_v1 (POLICY_OR_PROFILE_UPDATE) JSON diff for Google Sheets confirmation.',
       arguments: [{ name: 'goalSummary', description: 'Optional summary of household goals or upcoming life changes', required: false }]
+    },
+    {
+      name: 'annual_value_and_tax_alpha_report',
+      description: 'Generate a quantified annual value & tax-alpha summary covering advisory fee savings (10y compounded), TLH savings, asset-location shield, and hygiene audit.',
+      arguments: [{ name: 'taxYear', description: 'Optional tax year (e.g. 2026 or 2027)', required: false }]
     }
   ];
 
@@ -428,6 +433,9 @@ function createPortfolioOsMcpHandler(opts) {
     } else if (name === 'guided_ips_setup_interview') {
       const goalClause = a.goalSummary ? ` Starting context: "${String(a.goalSummary).trim()}".` : '';
       text = `Read \`portfolio-os://policy/ips-config\` and call \`check_contribution_eligibility\`. Interview me in plain, friendly English across 4 steps (filing status & state, target archetype preset, annual spending / FI target / outside net worth, and HSA coverage / \`FRACTIONAL_MAX_ORDER_USD\` cap).${goalClause} Then emit ONE fenced \`json\` block conforming strictly to \`PortfolioOS_AiProposal_v1\` (\`proposalKind: "POLICY_OR_PROFILE_UPDATE"\`, \`payload: { policyUpdates, householdUpdates }\`) so I can preview the exact Old -> New diff table and confirm in Google Sheets.`;
+    } else if (name === 'annual_value_and_tax_alpha_report') {
+      const yrClause = a.taxYear ? ` for tax year ${parseInt(a.taxYear, 10) || 2026}` : '';
+      text = `Call \`run_stress_and_estate_audit\` and \`check_rebalance\` to inspect \`annualValueReport\` and \`hygieneAudit\`${yrClause}. Summarize my quantified Annual Value & Tax-Alpha Report (advisory fee savings vs 25 bps robo + 10-year compounded impact at 6%, harvested TLH tax savings, bidirectional asset-location alpha across IRA bond shields and Taxable § 901 foreign tax credits, and any remaining hygiene drag) using exact deterministic dollars only.`;
     }
     const cleanText = privacyMode === 'CLIFF_PRESERVING' && typeof sandbox.scrubRawAccountNumbersInText === 'function'
       ? sandbox.scrubRawAccountNumbersInText(text)

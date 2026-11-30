@@ -670,7 +670,9 @@ function exportSanitizedPublicTemplateSpec(params) {
       'AI_API_KEY_OPENAI',
       'AI_API_KEY_COMPAT',
       'AI_DEFAULT_PRIVACY_MODE',
-      'AI_CHAT_HISTORY_JSON'
+      'AI_CHAT_HISTORY_JSON',
+      'AI_PROPOSAL_UNDO_HISTORY_JSON',
+      'CONCEPT_VIEW_COUNTS_JSON'
     ]
   };
 
@@ -766,6 +768,62 @@ function resetWorkbookToPublicTemplate(ss, options) {
     lotCount: tpl.spec.lots.length,
     sha256: tpl.sha256,
     summary: tpl.summary
+  };
+}
+
+/**
+ * LLM-17 (Wave D): Non-destructive Public Template Readiness Auditor.
+ * Verifies both BEGINNER_3_FUND and REFERENCE_11_ACCT synthetic specs pass Zero-PII gates
+ * and checks whether private ScriptProperties / live non-synthetic accounts require
+ * running `Sanitize copy as public template` on a copy before sharing.
+ */
+function auditPublicTemplateReadiness(params) {
+  const p = params || {};
+  const asOfDate = String(p.asOfDate || '2026-11-30').slice(0, 10);
+  const b3 = exportSanitizedPublicTemplateSpec({ starterMode: 'BEGINNER_3_FUND', includeDemoLots: true, asOfDate });
+  const r11 = exportSanitizedPublicTemplateSpec({ starterMode: 'REFERENCE_11_ACCT', includeDemoLots: true, asOfDate });
+  const secretKeys = Array.isArray(r11 && r11.spec && r11.spec.clearedSecretProps) ? r11.spec.clearedSecretProps : [];
+
+  let propsMap = {};
+  if (p.propsStore && typeof p.propsStore === 'object') {
+    propsMap = p.propsStore;
+  } else if (p.inspectLiveProps === true && !__POS_UNIT_TEST_ISOLATION__ && typeof PropertiesService !== 'undefined') {
+    try { propsMap = PropertiesService.getScriptProperties().getProperties() || {}; } catch (e) { propsMap = {}; }
+  }
+  const presentPrivatePropKeys = secretKeys.filter(k => propsMap[k] !== undefined && String(propsMap[k]).trim() !== '');
+
+  let accounts = Array.isArray(p.accounts) ? p.accounts : [];
+  if (accounts.length === 0 && p.ss && typeof _getRegisteredAccounts === 'function') {
+    try {
+      const aSh = p.ss.getSheetByName(CONFIG.TABS.ACCOUNTS_MASTER);
+      if (aSh) accounts = _getRegisteredAccounts(aSh);
+    } catch (e) { accounts = []; }
+  }
+  let liveAccountsZeroPii = true;
+  if (accounts.length > 0) {
+    const acctTxt = JSON.stringify(accounts);
+    const pii = typeof scanForPiiLeaks === 'function' ? scanForPiiLeaks(acctTxt) : { clean: true };
+    const sfx = typeof scanForNonSyntheticAccountSuffixes === 'function' ? scanForNonSyntheticAccountSuffixes(acctTxt) : { clean: true };
+    const hasUuid = accounts.some(a => a && a.simpleFinAccountId && !String(a.simpleFinAccountId).startsWith('ACT-00000000'));
+    liveAccountsZeroPii = Boolean(pii.clean && sfx.clean && !hasUuid);
+  }
+
+  const readyToShareAsIs = presentPrivatePropKeys.length === 0 && liveAccountsZeroPii && Boolean(b3.ok && b3.zeroPiiClean && r11.ok && r11.zeroPiiClean);
+  const requiresSanitizeCopyFirst = !readyToShareAsIs;
+  const summary = readyToShareAsIs
+    ? `PUBLIC TEMPLATE READY (0 private props exposed, accounts Zero-PII clean, 3-Fund & 11-Acct synthetic specs verified).`
+    : `SANITIZE COPY BEFORE SHARING: Detected ${presentPrivatePropKeys.length} private ScriptProperty key(s)${liveAccountsZeroPii ? '' : ' + non-synthetic account identifiers'}. Make a copy first and run "Sanitize copy as public template" (clears ${secretKeys.length} keys).`;
+  return {
+    ok: Boolean(b3.ok && r11.ok),
+    readyToShareAsIs,
+    requiresSanitizeCopyFirst,
+    presentPrivatePropKeys,
+    liveAccountsZeroPii,
+    beginner3FundSpecValid: Boolean(b3.ok && b3.zeroPiiClean),
+    reference11AcctSpecValid: Boolean(r11.ok && r11.zeroPiiClean),
+    clearedSecretPropsCount: secretKeys.length,
+    summary,
+    zeroPiiClean: true
   };
 }
 

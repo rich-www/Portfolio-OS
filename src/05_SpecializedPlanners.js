@@ -5659,5 +5659,172 @@ function evaluateTaxCliffTradeoffGrid(params) {
   };
 }
 
+/**
+ * LLM-20 (Wave D): Annual Value, Fee-Savings & Tax-Alpha Report
+ * Quantifies dollars & basis-points saved across Advisory Fee Avoidance (vs 25 bps Robo & 85 bps Trad Advisor),
+ * Harvested TLH / IRC § 1211+1222 tax savings, Bidirectional Asset Location (Ordinary Bond Shield + § 901 FTC),
+ * and Portfolio Hygiene / Execution Discipline while strictly excluding Emergency_Reserve and outsideNetWorthUsd.
+ */
+function evaluateAnnualValueAndTaxAlphaReport(params) {
+  const p = params || {};
+  const ss = p.ss || (!__POS_UNIT_TEST_ISOLATION__ && typeof SpreadsheetApp !== 'undefined' && SpreadsheetApp.getActiveSpreadsheet ? SpreadsheetApp.getActiveSpreadsheet() : null);
+  const policyParams = loadPolicyParams(ss, p.policyParams);
+  const hh = Object.assign({}, (typeof getEffectiveHouseholdConfig === 'function' ? getEffectiveHouseholdConfig() : CONFIG.HOUSEHOLD_CONFIG), p.householdCfg || p.householdConfig || {});
+  const { yrInfo, pack } = _resolvePackForPlanner(p, hh, { carryForward: true });
+  const rates = resolveHouseholdTaxRates(hh, pack);
+  const taxYear = parseInt(yrInfo.activeTaxYear, 10) || 2026;
+
+  let accounts = Array.isArray(p.accounts) ? p.accounts : [];
+  let holdings = Array.isArray(p.holdings) ? p.holdings : [];
+  let txns = Array.isArray(p.txns) ? p.txns : [];
+  if (ss) {
+    if (!accounts.length && typeof _getRegisteredAccounts === 'function') {
+      const aSh = ss.getSheetByName(CONFIG.TABS.ACCOUNTS_MASTER);
+      if (aSh) accounts = _getRegisteredAccounts(aSh);
+    }
+    if (!holdings.length && typeof _getLiveHoldings === 'function') {
+      const hSh = ss.getSheetByName(CONFIG.TABS.HOLDINGS_LOTS);
+      if (hSh) holdings = _getLiveHoldings(hSh);
+    }
+    if (!txns.length && typeof _getRecentTransactions === 'function') {
+      const tSh = ss.getSheetByName(CONFIG.TABS.TRANSACTIONS_61D);
+      if (tSh) txns = _getRecentTransactions(tSh);
+    }
+  }
+  if (!accounts.length && typeof resolveActiveAccountsConfig === 'function') {
+    accounts = resolveActiveAccountsConfig(p.propsStore ? { propsStore: p.propsStore } : undefined);
+  }
+
+  let investableAumUsd = 0;
+  let emergencyReserveUsd = 0;
+  let qualifiedBondMvUsd = 0;
+  let taxableIntlMvUsd = 0;
+  const bondTickers = new Set(['SCHR', 'SCHP', 'BND', 'AGG', 'VGIT', 'TIPS', 'VTEB', 'MUB']);
+  const intlTickers = new Set(['VXUS', 'IXUS', 'AVDV', 'DISV', 'VEA', 'VWO', 'SCHF', 'IEFA', 'SPDW', 'SPEM', 'FNDC']);
+
+  for (const h of (holdings || [])) {
+    if (!h) continue;
+    const mv = Math.max(0, parseFloat(h.marketValue) || 0);
+    if (mv <= 0) continue;
+    const bkt = normalizeTaxBucket(h.taxBucket || 'Taxable');
+    if (bkt === 'Emergency_Reserve') {
+      emergencyReserveUsd = fromCents(toCents(emergencyReserveUsd + mv));
+      continue;
+    }
+    investableAumUsd = fromCents(toCents(investableAumUsd + mv));
+    const tkr = String(h.ticker || '').trim().toUpperCase();
+    const slotId = String(h.slotId || '').trim().toUpperCase();
+    if ((bkt === 'Tax-Deferred' || bkt === 'Tax-Free') && (bondTickers.has(tkr) || slotId.startsWith('FI_'))) {
+      qualifiedBondMvUsd = fromCents(toCents(qualifiedBondMvUsd + mv));
+    }
+    if (bkt === 'Taxable' && (intlTickers.has(tkr) || slotId.startsWith('EQ_INTL'))) {
+      taxableIntlMvUsd = fromCents(toCents(taxableIntlMvUsd + mv));
+    }
+  }
+
+  const roboFeeBps = Math.max(0, parseFloat(p.roboFeeBps !== undefined ? p.roboFeeBps : getPolicyParam(policyParams, 'ROBO_BENCHMARK_FEE_BPS', 25)) || 25);
+  const traditionalAdvisorFeeBps = Math.max(0, parseFloat(p.traditionalAdvisorFeeBps) || 85);
+  const annualVsRoboUsd = fromCents(toCents(investableAumUsd * (roboFeeBps / 10000)));
+  const annualVsTraditionalAdvisorUsd = fromCents(toCents(investableAumUsd * (traditionalAdvisorFeeBps / 10000)));
+  const tenYearCompoundedVsRoboUsd = fromCents(toCents(annualVsRoboUsd * ((Math.pow(1.06, 10) - 1) / 0.06)));
+
+  const tlhLedger = typeof computeAnnualTlhAndTaxAlphaLedger === 'function'
+    ? computeAnnualTlhAndTaxAlphaLedger({ taxYear, txns, householdCfg: hh, taxPack: pack, priorCarryforwardLoss: p.priorCarryforwardLoss })
+    : { totalLossesHarvested: 0, estimatedTaxDollarsSaved: 0, ordinaryOffsetUsed: 0, carryforwardToNextYear: 0, washSaleDisallowed: 0 };
+
+  const bondShieldAnnualUsd = fromCents(toCents(qualifiedBondMvUsd * 0.041 * (rates.combinedOrdDivRate || 0.278)));
+  const foreignTaxCreditPreservedUsd = fromCents(toCents(taxableIntlMvUsd * 0.0022));
+  const totalAssetLocationAlphaUsd = fromCents(toCents(bondShieldAnnualUsd + foreignTaxCreditPreservedUsd));
+
+  const hygiene = typeof evaluatePortfolioHygieneAudit === 'function'
+    ? evaluatePortfolioHygieneAudit({ accounts, holdings, txns, policyParams })
+    : { totalAnnualizedDragUsd: 0 };
+  const fillAttr = typeof evaluateTicketToFillAttribution === 'function'
+    ? evaluateTicketToFillAttribution({ accounts, txns, policyParams, portfolioAumUsd: investableAumUsd, asOfDate: p.asOfDate })
+    : { matchedCount: 0, offPlanCount: 0, avgShortfallBps: 0 };
+
+  const estimatedTaxSavedUsd = Number(tlhLedger.estimatedTaxDollarsSaved || 0);
+  const totalAnnualValueDeliveredUsd = fromCents(toCents(annualVsRoboUsd + estimatedTaxSavedUsd + totalAssetLocationAlphaUsd));
+  const effectiveValueBps = investableAumUsd > 0
+    ? Number(((totalAnnualValueDeliveredUsd / investableAumUsd) * 10000).toFixed(1))
+    : 0;
+
+  const summary = `ANNUAL VALUE & TAX-ALPHA REPORT (${taxYear} | ${pack.packId}): Investable AUM $${Math.round(investableAumUsd).toLocaleString()} -> Total Value Delivered ~$${Math.round(totalAnnualValueDeliveredUsd).toLocaleString()}/yr (${effectiveValueBps} bps): $${Math.round(annualVsRoboUsd).toLocaleString()} vs ${roboFeeBps}bps Robo ($${Math.round(tenYearCompoundedVsRoboUsd).toLocaleString()} 10y @ 6%), $${Math.round(estimatedTaxSavedUsd).toLocaleString()} TLH tax saved, $${Math.round(totalAssetLocationAlphaUsd).toLocaleString()} asset-location shield.`;
+  const leakCheck = typeof scanForPiiLeaks === 'function' ? scanForPiiLeaks(summary) : { clean: true };
+
+  return {
+    status: 'OK',
+    taxYear,
+    packId: pack.packId,
+    investableAumUsd,
+    emergencyReserveUsd,
+    totalAnnualValueDeliveredUsd,
+    effectiveValueBps,
+    feeSavings: {
+      roboFeeBps,
+      traditionalAdvisorFeeBps,
+      annualVsRoboUsd,
+      annualVsTraditionalAdvisorUsd,
+      tenYearCompoundedVsRoboUsd
+    },
+    taxLossHarvesting: {
+      totalLossesHarvestedUsd: Number(tlhLedger.totalLossesHarvested || 0),
+      estimatedTaxSavedUsd,
+      ordinaryOffsetUsedUsd: Number(tlhLedger.ordinaryOffsetUsed || 0),
+      carryforwardToNextYearUsd: Number(tlhLedger.carryforwardToNextYear || 0),
+      washSaleDisallowedUsd: Number(tlhLedger.washSaleDisallowed || 0)
+    },
+    assetLocationAlpha: {
+      qualifiedBondMvUsd,
+      taxableIntlMvUsd,
+      bondShieldAnnualUsd,
+      foreignTaxCreditPreservedUsd,
+      totalAssetLocationAlphaUsd
+    },
+    hygieneAndExecution: {
+      remainingAvoidableDragUsd: Number(hygiene.totalAnnualizedDragUsd || 0),
+      matchedFillCount: Number(fillAttr.matchedCount || 0),
+      offPlanCount: Number(fillAttr.offPlanCount || 0),
+      avgShortfallBps: Number(fillAttr.avgShortfallBps || 0)
+    },
+    summary,
+    zeroPiiClean: Boolean(leakCheck.clean)
+  };
+}
+
+/**
+ * Renders Zero-PII HTML Modal for LLM-20 Annual Value, Fee-Savings & Tax-Alpha Report.
+ */
+function renderAnnualValueAndTaxAlphaHtml(params) {
+  const rpt = evaluateAnnualValueAndTaxAlphaReport(params);
+  const esc = (v) => String(v === undefined || v === null ? '' : v)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const html = `
+    <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;padding:12px;color:#0f172a;font-size:12px;">
+      <div style="background:#1b365d;color:#fff;padding:10px 14px;border-radius:6px;margin-bottom:10px;">
+        <div style="font-size:15px;font-weight:bold;">Annual Value, Fee-Savings &amp; Tax-Alpha Report (${esc(rpt.taxYear)} | ${esc(rpt.packId)})</div>
+        <div style="font-size:11px;opacity:0.9;">Investable AUM: $${Math.round(rpt.investableAumUsd).toLocaleString()} (Emergency Reserve &amp; Outside Net Worth excluded)</div>
+      </div>
+      <div style="background:#f0fdf4;border:1px solid #86efac;border-left:5px solid #16a34a;border-radius:5px;padding:10px;margin-bottom:10px;">
+        <div style="font-size:18px;font-weight:bold;color:#14532d;">~$${Math.round(rpt.totalAnnualValueDeliveredUsd).toLocaleString()}/yr Value Delivered (${rpt.effectiveValueBps} bps)</div>
+        <div style="font-size:11px;color:#166534;">10-Year Compounded Advisory Fee Savings (vs ${rpt.feeSavings.roboFeeBps} bps Robo @ 6%): <strong>$${Math.round(rpt.feeSavings.tenYearCompoundedVsRoboUsd).toLocaleString()}</strong></div>
+      </div>
+      <table style="width:100%;border-collapse:collapse;font-size:11.5px;">
+        <thead><tr style="background:#f1f5f9;text-align:left;"><th style="padding:6px;">Value Pillar</th><th style="padding:6px;">Basis / Scope</th><th style="padding:6px;">Annual Impact</th></tr></thead>
+        <tbody>
+          <tr><td style="padding:6px;border-bottom:1px solid #e2e8f0;"><strong>1. Advisory Fee Avoidance</strong></td><td style="padding:6px;border-bottom:1px solid #e2e8f0;">vs ${rpt.feeSavings.roboFeeBps} bps Robo (Trad ${rpt.feeSavings.traditionalAdvisorFeeBps} bps: $${Math.round(rpt.feeSavings.annualVsTraditionalAdvisorUsd).toLocaleString()}/yr)</td><td style="padding:6px;border-bottom:1px solid #e2e8f0;font-weight:bold;color:#15803d;">$${Math.round(rpt.feeSavings.annualVsRoboUsd).toLocaleString()}</td></tr>
+          <tr><td style="padding:6px;border-bottom:1px solid #e2e8f0;"><strong>2. TLH &amp; Wash-Sale Shield</strong></td><td style="padding:6px;border-bottom:1px solid #e2e8f0;">Harvested $${Math.round(rpt.taxLossHarvesting.totalLossesHarvestedUsd).toLocaleString()} &bull; Disallowed $${Math.round(rpt.taxLossHarvesting.washSaleDisallowedUsd).toLocaleString()}</td><td style="padding:6px;border-bottom:1px solid #e2e8f0;font-weight:bold;color:#15803d;">$${Math.round(rpt.taxLossHarvesting.estimatedTaxSavedUsd).toLocaleString()}</td></tr>
+          <tr><td style="padding:6px;border-bottom:1px solid #e2e8f0;"><strong>3. Asset Location Alpha</strong></td><td style="padding:6px;border-bottom:1px solid #e2e8f0;">$${Math.round(rpt.assetLocationAlpha.qualifiedBondMvUsd).toLocaleString()} Bonds in IRA + $${Math.round(rpt.assetLocationAlpha.taxableIntlMvUsd).toLocaleString()} Intl &sect;901 FTC</td><td style="padding:6px;border-bottom:1px solid #e2e8f0;font-weight:bold;color:#15803d;">$${Math.round(rpt.assetLocationAlpha.totalAssetLocationAlphaUsd).toLocaleString()}</td></tr>
+          <tr><td style="padding:6px;border-bottom:1px solid #e2e8f0;"><strong>4. Hygiene &amp; Fills</strong></td><td style="padding:6px;border-bottom:1px solid #e2e8f0;">Matched fills: ${rpt.hygieneAndExecution.matchedFillCount} &bull; Off-plan: ${rpt.hygieneAndExecution.offPlanCount}</td><td style="padding:6px;border-bottom:1px solid #e2e8f0;">Drag: $${Math.round(rpt.hygieneAndExecution.remainingAvoidableDragUsd).toLocaleString()}/yr</td></tr>
+        </tbody>
+      </table>
+    </div>
+  `;
+  const cleanHtml = typeof scrubRawAccountNumbersInText === 'function' ? scrubRawAccountNumbersInText(html) : html;
+  const leak = typeof scanForPiiLeaks === 'function' ? scanForPiiLeaks(cleanHtml) : { clean: true };
+  return { html: cleanHtml, report: rpt, zeroPiiClean: Boolean(rpt.zeroPiiClean && leak.clean) };
+}
+
+
 
 

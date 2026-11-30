@@ -276,7 +276,15 @@ function runAllAcceptanceTests(headless) {
       _runIsolatedTest('T249', 'Wave C: Consolidation Guardrails (Fractional-ACATS Wash Trap, HSA Fee/Cash Drag & Solo 401k 5500-EZ)', _testT249_FractionalAcatsHsaAndSolo401kGuardrails),
       _runIsolatedTest('T250', 'Wave C: NORMALIZE_STATEMENT & IPS_INTERVIEW Prompt Modes (Zero-PII) + Proposal Drawer UI', _testT250_NormalizeAndInterviewPromptsAndDrawerUi),
       _runIsolatedTest('T251', 'Wave C: MCP 6-Prompt Parity & Zero-PII Scrubbing (normalize_custodian_statement & guided_ips_setup_interview)', _testT251_McpSixPromptParityAndPrivacy),
-      _runIsolatedTest('T252', 'v3.19.0 Wave C Release Gate (252 Core + 12 Ingestion = 264 Tests, 15 Tools & 14 Contracts)', _testT252_V3190WaveCReleaseGate)
+      _runIsolatedTest('T252', 'v3.19.0 Wave C Release Gate (252 Core + 12 Ingestion = 264 Tests, 15 Tools & 14 Contracts)', _testT252_V3190WaveCReleaseGate),
+      _runIsolatedTest('T253', 'Wave D: LLM-16 1-Click Undo Last AI Proposal (Lots Rollback, Profile/Policy Rollback & Tab 08 Audit)', _testT253_Llm16UndoLastAiProposalLifecycle),
+      _runIsolatedTest('T254', 'Wave D: LLM-16 Unified 5-Stage Session Rail in Guided Routine & Undo Controls in Sidebar/Today', _testT254_UnifiedFiveStageSessionRailAndSidebarUndo),
+      _runIsolatedTest('T255', 'Wave D: LLM-20 Annual Value, Robo Fee-Savings, TLH & Asset-Location Tax-Alpha Report + HTML Modal', _testT255_Llm20AnnualValueAndTaxAlphaReport),
+      _runIsolatedTest('T256', 'Wave D: Annual Value Report in Snapshot Digest, Prompt Mode & Copilot Tool (CLIFF_PRESERVING Clean)', _testT256_AnnualValueInSnapshotPromptsAndMcp),
+      _runIsolatedTest('T257', 'Wave D: LLM-17 Non-Destructive Public Template Readiness Auditor & Expanded Secret Wipe List', _testT257_Llm17PublicTemplateReadinessAuditor),
+      _runIsolatedTest('T258', 'Wave D: Menu Spec Handler Coverage (30 Items <= 32 Cap) & New Modal Entrypoints', _testT258_MenuSpecHandlersAndWaveDEntrypoints),
+      _runIsolatedTest('T259', 'Wave D: Full 4-Wave Integration (2027 Tax Pack + Proposal Apply/Undo + Value Report + Hygiene Audit)', _testT259_FullFourWaveIntegrationScenario),
+      _runIsolatedTest('T260', 'v3.20.0 Wave D Release Gate (260 Core + 12 Ingestion = 272 Tests, 15 Tools, 14 Contracts & 4-Wave Complete)', _testT260_V3200WaveDReleaseGate)
     ];
   } finally {
     __POS_UNIT_TEST_ISOLATION__ = false;
@@ -9520,9 +9528,9 @@ function _testT231_WaveADashboardAndTab07DynamicFiRender() {
     const base = _mkFullMockSheet([]);
     base.getMaxRows = () => 180;
     base.getMaxColumns = () => 10;
-    base.insertRowsAfter = () => {};
-    base.deleteColumns = () => {};
-    base.clear = () => {};
+    base.insertRowsAfter = () => { };
+    base.deleteColumns = () => { };
+    base.clear = () => { };
     base.setTabColor = () => base;
     base.setFrozenRows = () => base;
     base.setFrozenColumns = () => base;
@@ -9530,14 +9538,14 @@ function _testT231_WaveADashboardAndTab07DynamicFiRender() {
     base.setRowHeight = () => base;
     base.setRowHeights = () => base;
     base.getCharts = () => [];
-    base.removeChart = () => {};
-    base.insertChart = () => {};
+    base.removeChart = () => { };
+    base.insertChart = () => { };
     base.newChart = () => ({
-      asPieChart: function(){return this;}, asBarChart: function(){return this;},
-      asColumnChart: function(){return this;}, asLineChart: function(){return this;},
-      setNumHeaders: function(){return this;}, setStacked: function(){return this;},
-      setChartType: function(){return this;}, addRange: function(){return this;},
-      setPosition: function(){return this;}, setOption: function(){return this;}, build: () => ({})
+      asPieChart: function () { return this; }, asBarChart: function () { return this; },
+      asColumnChart: function () { return this; }, asLineChart: function () { return this; },
+      setNumHeaders: function () { return this; }, setStacked: function () { return this; },
+      setChartType: function () { return this; }, addRange: function () { return this; },
+      setPosition: function () { return this; }, setOption: function () { return this; }, build: () => ({})
     });
     const origGetRange = base.getRange.bind(base);
     base.getRange = (...args) => {
@@ -10291,6 +10299,297 @@ function _testT252_V3190WaveCReleaseGate() {
     name: 'v3.19.0 Wave C Release Gate (252 Core + 12 Ingestion = 264 Tests, 15 Tools & 14 Contracts)',
     passed,
     expected: 'VERSION>=3.19.0, Tools=15, Contracts=14, WaveCFnsLoaded=true',
+    actual: `v${CONFIG.VERSION}, Tools=${getPortfolioOsEngineRegistry().length}, Contracts=${Object.keys(DOMAIN_CONTRACT_REQUIRED_KEYS).length}, HashOk=${/^[0-9a-f]{64}$/.test(hash)}`
+  };
+}
+
+function _testT253_Llm16UndoLastAiProposalLifecycle() {
+  const accts = [{ accountId: 'ACCT-TAX-01', accountName: 'Taxable 1', custodian: 'Vanguard', accountNumber: '...0003', owner: 'Rich', taxBucket: 'Taxable', phase0Cleared: true }];
+  const hInit = [
+    ['Tab 03'], ['Sub'],
+    ['Lot_ID', 'Account_ID', 'Tax_Bucket', 'Ticker', 'Slot_ID', 'Shares', 'Price', 'MV', 'Basis', 'CPS', 'Acq_Date', 'Days', 'Term', 'GL$', 'GL%', 'TLH', 'Action', 'Source', 'Status', 'Updated']
+  ];
+  const r4 = new Array(20).fill('');
+  r4[0] = 'ACCT-TAX-01_VTI_20250110_L1'; r4[1] = 'ACCT-TAX-01'; r4[2] = 'Taxable'; r4[3] = 'VTI';
+  r4[4] = 'EQ_US_CORE'; r4[5] = 10; r4[8] = 2800; r4[10] = '2025-01-10';
+  r4[17] = CONFIG.INGESTION.LOT_SOURCES.CUSTODIAN_CSV;
+  hInit.push(r4);
+  const hSheet = _mkFullMockSheet(hInit);
+  const polSheet = _mkFullMockSheet([['Tab 01'], ['Sub'], ['Header'], ['Desc'], ['LTCG_ANNUAL_BUDGET', 26600]]);
+  const logSheet = _mkFullMockSheet([['Tab 08'], ['Sub'], ['Log_ID', 'Date', 'Type', 'Detail', 'PortVal', 'Impact', 'ApprovedBy']]);
+  const fakeSs = {
+    getSheetByName: (n) => n === CONFIG.TABS.HOLDINGS_LOTS ? hSheet
+      : (n === CONFIG.TABS.POLICY_CONFIG ? polSheet
+        : (n === CONFIG.TABS.GOVERNANCE_DECISION_LOG ? logSheet : null))
+  };
+  const propsStore = { LOCAL_HOUSEHOLD_JSON: JSON.stringify({ householdConfig: { filingStatus: 'single', fiTargetBaseUsd: 2500000 } }) };
+
+  const lotsProp = {
+    schema: 'PortfolioOS_AiProposal_v1',
+    proposalKind: 'NORMALIZED_LOTS',
+    asOfDate: '2026-11-30',
+    payload: { accountId: 'ACCT-TAX-01', ticker: 'VTI', statementTotalShares: 25, statementTotalCostBasisUsd: 7300, lots: [{ acquisitionDate: '2025-01-10', shares: 10, costBasisUsd: 2800 }, { acquisitionDate: '2026-06-15', shares: 15, costBasisUsd: 4500 }] }
+  };
+  const profProp = {
+    schema: 'PortfolioOS_AiProposal_v1',
+    proposalKind: 'POLICY_OR_PROFILE_UPDATE',
+    asOfDate: '2026-11-30',
+    payload: { policyUpdates: { LTCG_ANNUAL_BUDGET: 40000 }, householdUpdates: { filingStatus: 'mfj', fiTargetBaseUsd: 3000000 } }
+  };
+
+  applyValidatedAiProposal(lotsProp, { ss: fakeSs, accounts: accts, propsStore, asOfDate: '2026-11-30' });
+  applyValidatedAiProposal(profProp, { ss: fakeSs, accounts: accts, propsStore, asOfDate: '2026-11-30' });
+
+  const prevUndo1 = previewLastAiProposalUndo({ propsStore });
+  const undo1 = undoLastAiProposal({ ss: fakeSs, accounts: accts, propsStore, asOfDate: '2026-11-30' });
+  const undo2 = undoLastAiProposal({ ss: fakeSs, accounts: accts, propsStore, asOfDate: '2026-11-30' });
+  const undoEmpty = undoLastAiProposal({ ss: fakeSs, accounts: accts, propsStore, asOfDate: '2026-11-30' });
+
+  const localAfter = JSON.parse(propsStore.LOCAL_HOUSEHOLD_JSON || '{}');
+  const polBudgetAfter = Number(polSheet.getRange(5, 2).getValue());
+  const lotsAfter = hSheet.getDataRange().getValues().slice(3).filter(r => r[1] === 'ACCT-TAX-01' && r[3] === 'VTI');
+  const logRows = logSheet.getDataRange().getValues().slice(3).filter(r => r[2] === 'AI_PROPOSAL_UNDONE');
+
+  const passed = prevUndo1.available === true && prevUndo1.remainingUndoCount === 2 &&
+    undo1.ok === true && undo1.proposalKind === 'POLICY_OR_PROFILE_UPDATE' &&
+    localAfter.householdConfig.filingStatus === 'single' &&
+    localAfter.householdConfig.fiTargetBaseUsd === 2500000 &&
+    polBudgetAfter === 26600 &&
+    undo2.ok === true && undo2.proposalKind === 'NORMALIZED_LOTS' &&
+    lotsAfter.length === 1 && Number(lotsAfter[0][5]) === 10 && Number(lotsAfter[0][8]) === 2800 &&
+    undoEmpty.ok === false &&
+    logRows.length === 2;
+  return {
+    id: 'T253',
+    name: 'Wave D: LLM-16 1-Click Undo Last AI Proposal (Lots Rollback, Profile/Policy Rollback & Tab 08 Audit)',
+    passed,
+    expected: 'Undo1=Profile(single/26600), Undo2=Lots(1 lot/10sh), Empty=false, Tab08UndoneRows=2',
+    actual: `Prev=${prevUndo1.available}(${prevUndo1.remainingUndoCount}), HH=${localAfter.householdConfig.filingStatus}, Pol=${polBudgetAfter}, Lots=${lotsAfter.length}(${lotsAfter[0] ? lotsAfter[0][5] : 0}sh), Logs=${logRows.length}`
+  };
+}
+
+function _testT254_UnifiedFiveStageSessionRailAndSidebarUndo() {
+  const accts = CONFIG.DEFAULT_ACCOUNTS.map(a => Object.assign({}, a, { phase0Cleared: true }));
+  const holdings = [
+    _mockHolding('ACCT-TAX-02', 'Taxable', 'CASH_CONTRIB', 'CASH_CONTRIB', 3500, 3500, 2),
+    _mockHolding('ACCT-TAX-02', 'Taxable', 'VTI', 'EQ_US_CORE', 120000, 100000, 400),
+    _mockHolding('ACCT-T401K-01', 'Tax-Deferred', 'SCHR', 'FI_TREAS', 200000, 200000, 400)
+  ];
+  const propsStore = {
+    AI_PROPOSAL_UNDO_HISTORY_JSON: JSON.stringify([{ logId: 'LOG_001', asOfDate: '2026-11-30', proposalKind: 'GOVERNANCE_DECISION_MEMO', title: 'Sample Memo' }])
+  };
+  const before = evaluateGuidedRoutineSteps({
+    accounts: accts, holdings, txns: [], prices: CONFIG.REFERENCE_PRICES, asOfDate: '2026-11-30',
+    isPhase4Active: false, skipAutoRecon: true, skipSpecIdCheck: true, checkQuarterlyDrift: false, propsStore, useScriptProps: false
+  });
+  const cashStep = (before.steps || []).find(s => s.stepId === 'CASH_ACCT-TAX-02');
+  if (cashStep) {
+    markGuidedRoutineStepDone({ stepId: cashStep.stepId, accountId: 'ACCT-TAX-02', ticker: 'VTI', estDollars: 3500, asOfDate: '2026-11-30', propsStore, useScriptProps: false });
+  }
+  const after = evaluateGuidedRoutineSteps({
+    accounts: accts, holdings, txns: [], prices: CONFIG.REFERENCE_PRICES, asOfDate: '2026-11-30',
+    isPhase4Active: false, skipAutoRecon: true, skipSpecIdCheck: true, checkQuarterlyDrift: false, propsStore, useScriptProps: false
+  });
+  const sidebar = buildGuidedRoutineSidebarHtml({
+    accounts: accts, holdings, txns: [], prices: CONFIG.REFERENCE_PRICES, asOfDate: '2026-11-30',
+    isPhase4Active: false, skipAutoRecon: true, skipSpecIdCheck: true, checkQuarterlyDrift: false, propsStore, useScriptProps: false
+  });
+  const cockpit = buildActionCockpitHtml({ accounts: accts, holdings, txns: [], policyParams: { PHASE4_ACTIVE: false }, props: {} });
+
+  const passed = Array.isArray(before.sessionStages) && before.sessionStages.length === 5 &&
+    before.sessionStages[2].status === 'ACTION' &&
+    after.allCaughtUp === true && after.sessionStages[4].status === 'DONE' &&
+    before.undoStatus && before.undoStatus.available === true &&
+    sidebar.html.includes('5-Stage Session Flow') &&
+    sidebar.html.includes('Undo Last AI Proposal') &&
+    sidebar.html.includes('Copy 10-Min AI Session Prompt') &&
+    cockpit.html.includes('undoLastProposalFromCockpit') &&
+    sidebar.zeroPiiClean === true;
+  return {
+    id: 'T254',
+    name: 'Wave D: LLM-16 Unified 5-Stage Session Rail in Guided Routine & Undo Controls in Sidebar/Today',
+    passed,
+    expected: 'Stages=5, Orders=ACTION->Close=DONE, SidebarRail+Undo+CopyPrompt=true, TodayUndo=true, ZeroPII=true',
+    actual: `Stages=${before.sessionStages.length}, Close=${after.sessionStages[4].status}, Sidebar=${sidebar.html.includes('5-Stage Session Flow')}, TodayUndo=${cockpit.html.includes('undoLastProposalFromCockpit')}`
+  };
+}
+
+function _testT255_Llm20AnnualValueAndTaxAlphaReport() {
+  const holdings = [
+    _mockHolding('ACCT-EMERG-01', 'Emergency_Reserve', 'CASH_EMERG', 'CASH_EMERG', 150000, 150000, 500),
+    _mockHolding('ACCT-TAX-02', 'Taxable', 'VTI', 'EQ_US_CORE', 500000, 420000, 500),
+    _mockHolding('ACCT-TAX-02', 'Taxable', 'VXUS', 'EQ_INTL_CORE', 200000, 180000, 500),
+    _mockHolding('ACCT-T401K-01', 'Tax-Deferred', 'SCHR', 'FI_TREAS', 300000, 290000, 500)
+  ];
+  const txns = [
+    { tradeDate: '2026-08-15', accountId: 'ACCT-TAX-02', taxBucket: 'Taxable', type: 'SELL_LOSS', ticker: 'VXUS', realizedGL: -12000, isLongTerm: false }
+  ];
+  const rpt = evaluateAnnualValueAndTaxAlphaReport({
+    taxYear: 2026,
+    accounts: CONFIG.DEFAULT_ACCOUNTS,
+    holdings,
+    txns,
+    householdCfg: { filingStatus: 'mfj', stateOfResidence: 'CA', projectedMagi: 350000, outsideNetWorthUsd: 500000 }
+  });
+  const htmlView = renderAnnualValueAndTaxAlphaHtml({
+    taxYear: 2026, accounts: CONFIG.DEFAULT_ACCOUNTS, holdings, txns,
+    householdCfg: { filingStatus: 'mfj', stateOfResidence: 'CA', projectedMagi: 350000, outsideNetWorthUsd: 500000 }
+  });
+
+  const passed = rpt.status === 'OK' &&
+    rpt.investableAumUsd === 1000000 &&
+    rpt.emergencyReserveUsd === 150000 &&
+    rpt.feeSavings.annualVsRoboUsd === 2500 &&
+    rpt.feeSavings.tenYearCompoundedVsRoboUsd > 32000 &&
+    rpt.taxLossHarvesting.estimatedTaxSavedUsd > 0 &&
+    rpt.assetLocationAlpha.totalAssetLocationAlphaUsd > 3000 &&
+    rpt.totalAnnualValueDeliveredUsd > 6000 &&
+    rpt.zeroPiiClean === true &&
+    htmlView.zeroPiiClean === true &&
+    htmlView.html.includes('Annual Value, Fee-Savings');
+  return {
+    id: 'T255',
+    name: 'Wave D: LLM-20 Annual Value, Robo Fee-Savings, TLH & Asset-Location Tax-Alpha Report + HTML Modal',
+    passed,
+    expected: 'AUM=1M(ExclEmerg+Outside), RoboSaved=2500, 10y>32k, TLH>0, LocAlpha>3k, ZeroPII=true',
+    actual: `AUM=$${rpt.investableAumUsd}, Robo=$${rpt.feeSavings.annualVsRoboUsd}, TLH=$${rpt.taxLossHarvesting.estimatedTaxSavedUsd}, Loc=$${rpt.assetLocationAlpha.totalAssetLocationAlphaUsd}, Total=$${rpt.totalAnnualValueDeliveredUsd}`
+  };
+}
+
+function _testT256_AnnualValueInSnapshotPromptsAndMcp() {
+  const holdings = [
+    _mockHolding('ACCT-TAX-02', 'Taxable', 'VXUS', 'EQ_INTL_CORE', 200000, 180000, 500),
+    _mockHolding('ACCT-T401K-01', 'Tax-Deferred', 'SCHR', 'FI_TREAS', 200000, 195000, 500)
+  ];
+  const snapPack = buildAiCopilotPromptPack({
+    mode: 'ANNUAL_VALUE_REPORT',
+    privacyMode: 'CLIFF_PRESERVING',
+    accounts: CONFIG.DEFAULT_ACCOUNTS,
+    holdings,
+    txns: [],
+    asOfDate: '2026-11-30'
+  });
+  const mcpTool = executePortfolioOsCopilotTool('run_stress_and_estate_audit', { annualSpendingNeedUsd: 90000 }, {
+    privacyMode: 'CLIFF_PRESERVING',
+    accounts: CONFIG.DEFAULT_ACCOUNTS,
+    holdings,
+    txns: []
+  });
+  const pii = scanForPiiLeaks(JSON.stringify(mcpTool));
+
+  const passed = snapPack.ok && snapPack.zeroPiiClean &&
+    Boolean(snapPack.snapshot.precomputedDigest && snapPack.snapshot.precomputedDigest.annualValueSummary) &&
+    snapPack.promptText.includes('annualValueSummary') &&
+    Boolean(mcpTool.annualValueReport && mcpTool.annualValueReport.totalAnnualValueDeliveredUsd > 0) &&
+    pii.clean === true;
+  return {
+    id: 'T256',
+    name: 'Wave D: Annual Value Report in Snapshot Digest, Prompt Mode & Copilot Tool (CLIFF_PRESERVING Clean)',
+    passed,
+    expected: 'SnapshotAnnualVal=true, PromptModeOk=true, McpAnnualVal>0, ZeroPII=true',
+    actual: `SnapVal=${Boolean(snapPack.snapshot.precomputedDigest && snapPack.snapshot.precomputedDigest.annualValueSummary)}, McpVal=${mcpTool.annualValueReport ? mcpTool.annualValueReport.totalAnnualValueDeliveredUsd : 0}, ZeroPII=${pii.clean && snapPack.zeroPiiClean}`
+  };
+}
+
+function _testT257_Llm17PublicTemplateReadinessAuditor() {
+  const dirtyAudit = auditPublicTemplateReadiness({
+    propsStore: { SIMPLEFIN_ACCESS_URL: 'SYNTHETIC_SIMPLEFIN_ENDPOINT_EXAMPLE', AI_PROPOSAL_UNDO_HISTORY_JSON: '[{"logId":"LOG_001"}]' }
+  });
+  const cleanAudit = auditPublicTemplateReadiness({
+    propsStore: {},
+    accounts: [{ accountId: 'ACCT-TAX-01', accountName: 'Taxable', accountNumber: '...0003', taxBucket: 'Taxable' }]
+  });
+  const r11 = exportSanitizedPublicTemplateSpec({ starterMode: 'REFERENCE_11_ACCT', includeDemoLots: true });
+  const cleared = (r11 && r11.spec && r11.spec.clearedSecretProps) || [];
+
+  const passed = dirtyAudit.ok && dirtyAudit.readyToShareAsIs === false &&
+    dirtyAudit.requiresSanitizeCopyFirst === true &&
+    dirtyAudit.presentPrivatePropKeys.length === 2 &&
+    cleanAudit.ok && cleanAudit.readyToShareAsIs === true &&
+    cleanAudit.beginner3FundSpecValid && cleanAudit.reference11AcctSpecValid &&
+    cleared.includes('AI_PROPOSAL_UNDO_HISTORY_JSON') &&
+    cleared.includes('CONCEPT_VIEW_COUNTS_JSON');
+  return {
+    id: 'T257',
+    name: 'Wave D: LLM-17 Non-Destructive Public Template Readiness Auditor & Expanded Secret Wipe List',
+    passed,
+    expected: 'DirtyReady=false(2 keys), CleanReady=true, ExpandedWipe=true',
+    actual: `Dirty=${dirtyAudit.readyToShareAsIs}(${dirtyAudit.presentPrivatePropKeys.length}), Clean=${cleanAudit.readyToShareAsIs}, Wipe=${cleared.includes('AI_PROPOSAL_UNDO_HISTORY_JSON') && cleared.includes('CONCEPT_VIEW_COUNTS_JSON')}`
+  };
+}
+
+function _testT258_MenuSpecHandlersAndWaveDEntrypoints() {
+  const spec = getPortfolioOsMenuSpec();
+  const rootObj = typeof globalThis !== 'undefined' ? globalThis : this;
+  const allItems = [
+    ...spec.topLevelActions,
+    ...spec.topLevelSubmenus.reduce((acc, s) => acc.concat(s.items), []),
+    ...spec.advancedGroups.reduce((acc, g) => acc.concat(g.items), [])
+  ];
+  const missingHandlers = allItems.map(it => it.handler).filter(h => typeof rootObj[h] !== 'function');
+  const hasValueReport = allItems.some(it => it.handler === 'menuOpenAnnualValueAndTaxAlphaReport');
+  const hasTplAuditor = allItems.some(it => it.handler === 'menuVerifyPublicTemplateReadiness');
+  const passed = missingHandlers.length === 0 && hasValueReport && hasTplAuditor && allItems.length <= 32;
+  return {
+    id: 'T258',
+    name: 'Wave D: Menu Spec Handler Coverage (30 Items <= 32 Cap) & New Modal Entrypoints',
+    passed,
+    expected: 'Missing=0, ValueReportMenu=true, TemplateAuditorMenu=true, Items<=32',
+    actual: `Items=${allItems.length}, Missing=${missingHandlers.length}, Val=${hasValueReport}, Tpl=${hasTplAuditor}`
+  };
+}
+
+function _testT259_FullFourWaveIntegrationScenario() {
+  const polSheet = _mkFullMockSheet([['Tab 01'], ['Sub'], ['H'], ['D'], ['FI_TARGET_BASE_USD', 2500000]]);
+  const logSheet = _mkFullMockSheet([['Tab 08'], ['Sub'], ['Log_ID', 'Date', 'Type', 'Detail', 'PortVal', 'Impact', 'ApprovedBy']]);
+  const fakeSs = { getSheetByName: (n) => n === CONFIG.TABS.POLICY_CONFIG ? polSheet : (n === CONFIG.TABS.GOVERNANCE_DECISION_LOG ? logSheet : null) };
+  const propsStore = { LOCAL_HOUSEHOLD_JSON: JSON.stringify({ householdConfig: { taxYear: 2027, filingStatus: 'mfj', stateOfResidence: 'FL' } }) };
+  const upd = applyValidatedAiProposal({
+    schema: 'PortfolioOS_AiProposal_v1',
+    proposalKind: 'POLICY_OR_PROFILE_UPDATE',
+    asOfDate: '2027-02-15',
+    payload: { policyUpdates: { FI_TARGET_BASE_USD: 3200000 }, householdUpdates: { projectedMagi: 75000 } }
+  }, { ss: fakeSs, propsStore, asOfDate: '2027-02-15' });
+  const grid = evaluateTaxCliffTradeoffGrid({ taxYear: 2027, filingStatus: 'mfj', stateOfResidence: 'FL', projectedOrdinaryAgi: 60000, maxUsd: 40000, stepUsd: 10000, enrolledInAcaMarketplace: true });
+  const valRpt = evaluateAnnualValueAndTaxAlphaReport({
+    taxYear: 2027,
+    accounts: CONFIG.DEFAULT_ACCOUNTS,
+    holdings: [_mockHolding('ACCT-TAX-02', 'Taxable', 'VXUS', 'EQ_INTL_CORE', 300000, 260000, 450), _mockHolding('ACCT-T401K-01', 'Tax-Deferred', 'SCHR', 'FI_TREAS', 300000, 290000, 450)],
+    txns: [],
+    householdCfg: { taxYear: 2027, filingStatus: 'mfj', stateOfResidence: 'FL' }
+  });
+  const reverted = undoLastAiProposal({ ss: fakeSs, propsStore, asOfDate: '2027-02-15' });
+
+  const passed = upd.ok && grid.packId === 'US-2027.v1' && grid.status === 'OK' &&
+    valRpt.taxYear === 2027 && valRpt.totalAnnualValueDeliveredUsd > 3000 && valRpt.zeroPiiClean &&
+    reverted.ok && Number(polSheet.getRange(5, 2).getValue()) === 2500000;
+  return {
+    id: 'T259',
+    name: 'Wave D: Full 4-Wave Integration (2027 Tax Pack + Proposal Apply/Undo + Value Report + Hygiene Audit)',
+    passed,
+    expected: 'ApplyOk=true, Grid2027=US-2027.v1, ValRpt2027>3000, UndoReverted=2500000',
+    actual: `Apply=${upd.ok}, Pack=${grid.packId}, Val=$${valRpt.totalAnnualValueDeliveredUsd}, PolAfter=${polSheet.getRange(5, 2).getValue()}`
+  };
+}
+
+function _testT260_V3200WaveDReleaseGate() {
+  const hash = computeCanonicalConfigHash();
+  const passed = isSemverAtLeast(CONFIG.VERSION, '3.20.0') &&
+    getPortfolioOsEngineRegistry().length === 15 &&
+    Object.keys(DOMAIN_CONTRACT_REQUIRED_KEYS).length === 14 &&
+    typeof previewLastAiProposalUndo === 'function' &&
+    typeof undoLastAiProposal === 'function' &&
+    typeof evaluateAnnualValueAndTaxAlphaReport === 'function' &&
+    typeof renderAnnualValueAndTaxAlphaHtml === 'function' &&
+    typeof auditPublicTemplateReadiness === 'function' &&
+    typeof cockpitUndoLastAiProposal === 'function' &&
+    typeof routineUndoLastAiProposal === 'function' &&
+    /^[0-9a-f]{64}$/.test(hash);
+  return {
+    id: 'T260',
+    name: 'v3.20.0 Wave D Release Gate (260 Core + 12 Ingestion = 272 Tests, 15 Tools, 14 Contracts & 4-Wave Complete)',
+    passed,
+    expected: 'VERSION>=3.20.0, Tools=15, Contracts=14, WaveDFnsLoaded=true',
     actual: `v${CONFIG.VERSION}, Tools=${getPortfolioOsEngineRegistry().length}, Contracts=${Object.keys(DOMAIN_CONTRACT_REQUIRED_KEYS).length}, HashOk=${/^[0-9a-f]{64}$/.test(hash)}`
   };
 }

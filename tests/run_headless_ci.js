@@ -359,16 +359,24 @@ try {
     const sessionProm = mcp({ jsonrpc: '2.0', id: 29, method: 'prompts/get', params: { name: 'monthly_10min_session', arguments: { depositUsd: 3500 } } });
     const normProm = mcp({ jsonrpc: '2.0', id: 291, method: 'prompts/get', params: { name: 'normalize_custodian_statement', arguments: { custodian: 'Vanguard', ticker: 'VTI' } } });
     const ipsProm = mcp({ jsonrpc: '2.0', id: 292, method: 'prompts/get', params: { name: 'guided_ips_setup_interview', arguments: { goalSummary: 'Retire at 60' } } });
+    const valProm = mcp({ jsonrpc: '2.0', id: 293, method: 'prompts/get', params: { name: 'annual_value_and_tax_alpha_report', arguments: { taxYear: 2027 } } });
     const ipsParsed = ipsResRead && ipsResRead.result ? JSON.parse(ipsResRead.result.contents[0].text) : null;
     const conceptsParsed = conceptsResRead && conceptsResRead.result ? JSON.parse(conceptsResRead.result.contents[0].text) : null;
-    if (!caps.resources || !caps.prompts || resUris.length !== 4 || promNames.length !== 6 ||
+    if (!caps.resources || !caps.prompts || resUris.length !== 4 || promNames.length !== 7 ||
         !snapResRead.result || !ipsParsed || !ipsParsed.fiAndOutsideContext || !glosResRead.result ||
         !conceptsParsed || conceptsParsed.count < 40 ||
         !brokerProm.result || !brokerProm.result.messages[0].content.text.includes('ticketSha256') ||
         !sessionProm.result || !sessionProm.result.messages[0].content.text.includes('3500') ||
         !normProm.result || !normProm.result.messages[0].content.text.includes('PortfolioOS_AiProposal_v1') ||
-        !ipsProm.result || !ipsProm.result.messages[0].content.text.includes('POLICY_OR_PROFILE_UPDATE')) {
-      runtimeError = new Error('Wave A/B/C MCP resources/* or prompts/* verification failed');
+        !ipsProm.result || !ipsProm.result.messages[0].content.text.includes('POLICY_OR_PROFILE_UPDATE') ||
+        !valProm.result || !valProm.result.messages[0].content.text.includes('annualValueReport')) {
+      runtimeError = new Error('Wave A/B/C/D MCP resources/* or prompts/* verification failed');
+    }
+
+    const { runCliValidationCommand } = require(path.join(rootDir, 'bin', 'portfolio_os_cli.js'));
+    const cliVal = runCliValidationCommand('validate-all', {}, rootDir);
+    if (!cliVal || !cliVal.ok) {
+      runtimeError = new Error(`LLM-18 CLI validate-all failed: ${(cliVal && cliVal.errors || []).join('; ')}`);
     }
 
     const os = require('os');

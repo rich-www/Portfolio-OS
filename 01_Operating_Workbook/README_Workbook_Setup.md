@@ -1,4 +1,4 @@
-# Portfolio Operating System (`v3.19.0` | Schema `v3` | `IPS v1.4.8`)
+# Portfolio Operating System (`v3.20.0` | Schema `v3` | `IPS v1.4.8`)
 ## Quick Start & Setup Reference for Google Sheets
 
 > **Full Step-by-Step Documentation Suite:**
@@ -49,13 +49,13 @@ Follow these steps to bootstrap a new Portfolio Operating System workbook (10 st
 ### Step 5: Return to Your Sheet & Use the Verb-First `Portfolio OS` Menu
 1. Switch back to your Google Sheet tab and refresh (`F5`).
 2. In the top menu bar, you will see **`Portfolio OS`**:
-   * **`▶ Do my routine`** — Calm 1-step-at-a-time Guided Routine sidebar with beginner brokerage click-by-click order cards and `"Take me there"` jumps.
-   * **`⚡ Today`** — Single surface for today's to-dos: External Paid Chat Prompt Builder (quick chips + per-card **`🤖 Ask AI Why`** + 1-click **`📋 Copy Full Prompt + Portfolio Context`** + dynamic `FULL_HOUSEHOLD` ↔ `CLIFF_PRESERVING` dropdown), **`📥 Apply Validated AI Proposal`** (checksum-verified Vanguard/IBKR/PDF lots, Guided IPS setup diffs & Governance memos), `Wave plan` vs `Other cash & dividends`, & Paste-CSV drawer.
-   * **`🤖 AI Copilot (full view)`** — Spacious modal workspace for External Paid Chat prompt building, persistent Claude Project / Gemini Gem / Custom GPT bundle copy, Live MCP Snapshot JSON export (`15` read tools, `4` resources, `6` prompts), and the **`3. Apply Validated AI Proposal`** round-trip drawer.
+   * **`▶ Do my routine`** — Calm 5-Stage Session Flow sidebar (`Sync -> Safety -> Orders -> AI Review -> Close`) with beginner brokerage click-by-click order cards, `"Take me there"` jumps, 1-click AI session prompt copy, and **`↩ Undo Last AI Proposal`**.
+   * **`⚡ Today`** — Single surface for today's to-dos: External Paid Chat Prompt Builder (quick chips + per-card **`🤖 Ask AI Why`** + 1-click **`📋 Copy Full Prompt + Portfolio Context`** + dynamic `FULL_HOUSEHOLD` ↔ `CLIFF_PRESERVING` dropdown), **`📥 Apply Validated AI Proposal`** (checksum-verified Vanguard/IBKR/PDF lots, Guided IPS setup diffs, Governance memos & **`↩ Undo Last Proposal`**), `Wave plan` vs `Other cash & dividends`, & Paste-CSV drawer.
+   * **`🤖 AI Copilot (full view)`** — Spacious modal workspace for External Paid Chat prompt building, persistent Claude Project / Gemini Gem / Custom GPT bundle copy, Live MCP Snapshot JSON export (`15` read tools, `4` resources, `7` prompts), and the **`3. Apply Validated AI Proposal`** round-trip drawer.
    * **`Get today's wave orders`** — Generates/refreshes Tab 09 wave order tickets and settled fill recap.
    * **`🔄 Sync & CSVs`** — **`Sync brokerage balances now`**, **`Import dropped brokerage lot CSVs`**, **`Verify taxable share totals`**, and **`Discover SimpleFIN account IDs`**.
-   * **`⚙️ Settings & help`** — **`Household tax profile & AI privacy`**, **`Guided portfolio setup wizard`**, **`Switch Simple / Expert view (3 vs 10 tabs)`**, **`Confirm brokerage SpecID settings`**, **`System health, reconciliation & backup`**, **`Install scheduled sync & email triggers`**, **`Upgrade layouts safely (keeps lots)`**, and **`Plain-English investing glossary`**.
-   * **`All tools (advanced)`** — **`Manual fallback & tax tools`** (`Get my buy orders`, `Record a sale's gain/loss`, `Annual 1099-B & CPA tax pack`, `Send weekly check-in email now`, `.ics`, `SAFE_MODE`) plus **`Developer, templates & QA`** (`Backup accounts to private ScriptProperties`, `Load 5-min synthetic demo household`, `Sanitize copy as public template`, **`Run core acceptance suite (T1-T252)`**, **`Run ingestion acceptance tests (I-1 to I-12)`**; never run `Build / reset workbook structure` after live lots are loaded).
+   * **`⚙️ Settings & help`** — **`Household tax profile & AI privacy`**, **`Guided portfolio setup wizard`**, **`Switch Simple / Expert view (3 vs 10 tabs)`**, **`Confirm brokerage SpecID settings`**, **`System health, reconciliation & backup`**, **`Annual value, fee-savings & tax-alpha report`**, **`Install scheduled sync & email triggers`**, **`Upgrade layouts safely (keeps lots)`**, and **`Plain-English investing glossary`**.
+   * **`All tools (advanced)`** — **`Manual fallback & tax tools`** (`Get my buy orders`, `Record a sale's gain/loss`, `Annual 1099-B & CPA tax pack`, `Send weekly check-in email now`, `.ics`, `SAFE_MODE`) plus **`Developer, templates & QA`** (`Backup accounts to private ScriptProperties`, `Load 5-min synthetic demo household`, `Verify public template readiness (dry-run)`, `Sanitize copy as public template`, **`Run core acceptance suite (T1-T260)`**, **`Run ingestion acceptance tests (I-1 to I-12)`**; never run `Build / reset workbook structure` after live lots are loaded).
 
 ---
 

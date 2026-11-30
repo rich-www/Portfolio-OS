@@ -13,7 +13,7 @@
 var __POS_UNIT_TEST_ISOLATION__ = false;
 
 const CONFIG = {
-  VERSION: '3.19.0',
+  VERSION: '3.20.0',
   SCHEMA_VERSION: 3,
   POLICY_VERSION: '1.4.8',
   LAST_UPDATED: '2026-11-30',
@@ -78,7 +78,9 @@ const CONFIG = {
     TAXABLE_REBALANCE_SOLVER: 'Tax-budgeted taxable rebalance solver',
     SURVIVOR_AND_SS_OPTIMIZER: 'Survivor & Social Security optimizer',
     CONCENTRATED_UNWIND_PLANNER: 'Concentrated position multi-year unwind',
-    RUN_CORE_TESTS: 'Run core acceptance suite (T1-T252)',
+    ANNUAL_VALUE_REPORT: 'Annual value, fee-savings & tax-alpha report',
+    VERIFY_PUBLIC_TEMPLATE: 'Verify public template readiness (dry-run)',
+    RUN_CORE_TESTS: 'Run core acceptance suite (T1-T260)',
     RUN_INGESTION_TESTS: 'Run ingestion acceptance tests (I-1 to I-12)',
     BUILD_RESET_WORKBOOK: 'Build / reset workbook structure'
   },
@@ -18403,6 +18405,173 @@ function evaluateTaxCliffTradeoffGrid(params) {
   };
 }
 
+/**
+ * LLM-20 (Wave D): Annual Value, Fee-Savings & Tax-Alpha Report
+ * Quantifies dollars & basis-points saved across Advisory Fee Avoidance (vs 25 bps Robo & 85 bps Trad Advisor),
+ * Harvested TLH / IRC § 1211+1222 tax savings, Bidirectional Asset Location (Ordinary Bond Shield + § 901 FTC),
+ * and Portfolio Hygiene / Execution Discipline while strictly excluding Emergency_Reserve and outsideNetWorthUsd.
+ */
+function evaluateAnnualValueAndTaxAlphaReport(params) {
+  const p = params || {};
+  const ss = p.ss || (!__POS_UNIT_TEST_ISOLATION__ && typeof SpreadsheetApp !== 'undefined' && SpreadsheetApp.getActiveSpreadsheet ? SpreadsheetApp.getActiveSpreadsheet() : null);
+  const policyParams = loadPolicyParams(ss, p.policyParams);
+  const hh = Object.assign({}, (typeof getEffectiveHouseholdConfig === 'function' ? getEffectiveHouseholdConfig() : CONFIG.HOUSEHOLD_CONFIG), p.householdCfg || p.householdConfig || {});
+  const { yrInfo, pack } = _resolvePackForPlanner(p, hh, { carryForward: true });
+  const rates = resolveHouseholdTaxRates(hh, pack);
+  const taxYear = parseInt(yrInfo.activeTaxYear, 10) || 2026;
+
+  let accounts = Array.isArray(p.accounts) ? p.accounts : [];
+  let holdings = Array.isArray(p.holdings) ? p.holdings : [];
+  let txns = Array.isArray(p.txns) ? p.txns : [];
+  if (ss) {
+    if (!accounts.length && typeof _getRegisteredAccounts === 'function') {
+      const aSh = ss.getSheetByName(CONFIG.TABS.ACCOUNTS_MASTER);
+      if (aSh) accounts = _getRegisteredAccounts(aSh);
+    }
+    if (!holdings.length && typeof _getLiveHoldings === 'function') {
+      const hSh = ss.getSheetByName(CONFIG.TABS.HOLDINGS_LOTS);
+      if (hSh) holdings = _getLiveHoldings(hSh);
+    }
+    if (!txns.length && typeof _getRecentTransactions === 'function') {
+      const tSh = ss.getSheetByName(CONFIG.TABS.TRANSACTIONS_61D);
+      if (tSh) txns = _getRecentTransactions(tSh);
+    }
+  }
+  if (!accounts.length && typeof resolveActiveAccountsConfig === 'function') {
+    accounts = resolveActiveAccountsConfig(p.propsStore ? { propsStore: p.propsStore } : undefined);
+  }
+
+  let investableAumUsd = 0;
+  let emergencyReserveUsd = 0;
+  let qualifiedBondMvUsd = 0;
+  let taxableIntlMvUsd = 0;
+  const bondTickers = new Set(['SCHR', 'SCHP', 'BND', 'AGG', 'VGIT', 'TIPS', 'VTEB', 'MUB']);
+  const intlTickers = new Set(['VXUS', 'IXUS', 'AVDV', 'DISV', 'VEA', 'VWO', 'SCHF', 'IEFA', 'SPDW', 'SPEM', 'FNDC']);
+
+  for (const h of (holdings || [])) {
+    if (!h) continue;
+    const mv = Math.max(0, parseFloat(h.marketValue) || 0);
+    if (mv <= 0) continue;
+    const bkt = normalizeTaxBucket(h.taxBucket || 'Taxable');
+    if (bkt === 'Emergency_Reserve') {
+      emergencyReserveUsd = fromCents(toCents(emergencyReserveUsd + mv));
+      continue;
+    }
+    investableAumUsd = fromCents(toCents(investableAumUsd + mv));
+    const tkr = String(h.ticker || '').trim().toUpperCase();
+    const slotId = String(h.slotId || '').trim().toUpperCase();
+    if ((bkt === 'Tax-Deferred' || bkt === 'Tax-Free') && (bondTickers.has(tkr) || slotId.startsWith('FI_'))) {
+      qualifiedBondMvUsd = fromCents(toCents(qualifiedBondMvUsd + mv));
+    }
+    if (bkt === 'Taxable' && (intlTickers.has(tkr) || slotId.startsWith('EQ_INTL'))) {
+      taxableIntlMvUsd = fromCents(toCents(taxableIntlMvUsd + mv));
+    }
+  }
+
+  const roboFeeBps = Math.max(0, parseFloat(p.roboFeeBps !== undefined ? p.roboFeeBps : getPolicyParam(policyParams, 'ROBO_BENCHMARK_FEE_BPS', 25)) || 25);
+  const traditionalAdvisorFeeBps = Math.max(0, parseFloat(p.traditionalAdvisorFeeBps) || 85);
+  const annualVsRoboUsd = fromCents(toCents(investableAumUsd * (roboFeeBps / 10000)));
+  const annualVsTraditionalAdvisorUsd = fromCents(toCents(investableAumUsd * (traditionalAdvisorFeeBps / 10000)));
+  const tenYearCompoundedVsRoboUsd = fromCents(toCents(annualVsRoboUsd * ((Math.pow(1.06, 10) - 1) / 0.06)));
+
+  const tlhLedger = typeof computeAnnualTlhAndTaxAlphaLedger === 'function'
+    ? computeAnnualTlhAndTaxAlphaLedger({ taxYear, txns, householdCfg: hh, taxPack: pack, priorCarryforwardLoss: p.priorCarryforwardLoss })
+    : { totalLossesHarvested: 0, estimatedTaxDollarsSaved: 0, ordinaryOffsetUsed: 0, carryforwardToNextYear: 0, washSaleDisallowed: 0 };
+
+  const bondShieldAnnualUsd = fromCents(toCents(qualifiedBondMvUsd * 0.041 * (rates.combinedOrdDivRate || 0.278)));
+  const foreignTaxCreditPreservedUsd = fromCents(toCents(taxableIntlMvUsd * 0.0022));
+  const totalAssetLocationAlphaUsd = fromCents(toCents(bondShieldAnnualUsd + foreignTaxCreditPreservedUsd));
+
+  const hygiene = typeof evaluatePortfolioHygieneAudit === 'function'
+    ? evaluatePortfolioHygieneAudit({ accounts, holdings, txns, policyParams })
+    : { totalAnnualizedDragUsd: 0 };
+  const fillAttr = typeof evaluateTicketToFillAttribution === 'function'
+    ? evaluateTicketToFillAttribution({ accounts, txns, policyParams, portfolioAumUsd: investableAumUsd, asOfDate: p.asOfDate })
+    : { matchedCount: 0, offPlanCount: 0, avgShortfallBps: 0 };
+
+  const estimatedTaxSavedUsd = Number(tlhLedger.estimatedTaxDollarsSaved || 0);
+  const totalAnnualValueDeliveredUsd = fromCents(toCents(annualVsRoboUsd + estimatedTaxSavedUsd + totalAssetLocationAlphaUsd));
+  const effectiveValueBps = investableAumUsd > 0
+    ? Number(((totalAnnualValueDeliveredUsd / investableAumUsd) * 10000).toFixed(1))
+    : 0;
+
+  const summary = `ANNUAL VALUE & TAX-ALPHA REPORT (${taxYear} | ${pack.packId}): Investable AUM $${Math.round(investableAumUsd).toLocaleString()} -> Total Value Delivered ~$${Math.round(totalAnnualValueDeliveredUsd).toLocaleString()}/yr (${effectiveValueBps} bps): $${Math.round(annualVsRoboUsd).toLocaleString()} vs ${roboFeeBps}bps Robo ($${Math.round(tenYearCompoundedVsRoboUsd).toLocaleString()} 10y @ 6%), $${Math.round(estimatedTaxSavedUsd).toLocaleString()} TLH tax saved, $${Math.round(totalAssetLocationAlphaUsd).toLocaleString()} asset-location shield.`;
+  const leakCheck = typeof scanForPiiLeaks === 'function' ? scanForPiiLeaks(summary) : { clean: true };
+
+  return {
+    status: 'OK',
+    taxYear,
+    packId: pack.packId,
+    investableAumUsd,
+    emergencyReserveUsd,
+    totalAnnualValueDeliveredUsd,
+    effectiveValueBps,
+    feeSavings: {
+      roboFeeBps,
+      traditionalAdvisorFeeBps,
+      annualVsRoboUsd,
+      annualVsTraditionalAdvisorUsd,
+      tenYearCompoundedVsRoboUsd
+    },
+    taxLossHarvesting: {
+      totalLossesHarvestedUsd: Number(tlhLedger.totalLossesHarvested || 0),
+      estimatedTaxSavedUsd,
+      ordinaryOffsetUsedUsd: Number(tlhLedger.ordinaryOffsetUsed || 0),
+      carryforwardToNextYearUsd: Number(tlhLedger.carryforwardToNextYear || 0),
+      washSaleDisallowedUsd: Number(tlhLedger.washSaleDisallowed || 0)
+    },
+    assetLocationAlpha: {
+      qualifiedBondMvUsd,
+      taxableIntlMvUsd,
+      bondShieldAnnualUsd,
+      foreignTaxCreditPreservedUsd,
+      totalAssetLocationAlphaUsd
+    },
+    hygieneAndExecution: {
+      remainingAvoidableDragUsd: Number(hygiene.totalAnnualizedDragUsd || 0),
+      matchedFillCount: Number(fillAttr.matchedCount || 0),
+      offPlanCount: Number(fillAttr.offPlanCount || 0),
+      avgShortfallBps: Number(fillAttr.avgShortfallBps || 0)
+    },
+    summary,
+    zeroPiiClean: Boolean(leakCheck.clean)
+  };
+}
+
+/**
+ * Renders Zero-PII HTML Modal for LLM-20 Annual Value, Fee-Savings & Tax-Alpha Report.
+ */
+function renderAnnualValueAndTaxAlphaHtml(params) {
+  const rpt = evaluateAnnualValueAndTaxAlphaReport(params);
+  const esc = (v) => String(v === undefined || v === null ? '' : v)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const html = `
+    <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;padding:12px;color:#0f172a;font-size:12px;">
+      <div style="background:#1b365d;color:#fff;padding:10px 14px;border-radius:6px;margin-bottom:10px;">
+        <div style="font-size:15px;font-weight:bold;">Annual Value, Fee-Savings &amp; Tax-Alpha Report (${esc(rpt.taxYear)} | ${esc(rpt.packId)})</div>
+        <div style="font-size:11px;opacity:0.9;">Investable AUM: $${Math.round(rpt.investableAumUsd).toLocaleString()} (Emergency Reserve &amp; Outside Net Worth excluded)</div>
+      </div>
+      <div style="background:#f0fdf4;border:1px solid #86efac;border-left:5px solid #16a34a;border-radius:5px;padding:10px;margin-bottom:10px;">
+        <div style="font-size:18px;font-weight:bold;color:#14532d;">~$${Math.round(rpt.totalAnnualValueDeliveredUsd).toLocaleString()}/yr Value Delivered (${rpt.effectiveValueBps} bps)</div>
+        <div style="font-size:11px;color:#166534;">10-Year Compounded Advisory Fee Savings (vs ${rpt.feeSavings.roboFeeBps} bps Robo @ 6%): <strong>$${Math.round(rpt.feeSavings.tenYearCompoundedVsRoboUsd).toLocaleString()}</strong></div>
+      </div>
+      <table style="width:100%;border-collapse:collapse;font-size:11.5px;">
+        <thead><tr style="background:#f1f5f9;text-align:left;"><th style="padding:6px;">Value Pillar</th><th style="padding:6px;">Basis / Scope</th><th style="padding:6px;">Annual Impact</th></tr></thead>
+        <tbody>
+          <tr><td style="padding:6px;border-bottom:1px solid #e2e8f0;"><strong>1. Advisory Fee Avoidance</strong></td><td style="padding:6px;border-bottom:1px solid #e2e8f0;">vs ${rpt.feeSavings.roboFeeBps} bps Robo (Trad ${rpt.feeSavings.traditionalAdvisorFeeBps} bps: $${Math.round(rpt.feeSavings.annualVsTraditionalAdvisorUsd).toLocaleString()}/yr)</td><td style="padding:6px;border-bottom:1px solid #e2e8f0;font-weight:bold;color:#15803d;">$${Math.round(rpt.feeSavings.annualVsRoboUsd).toLocaleString()}</td></tr>
+          <tr><td style="padding:6px;border-bottom:1px solid #e2e8f0;"><strong>2. TLH &amp; Wash-Sale Shield</strong></td><td style="padding:6px;border-bottom:1px solid #e2e8f0;">Harvested $${Math.round(rpt.taxLossHarvesting.totalLossesHarvestedUsd).toLocaleString()} &bull; Disallowed $${Math.round(rpt.taxLossHarvesting.washSaleDisallowedUsd).toLocaleString()}</td><td style="padding:6px;border-bottom:1px solid #e2e8f0;font-weight:bold;color:#15803d;">$${Math.round(rpt.taxLossHarvesting.estimatedTaxSavedUsd).toLocaleString()}</td></tr>
+          <tr><td style="padding:6px;border-bottom:1px solid #e2e8f0;"><strong>3. Asset Location Alpha</strong></td><td style="padding:6px;border-bottom:1px solid #e2e8f0;">$${Math.round(rpt.assetLocationAlpha.qualifiedBondMvUsd).toLocaleString()} Bonds in IRA + $${Math.round(rpt.assetLocationAlpha.taxableIntlMvUsd).toLocaleString()} Intl &sect;901 FTC</td><td style="padding:6px;border-bottom:1px solid #e2e8f0;font-weight:bold;color:#15803d;">$${Math.round(rpt.assetLocationAlpha.totalAssetLocationAlphaUsd).toLocaleString()}</td></tr>
+          <tr><td style="padding:6px;border-bottom:1px solid #e2e8f0;"><strong>4. Hygiene &amp; Fills</strong></td><td style="padding:6px;border-bottom:1px solid #e2e8f0;">Matched fills: ${rpt.hygieneAndExecution.matchedFillCount} &bull; Off-plan: ${rpt.hygieneAndExecution.offPlanCount}</td><td style="padding:6px;border-bottom:1px solid #e2e8f0;">Drag: $${Math.round(rpt.hygieneAndExecution.remainingAvoidableDragUsd).toLocaleString()}/yr</td></tr>
+        </tbody>
+      </table>
+    </div>
+  `;
+  const cleanHtml = typeof scrubRawAccountNumbersInText === 'function' ? scrubRawAccountNumbersInText(html) : html;
+  const leak = typeof scanForPiiLeaks === 'function' ? scanForPiiLeaks(cleanHtml) : { clean: true };
+  return { html: cleanHtml, report: rpt, zeroPiiClean: Boolean(rpt.zeroPiiClean && leak.clean) };
+}
+
+
 
 
 
@@ -18448,6 +18617,7 @@ function getPortfolioOsMenuSpec(options) {
     { label: lbl('TOGGLE_SIMPLE_VIEW', 'Switch Simple / Expert view (3 vs 10 tabs)'), handler: 'menuToggleSimpleAdvancedTabs' },
     { label: lbl('CONFIRM_SPECID', 'Confirm brokerage SpecID settings'), handler: 'menuConfirmSpecIdAudit' },
     { label: lbl('HEALTH_AND_BACKUP', 'System health, reconciliation & backup'), handler: 'menuOpenHealthReconAndBackup' },
+    { label: lbl('ANNUAL_VALUE_REPORT', 'Annual value, fee-savings & tax-alpha report'), handler: 'menuOpenAnnualValueAndTaxAlphaReport' },
     { label: lbl('INSTALL_TRIGGERS', 'Install scheduled sync & email triggers'), handler: 'menuInstallIngestionTriggers' },
     { label: lbl('UPGRADE_LAYOUTS_SAFE', 'Upgrade layouts safely (keeps lots)'), handler: 'menuUpgradeLayoutsSafe' },
     { label: lbl('OPEN_GLOSSARY', 'Plain-English investing glossary'), handler: 'menuOpenPlainEnglishGlossary' }
@@ -18471,6 +18641,7 @@ function getPortfolioOsMenuSpec(options) {
       items: [
         { label: lbl('BACKUP_ACCOUNTS_PROPS', 'Backup accounts to private ScriptProperties'), handler: 'menuSaveLocalHouseholdConfigToProps' },
         { label: lbl('LOAD_DEMO_HOUSEHOLD', 'Load 5-min synthetic demo household'), handler: 'menuLoadSyntheticDemoHousehold' },
+        { label: lbl('VERIFY_PUBLIC_TEMPLATE', 'Verify public template readiness (dry-run)'), handler: 'menuVerifyPublicTemplateReadiness' },
         { label: lbl('SANITIZE_PUBLIC_COPY', 'Sanitize copy as public template'), handler: 'menuSanitizeCopyAsPublicTemplate' },
         { label: lbl('RUN_CORE_TESTS', 'Run core acceptance suite (T1-T226)'), handler: 'menuRunAcceptanceTests' },
         { label: lbl('RUN_INGESTION_TESTS', 'Run ingestion acceptance tests (I-1 to I-12)'), handler: 'menuRunIngestionTests' },
@@ -19611,9 +19782,10 @@ function buildActionCockpitHtml(params) {
           <button type="button" onclick="copyAiModePrompt('IPS_INTERVIEW')" style="font-size:10px; padding:2px 6px; background:#e0e7ff; color:#1e3a8a; border:1px solid #a5b4fc; border-radius:10px; cursor:pointer;">🧭 Copy Guided IPS Interview Prompt</button>
         </div>
         <textarea id="aiProposalPasteBox" rows="4" oninput="onAiProposalTextChanged()" placeholder='{"schema":"PortfolioOS_AiProposal_v1","proposalKind":"NORMALIZED_LOTS","payload":{"accountId":"ACCT-TAX-01","ticker":"VTI","statementTotalShares":25,"statementTotalCostBasisUsd":7500,"lots":[{"acquisitionDate":"2026-01-15","shares":25,"costBasisUsd":7500}]}}' style="width:100%; box-sizing:border-box; font-size:10px; font-family:monospace; padding:4px; background:#fff; border:1px solid #cbd5e1; border-radius:3px;"></textarea>
-        <div style="display:flex; gap:6px; margin-top:4px;">
+        <div style="display:flex; gap:6px; margin-top:4px; flex-wrap:wrap;">
           <button type="button" onclick="previewAiProposal()" style="font-size:11px; padding:3px 8px; background:#4338ca; color:#fff; border:none; border-radius:3px; cursor:pointer;">Preview &amp; Validate Diff</button>
           <button type="button" id="aiProposalApplyBtn" disabled onclick="applyAiProposal()" style="font-size:11px; padding:3px 8px; background:#15803d; color:#fff; border:none; border-radius:3px; cursor:pointer; opacity:0.5;">&#10003; Confirm &amp; Apply</button>
+          <button type="button" onclick="undoLastProposalFromCockpit()" style="font-size:10.5px; padding:3px 7px; background:#b45309; color:#fff; border:none; border-radius:3px; cursor:pointer;">&#8617; Undo Last Proposal</button>
         </div>
         <div id="aiProposalOut" style="font-size:10.5px; margin-top:5px; color:#1e293b;"></div>
       </details>
@@ -19877,6 +20049,23 @@ function buildActionCockpitHtml(params) {
           if (out) out.innerText = 'Apply failed: ' + ((err && err.message) || String(err));
         }).cockpitApplyAiProposal(raw);
       }
+      function undoLastProposalFromCockpit() {
+        var out = document.getElementById('aiProposalOut');
+        if (out) out.innerText = 'Reverting most recent applied AI proposal...';
+        google.script.run.withSuccessHandler(function(rawJson){
+          try {
+            var res = JSON.parse(rawJson || '{}');
+            if (out) out.innerHTML = res.previewHtml || res.summary || 'Undone.';
+            if (res.ok) {
+              setTimeout(function(){ google.script.run.menuOpenActionCockpit(); }, 700);
+            }
+          } catch (e) {
+            if (out) out.innerText = 'Undo error: ' + e.message;
+          }
+        }).withFailureHandler(function(err){
+          if (out) out.innerText = 'Undo failed: ' + ((err && err.message) || String(err));
+        }).cockpitUndoLastAiProposal();
+      }
     </script>
   `;
 
@@ -19929,6 +20118,22 @@ function cockpitPreviewAiProposal(rawText) {
 function cockpitApplyAiProposal(rawText) {
   const res = applyValidatedAiProposal(String(rawText || ''), {});
   return JSON.stringify(res);
+}
+
+function cockpitPreviewUndoAiProposal() {
+  const res = previewLastAiProposalUndo({});
+  return JSON.stringify(res);
+}
+
+function cockpitUndoLastAiProposal() {
+  const res = undoLastAiProposal({});
+  return JSON.stringify(res);
+}
+
+function routineUndoLastAiProposal() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  undoLastAiProposal({ ss });
+  return buildGuidedRoutineSidebarHtml({ ss }).html;
 }
 
 function cockpitBuildOneClickAiCoachPrompt(userQuestion, privacyMode) {
@@ -20562,6 +20767,24 @@ function menuSanitizeCopyAsPublicTemplate() {
   }
   const res = resetWorkbookToPublicTemplate(ss, { dryRun: false, confirmToken: 'PUBLIC_TEMPLATE', includeDemoLots: true });
   ui.alert('Public Template Ready', `${res.summary}\nThis workbook copy is now safe to share as an open-source template.`, ui.ButtonSet.OK);
+}
+
+function menuOpenAnnualValueAndTaxAlphaReport() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const ui = SpreadsheetApp.getUi();
+  const view = renderAnnualValueAndTaxAlphaHtml({ ss });
+  ui.showModalDialog(
+    HtmlService.createHtmlOutput(view.html).setWidth(760).setHeight(520),
+    'Annual Value, Fee-Savings & Tax-Alpha Report (Zero-PII)'
+  );
+}
+
+function menuVerifyPublicTemplateReadiness() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const ui = SpreadsheetApp.getUi();
+  const audit = auditPublicTemplateReadiness({ ss, inspectLiveProps: true });
+  const msg = `${audit.summary}\n\n• Beginner 3-Fund Template Valid: ${audit.beginner3FundSpecValid}\n• 11-Account Reference Template Valid: ${audit.reference11AcctSpecValid}\n• Live Accounts Zero-PII: ${audit.liveAccountsZeroPii}\n• Private ScriptProperties Detected: ${audit.presentPrivatePropKeys.length} (${audit.presentPrivatePropKeys.join(', ') || 'none'})\n• Cleared Keys on Template Sanitize: ${audit.clearedSecretPropsCount}`;
+  ui.alert('Public Template Readiness Check (Dry-Run)', msg, ui.ButtonSet.OK);
 }
 
 function menuOpenStressAndGuardrailsSimulator() {
@@ -21335,7 +21558,15 @@ function runAllAcceptanceTests(headless) {
       _runIsolatedTest('T249', 'Wave C: Consolidation Guardrails (Fractional-ACATS Wash Trap, HSA Fee/Cash Drag & Solo 401k 5500-EZ)', _testT249_FractionalAcatsHsaAndSolo401kGuardrails),
       _runIsolatedTest('T250', 'Wave C: NORMALIZE_STATEMENT & IPS_INTERVIEW Prompt Modes (Zero-PII) + Proposal Drawer UI', _testT250_NormalizeAndInterviewPromptsAndDrawerUi),
       _runIsolatedTest('T251', 'Wave C: MCP 6-Prompt Parity & Zero-PII Scrubbing (normalize_custodian_statement & guided_ips_setup_interview)', _testT251_McpSixPromptParityAndPrivacy),
-      _runIsolatedTest('T252', 'v3.19.0 Wave C Release Gate (252 Core + 12 Ingestion = 264 Tests, 15 Tools & 14 Contracts)', _testT252_V3190WaveCReleaseGate)
+      _runIsolatedTest('T252', 'v3.19.0 Wave C Release Gate (252 Core + 12 Ingestion = 264 Tests, 15 Tools & 14 Contracts)', _testT252_V3190WaveCReleaseGate),
+      _runIsolatedTest('T253', 'Wave D: LLM-16 1-Click Undo Last AI Proposal (Lots Rollback, Profile/Policy Rollback & Tab 08 Audit)', _testT253_Llm16UndoLastAiProposalLifecycle),
+      _runIsolatedTest('T254', 'Wave D: LLM-16 Unified 5-Stage Session Rail in Guided Routine & Undo Controls in Sidebar/Today', _testT254_UnifiedFiveStageSessionRailAndSidebarUndo),
+      _runIsolatedTest('T255', 'Wave D: LLM-20 Annual Value, Robo Fee-Savings, TLH & Asset-Location Tax-Alpha Report + HTML Modal', _testT255_Llm20AnnualValueAndTaxAlphaReport),
+      _runIsolatedTest('T256', 'Wave D: Annual Value Report in Snapshot Digest, Prompt Mode & Copilot Tool (CLIFF_PRESERVING Clean)', _testT256_AnnualValueInSnapshotPromptsAndMcp),
+      _runIsolatedTest('T257', 'Wave D: LLM-17 Non-Destructive Public Template Readiness Auditor & Expanded Secret Wipe List', _testT257_Llm17PublicTemplateReadinessAuditor),
+      _runIsolatedTest('T258', 'Wave D: Menu Spec Handler Coverage (30 Items <= 32 Cap) & New Modal Entrypoints', _testT258_MenuSpecHandlersAndWaveDEntrypoints),
+      _runIsolatedTest('T259', 'Wave D: Full 4-Wave Integration (2027 Tax Pack + Proposal Apply/Undo + Value Report + Hygiene Audit)', _testT259_FullFourWaveIntegrationScenario),
+      _runIsolatedTest('T260', 'v3.20.0 Wave D Release Gate (260 Core + 12 Ingestion = 272 Tests, 15 Tools, 14 Contracts & 4-Wave Complete)', _testT260_V3200WaveDReleaseGate)
     ];
   } finally {
     __POS_UNIT_TEST_ISOLATION__ = false;
@@ -30579,9 +30810,9 @@ function _testT231_WaveADashboardAndTab07DynamicFiRender() {
     const base = _mkFullMockSheet([]);
     base.getMaxRows = () => 180;
     base.getMaxColumns = () => 10;
-    base.insertRowsAfter = () => {};
-    base.deleteColumns = () => {};
-    base.clear = () => {};
+    base.insertRowsAfter = () => { };
+    base.deleteColumns = () => { };
+    base.clear = () => { };
     base.setTabColor = () => base;
     base.setFrozenRows = () => base;
     base.setFrozenColumns = () => base;
@@ -30589,14 +30820,14 @@ function _testT231_WaveADashboardAndTab07DynamicFiRender() {
     base.setRowHeight = () => base;
     base.setRowHeights = () => base;
     base.getCharts = () => [];
-    base.removeChart = () => {};
-    base.insertChart = () => {};
+    base.removeChart = () => { };
+    base.insertChart = () => { };
     base.newChart = () => ({
-      asPieChart: function(){return this;}, asBarChart: function(){return this;},
-      asColumnChart: function(){return this;}, asLineChart: function(){return this;},
-      setNumHeaders: function(){return this;}, setStacked: function(){return this;},
-      setChartType: function(){return this;}, addRange: function(){return this;},
-      setPosition: function(){return this;}, setOption: function(){return this;}, build: () => ({})
+      asPieChart: function () { return this; }, asBarChart: function () { return this; },
+      asColumnChart: function () { return this; }, asLineChart: function () { return this; },
+      setNumHeaders: function () { return this; }, setStacked: function () { return this; },
+      setChartType: function () { return this; }, addRange: function () { return this; },
+      setPosition: function () { return this; }, setOption: function () { return this; }, build: () => ({})
     });
     const origGetRange = base.getRange.bind(base);
     base.getRange = (...args) => {
@@ -31350,6 +31581,297 @@ function _testT252_V3190WaveCReleaseGate() {
     name: 'v3.19.0 Wave C Release Gate (252 Core + 12 Ingestion = 264 Tests, 15 Tools & 14 Contracts)',
     passed,
     expected: 'VERSION>=3.19.0, Tools=15, Contracts=14, WaveCFnsLoaded=true',
+    actual: `v${CONFIG.VERSION}, Tools=${getPortfolioOsEngineRegistry().length}, Contracts=${Object.keys(DOMAIN_CONTRACT_REQUIRED_KEYS).length}, HashOk=${/^[0-9a-f]{64}$/.test(hash)}`
+  };
+}
+
+function _testT253_Llm16UndoLastAiProposalLifecycle() {
+  const accts = [{ accountId: 'ACCT-TAX-01', accountName: 'Taxable 1', custodian: 'Vanguard', accountNumber: '...0003', owner: 'Rich', taxBucket: 'Taxable', phase0Cleared: true }];
+  const hInit = [
+    ['Tab 03'], ['Sub'],
+    ['Lot_ID', 'Account_ID', 'Tax_Bucket', 'Ticker', 'Slot_ID', 'Shares', 'Price', 'MV', 'Basis', 'CPS', 'Acq_Date', 'Days', 'Term', 'GL$', 'GL%', 'TLH', 'Action', 'Source', 'Status', 'Updated']
+  ];
+  const r4 = new Array(20).fill('');
+  r4[0] = 'ACCT-TAX-01_VTI_20250110_L1'; r4[1] = 'ACCT-TAX-01'; r4[2] = 'Taxable'; r4[3] = 'VTI';
+  r4[4] = 'EQ_US_CORE'; r4[5] = 10; r4[8] = 2800; r4[10] = '2025-01-10';
+  r4[17] = CONFIG.INGESTION.LOT_SOURCES.CUSTODIAN_CSV;
+  hInit.push(r4);
+  const hSheet = _mkFullMockSheet(hInit);
+  const polSheet = _mkFullMockSheet([['Tab 01'], ['Sub'], ['Header'], ['Desc'], ['LTCG_ANNUAL_BUDGET', 26600]]);
+  const logSheet = _mkFullMockSheet([['Tab 08'], ['Sub'], ['Log_ID', 'Date', 'Type', 'Detail', 'PortVal', 'Impact', 'ApprovedBy']]);
+  const fakeSs = {
+    getSheetByName: (n) => n === CONFIG.TABS.HOLDINGS_LOTS ? hSheet
+      : (n === CONFIG.TABS.POLICY_CONFIG ? polSheet
+        : (n === CONFIG.TABS.GOVERNANCE_DECISION_LOG ? logSheet : null))
+  };
+  const propsStore = { LOCAL_HOUSEHOLD_JSON: JSON.stringify({ householdConfig: { filingStatus: 'single', fiTargetBaseUsd: 2500000 } }) };
+
+  const lotsProp = {
+    schema: 'PortfolioOS_AiProposal_v1',
+    proposalKind: 'NORMALIZED_LOTS',
+    asOfDate: '2026-11-30',
+    payload: { accountId: 'ACCT-TAX-01', ticker: 'VTI', statementTotalShares: 25, statementTotalCostBasisUsd: 7300, lots: [{ acquisitionDate: '2025-01-10', shares: 10, costBasisUsd: 2800 }, { acquisitionDate: '2026-06-15', shares: 15, costBasisUsd: 4500 }] }
+  };
+  const profProp = {
+    schema: 'PortfolioOS_AiProposal_v1',
+    proposalKind: 'POLICY_OR_PROFILE_UPDATE',
+    asOfDate: '2026-11-30',
+    payload: { policyUpdates: { LTCG_ANNUAL_BUDGET: 40000 }, householdUpdates: { filingStatus: 'mfj', fiTargetBaseUsd: 3000000 } }
+  };
+
+  applyValidatedAiProposal(lotsProp, { ss: fakeSs, accounts: accts, propsStore, asOfDate: '2026-11-30' });
+  applyValidatedAiProposal(profProp, { ss: fakeSs, accounts: accts, propsStore, asOfDate: '2026-11-30' });
+
+  const prevUndo1 = previewLastAiProposalUndo({ propsStore });
+  const undo1 = undoLastAiProposal({ ss: fakeSs, accounts: accts, propsStore, asOfDate: '2026-11-30' });
+  const undo2 = undoLastAiProposal({ ss: fakeSs, accounts: accts, propsStore, asOfDate: '2026-11-30' });
+  const undoEmpty = undoLastAiProposal({ ss: fakeSs, accounts: accts, propsStore, asOfDate: '2026-11-30' });
+
+  const localAfter = JSON.parse(propsStore.LOCAL_HOUSEHOLD_JSON || '{}');
+  const polBudgetAfter = Number(polSheet.getRange(5, 2).getValue());
+  const lotsAfter = hSheet.getDataRange().getValues().slice(3).filter(r => r[1] === 'ACCT-TAX-01' && r[3] === 'VTI');
+  const logRows = logSheet.getDataRange().getValues().slice(3).filter(r => r[2] === 'AI_PROPOSAL_UNDONE');
+
+  const passed = prevUndo1.available === true && prevUndo1.remainingUndoCount === 2 &&
+    undo1.ok === true && undo1.proposalKind === 'POLICY_OR_PROFILE_UPDATE' &&
+    localAfter.householdConfig.filingStatus === 'single' &&
+    localAfter.householdConfig.fiTargetBaseUsd === 2500000 &&
+    polBudgetAfter === 26600 &&
+    undo2.ok === true && undo2.proposalKind === 'NORMALIZED_LOTS' &&
+    lotsAfter.length === 1 && Number(lotsAfter[0][5]) === 10 && Number(lotsAfter[0][8]) === 2800 &&
+    undoEmpty.ok === false &&
+    logRows.length === 2;
+  return {
+    id: 'T253',
+    name: 'Wave D: LLM-16 1-Click Undo Last AI Proposal (Lots Rollback, Profile/Policy Rollback & Tab 08 Audit)',
+    passed,
+    expected: 'Undo1=Profile(single/26600), Undo2=Lots(1 lot/10sh), Empty=false, Tab08UndoneRows=2',
+    actual: `Prev=${prevUndo1.available}(${prevUndo1.remainingUndoCount}), HH=${localAfter.householdConfig.filingStatus}, Pol=${polBudgetAfter}, Lots=${lotsAfter.length}(${lotsAfter[0] ? lotsAfter[0][5] : 0}sh), Logs=${logRows.length}`
+  };
+}
+
+function _testT254_UnifiedFiveStageSessionRailAndSidebarUndo() {
+  const accts = CONFIG.DEFAULT_ACCOUNTS.map(a => Object.assign({}, a, { phase0Cleared: true }));
+  const holdings = [
+    _mockHolding('ACCT-TAX-02', 'Taxable', 'CASH_CONTRIB', 'CASH_CONTRIB', 3500, 3500, 2),
+    _mockHolding('ACCT-TAX-02', 'Taxable', 'VTI', 'EQ_US_CORE', 120000, 100000, 400),
+    _mockHolding('ACCT-T401K-01', 'Tax-Deferred', 'SCHR', 'FI_TREAS', 200000, 200000, 400)
+  ];
+  const propsStore = {
+    AI_PROPOSAL_UNDO_HISTORY_JSON: JSON.stringify([{ logId: 'LOG_001', asOfDate: '2026-11-30', proposalKind: 'GOVERNANCE_DECISION_MEMO', title: 'Sample Memo' }])
+  };
+  const before = evaluateGuidedRoutineSteps({
+    accounts: accts, holdings, txns: [], prices: CONFIG.REFERENCE_PRICES, asOfDate: '2026-11-30',
+    isPhase4Active: false, skipAutoRecon: true, skipSpecIdCheck: true, checkQuarterlyDrift: false, propsStore, useScriptProps: false
+  });
+  const cashStep = (before.steps || []).find(s => s.stepId === 'CASH_ACCT-TAX-02');
+  if (cashStep) {
+    markGuidedRoutineStepDone({ stepId: cashStep.stepId, accountId: 'ACCT-TAX-02', ticker: 'VTI', estDollars: 3500, asOfDate: '2026-11-30', propsStore, useScriptProps: false });
+  }
+  const after = evaluateGuidedRoutineSteps({
+    accounts: accts, holdings, txns: [], prices: CONFIG.REFERENCE_PRICES, asOfDate: '2026-11-30',
+    isPhase4Active: false, skipAutoRecon: true, skipSpecIdCheck: true, checkQuarterlyDrift: false, propsStore, useScriptProps: false
+  });
+  const sidebar = buildGuidedRoutineSidebarHtml({
+    accounts: accts, holdings, txns: [], prices: CONFIG.REFERENCE_PRICES, asOfDate: '2026-11-30',
+    isPhase4Active: false, skipAutoRecon: true, skipSpecIdCheck: true, checkQuarterlyDrift: false, propsStore, useScriptProps: false
+  });
+  const cockpit = buildActionCockpitHtml({ accounts: accts, holdings, txns: [], policyParams: { PHASE4_ACTIVE: false }, props: {} });
+
+  const passed = Array.isArray(before.sessionStages) && before.sessionStages.length === 5 &&
+    before.sessionStages[2].status === 'ACTION' &&
+    after.allCaughtUp === true && after.sessionStages[4].status === 'DONE' &&
+    before.undoStatus && before.undoStatus.available === true &&
+    sidebar.html.includes('5-Stage Session Flow') &&
+    sidebar.html.includes('Undo Last AI Proposal') &&
+    sidebar.html.includes('Copy 10-Min AI Session Prompt') &&
+    cockpit.html.includes('undoLastProposalFromCockpit') &&
+    sidebar.zeroPiiClean === true;
+  return {
+    id: 'T254',
+    name: 'Wave D: LLM-16 Unified 5-Stage Session Rail in Guided Routine & Undo Controls in Sidebar/Today',
+    passed,
+    expected: 'Stages=5, Orders=ACTION->Close=DONE, SidebarRail+Undo+CopyPrompt=true, TodayUndo=true, ZeroPII=true',
+    actual: `Stages=${before.sessionStages.length}, Close=${after.sessionStages[4].status}, Sidebar=${sidebar.html.includes('5-Stage Session Flow')}, TodayUndo=${cockpit.html.includes('undoLastProposalFromCockpit')}`
+  };
+}
+
+function _testT255_Llm20AnnualValueAndTaxAlphaReport() {
+  const holdings = [
+    _mockHolding('ACCT-EMERG-01', 'Emergency_Reserve', 'CASH_EMERG', 'CASH_EMERG', 150000, 150000, 500),
+    _mockHolding('ACCT-TAX-02', 'Taxable', 'VTI', 'EQ_US_CORE', 500000, 420000, 500),
+    _mockHolding('ACCT-TAX-02', 'Taxable', 'VXUS', 'EQ_INTL_CORE', 200000, 180000, 500),
+    _mockHolding('ACCT-T401K-01', 'Tax-Deferred', 'SCHR', 'FI_TREAS', 300000, 290000, 500)
+  ];
+  const txns = [
+    { tradeDate: '2026-08-15', accountId: 'ACCT-TAX-02', taxBucket: 'Taxable', type: 'SELL_LOSS', ticker: 'VXUS', realizedGL: -12000, isLongTerm: false }
+  ];
+  const rpt = evaluateAnnualValueAndTaxAlphaReport({
+    taxYear: 2026,
+    accounts: CONFIG.DEFAULT_ACCOUNTS,
+    holdings,
+    txns,
+    householdCfg: { filingStatus: 'mfj', stateOfResidence: 'CA', projectedMagi: 350000, outsideNetWorthUsd: 500000 }
+  });
+  const htmlView = renderAnnualValueAndTaxAlphaHtml({
+    taxYear: 2026, accounts: CONFIG.DEFAULT_ACCOUNTS, holdings, txns,
+    householdCfg: { filingStatus: 'mfj', stateOfResidence: 'CA', projectedMagi: 350000, outsideNetWorthUsd: 500000 }
+  });
+
+  const passed = rpt.status === 'OK' &&
+    rpt.investableAumUsd === 1000000 &&
+    rpt.emergencyReserveUsd === 150000 &&
+    rpt.feeSavings.annualVsRoboUsd === 2500 &&
+    rpt.feeSavings.tenYearCompoundedVsRoboUsd > 32000 &&
+    rpt.taxLossHarvesting.estimatedTaxSavedUsd > 0 &&
+    rpt.assetLocationAlpha.totalAssetLocationAlphaUsd > 3000 &&
+    rpt.totalAnnualValueDeliveredUsd > 6000 &&
+    rpt.zeroPiiClean === true &&
+    htmlView.zeroPiiClean === true &&
+    htmlView.html.includes('Annual Value, Fee-Savings');
+  return {
+    id: 'T255',
+    name: 'Wave D: LLM-20 Annual Value, Robo Fee-Savings, TLH & Asset-Location Tax-Alpha Report + HTML Modal',
+    passed,
+    expected: 'AUM=1M(ExclEmerg+Outside), RoboSaved=2500, 10y>32k, TLH>0, LocAlpha>3k, ZeroPII=true',
+    actual: `AUM=$${rpt.investableAumUsd}, Robo=$${rpt.feeSavings.annualVsRoboUsd}, TLH=$${rpt.taxLossHarvesting.estimatedTaxSavedUsd}, Loc=$${rpt.assetLocationAlpha.totalAssetLocationAlphaUsd}, Total=$${rpt.totalAnnualValueDeliveredUsd}`
+  };
+}
+
+function _testT256_AnnualValueInSnapshotPromptsAndMcp() {
+  const holdings = [
+    _mockHolding('ACCT-TAX-02', 'Taxable', 'VXUS', 'EQ_INTL_CORE', 200000, 180000, 500),
+    _mockHolding('ACCT-T401K-01', 'Tax-Deferred', 'SCHR', 'FI_TREAS', 200000, 195000, 500)
+  ];
+  const snapPack = buildAiCopilotPromptPack({
+    mode: 'ANNUAL_VALUE_REPORT',
+    privacyMode: 'CLIFF_PRESERVING',
+    accounts: CONFIG.DEFAULT_ACCOUNTS,
+    holdings,
+    txns: [],
+    asOfDate: '2026-11-30'
+  });
+  const mcpTool = executePortfolioOsCopilotTool('run_stress_and_estate_audit', { annualSpendingNeedUsd: 90000 }, {
+    privacyMode: 'CLIFF_PRESERVING',
+    accounts: CONFIG.DEFAULT_ACCOUNTS,
+    holdings,
+    txns: []
+  });
+  const pii = scanForPiiLeaks(JSON.stringify(mcpTool));
+
+  const passed = snapPack.ok && snapPack.zeroPiiClean &&
+    Boolean(snapPack.snapshot.precomputedDigest && snapPack.snapshot.precomputedDigest.annualValueSummary) &&
+    snapPack.promptText.includes('annualValueSummary') &&
+    Boolean(mcpTool.annualValueReport && mcpTool.annualValueReport.totalAnnualValueDeliveredUsd > 0) &&
+    pii.clean === true;
+  return {
+    id: 'T256',
+    name: 'Wave D: Annual Value Report in Snapshot Digest, Prompt Mode & Copilot Tool (CLIFF_PRESERVING Clean)',
+    passed,
+    expected: 'SnapshotAnnualVal=true, PromptModeOk=true, McpAnnualVal>0, ZeroPII=true',
+    actual: `SnapVal=${Boolean(snapPack.snapshot.precomputedDigest && snapPack.snapshot.precomputedDigest.annualValueSummary)}, McpVal=${mcpTool.annualValueReport ? mcpTool.annualValueReport.totalAnnualValueDeliveredUsd : 0}, ZeroPII=${pii.clean && snapPack.zeroPiiClean}`
+  };
+}
+
+function _testT257_Llm17PublicTemplateReadinessAuditor() {
+  const dirtyAudit = auditPublicTemplateReadiness({
+    propsStore: { SIMPLEFIN_ACCESS_URL: 'SYNTHETIC_SIMPLEFIN_ENDPOINT_EXAMPLE', AI_PROPOSAL_UNDO_HISTORY_JSON: '[{"logId":"LOG_001"}]' }
+  });
+  const cleanAudit = auditPublicTemplateReadiness({
+    propsStore: {},
+    accounts: [{ accountId: 'ACCT-TAX-01', accountName: 'Taxable', accountNumber: '...0003', taxBucket: 'Taxable' }]
+  });
+  const r11 = exportSanitizedPublicTemplateSpec({ starterMode: 'REFERENCE_11_ACCT', includeDemoLots: true });
+  const cleared = (r11 && r11.spec && r11.spec.clearedSecretProps) || [];
+
+  const passed = dirtyAudit.ok && dirtyAudit.readyToShareAsIs === false &&
+    dirtyAudit.requiresSanitizeCopyFirst === true &&
+    dirtyAudit.presentPrivatePropKeys.length === 2 &&
+    cleanAudit.ok && cleanAudit.readyToShareAsIs === true &&
+    cleanAudit.beginner3FundSpecValid && cleanAudit.reference11AcctSpecValid &&
+    cleared.includes('AI_PROPOSAL_UNDO_HISTORY_JSON') &&
+    cleared.includes('CONCEPT_VIEW_COUNTS_JSON');
+  return {
+    id: 'T257',
+    name: 'Wave D: LLM-17 Non-Destructive Public Template Readiness Auditor & Expanded Secret Wipe List',
+    passed,
+    expected: 'DirtyReady=false(2 keys), CleanReady=true, ExpandedWipe=true',
+    actual: `Dirty=${dirtyAudit.readyToShareAsIs}(${dirtyAudit.presentPrivatePropKeys.length}), Clean=${cleanAudit.readyToShareAsIs}, Wipe=${cleared.includes('AI_PROPOSAL_UNDO_HISTORY_JSON') && cleared.includes('CONCEPT_VIEW_COUNTS_JSON')}`
+  };
+}
+
+function _testT258_MenuSpecHandlersAndWaveDEntrypoints() {
+  const spec = getPortfolioOsMenuSpec();
+  const rootObj = typeof globalThis !== 'undefined' ? globalThis : this;
+  const allItems = [
+    ...spec.topLevelActions,
+    ...spec.topLevelSubmenus.reduce((acc, s) => acc.concat(s.items), []),
+    ...spec.advancedGroups.reduce((acc, g) => acc.concat(g.items), [])
+  ];
+  const missingHandlers = allItems.map(it => it.handler).filter(h => typeof rootObj[h] !== 'function');
+  const hasValueReport = allItems.some(it => it.handler === 'menuOpenAnnualValueAndTaxAlphaReport');
+  const hasTplAuditor = allItems.some(it => it.handler === 'menuVerifyPublicTemplateReadiness');
+  const passed = missingHandlers.length === 0 && hasValueReport && hasTplAuditor && allItems.length <= 32;
+  return {
+    id: 'T258',
+    name: 'Wave D: Menu Spec Handler Coverage (30 Items <= 32 Cap) & New Modal Entrypoints',
+    passed,
+    expected: 'Missing=0, ValueReportMenu=true, TemplateAuditorMenu=true, Items<=32',
+    actual: `Items=${allItems.length}, Missing=${missingHandlers.length}, Val=${hasValueReport}, Tpl=${hasTplAuditor}`
+  };
+}
+
+function _testT259_FullFourWaveIntegrationScenario() {
+  const polSheet = _mkFullMockSheet([['Tab 01'], ['Sub'], ['H'], ['D'], ['FI_TARGET_BASE_USD', 2500000]]);
+  const logSheet = _mkFullMockSheet([['Tab 08'], ['Sub'], ['Log_ID', 'Date', 'Type', 'Detail', 'PortVal', 'Impact', 'ApprovedBy']]);
+  const fakeSs = { getSheetByName: (n) => n === CONFIG.TABS.POLICY_CONFIG ? polSheet : (n === CONFIG.TABS.GOVERNANCE_DECISION_LOG ? logSheet : null) };
+  const propsStore = { LOCAL_HOUSEHOLD_JSON: JSON.stringify({ householdConfig: { taxYear: 2027, filingStatus: 'mfj', stateOfResidence: 'FL' } }) };
+  const upd = applyValidatedAiProposal({
+    schema: 'PortfolioOS_AiProposal_v1',
+    proposalKind: 'POLICY_OR_PROFILE_UPDATE',
+    asOfDate: '2027-02-15',
+    payload: { policyUpdates: { FI_TARGET_BASE_USD: 3200000 }, householdUpdates: { projectedMagi: 75000 } }
+  }, { ss: fakeSs, propsStore, asOfDate: '2027-02-15' });
+  const grid = evaluateTaxCliffTradeoffGrid({ taxYear: 2027, filingStatus: 'mfj', stateOfResidence: 'FL', projectedOrdinaryAgi: 60000, maxUsd: 40000, stepUsd: 10000, enrolledInAcaMarketplace: true });
+  const valRpt = evaluateAnnualValueAndTaxAlphaReport({
+    taxYear: 2027,
+    accounts: CONFIG.DEFAULT_ACCOUNTS,
+    holdings: [_mockHolding('ACCT-TAX-02', 'Taxable', 'VXUS', 'EQ_INTL_CORE', 300000, 260000, 450), _mockHolding('ACCT-T401K-01', 'Tax-Deferred', 'SCHR', 'FI_TREAS', 300000, 290000, 450)],
+    txns: [],
+    householdCfg: { taxYear: 2027, filingStatus: 'mfj', stateOfResidence: 'FL' }
+  });
+  const reverted = undoLastAiProposal({ ss: fakeSs, propsStore, asOfDate: '2027-02-15' });
+
+  const passed = upd.ok && grid.packId === 'US-2027.v1' && grid.status === 'OK' &&
+    valRpt.taxYear === 2027 && valRpt.totalAnnualValueDeliveredUsd > 3000 && valRpt.zeroPiiClean &&
+    reverted.ok && Number(polSheet.getRange(5, 2).getValue()) === 2500000;
+  return {
+    id: 'T259',
+    name: 'Wave D: Full 4-Wave Integration (2027 Tax Pack + Proposal Apply/Undo + Value Report + Hygiene Audit)',
+    passed,
+    expected: 'ApplyOk=true, Grid2027=US-2027.v1, ValRpt2027>3000, UndoReverted=2500000',
+    actual: `Apply=${upd.ok}, Pack=${grid.packId}, Val=$${valRpt.totalAnnualValueDeliveredUsd}, PolAfter=${polSheet.getRange(5, 2).getValue()}`
+  };
+}
+
+function _testT260_V3200WaveDReleaseGate() {
+  const hash = computeCanonicalConfigHash();
+  const passed = isSemverAtLeast(CONFIG.VERSION, '3.20.0') &&
+    getPortfolioOsEngineRegistry().length === 15 &&
+    Object.keys(DOMAIN_CONTRACT_REQUIRED_KEYS).length === 14 &&
+    typeof previewLastAiProposalUndo === 'function' &&
+    typeof undoLastAiProposal === 'function' &&
+    typeof evaluateAnnualValueAndTaxAlphaReport === 'function' &&
+    typeof renderAnnualValueAndTaxAlphaHtml === 'function' &&
+    typeof auditPublicTemplateReadiness === 'function' &&
+    typeof cockpitUndoLastAiProposal === 'function' &&
+    typeof routineUndoLastAiProposal === 'function' &&
+    /^[0-9a-f]{64}$/.test(hash);
+  return {
+    id: 'T260',
+    name: 'v3.20.0 Wave D Release Gate (260 Core + 12 Ingestion = 272 Tests, 15 Tools, 14 Contracts & 4-Wave Complete)',
+    passed,
+    expected: 'VERSION>=3.20.0, Tools=15, Contracts=14, WaveDFnsLoaded=true',
     actual: `v${CONFIG.VERSION}, Tools=${getPortfolioOsEngineRegistry().length}, Contracts=${Object.keys(DOMAIN_CONTRACT_REQUIRED_KEYS).length}, HashOk=${/^[0-9a-f]{64}$/.test(hash)}`
   };
 }
@@ -40730,7 +41252,9 @@ function exportSanitizedPublicTemplateSpec(params) {
       'AI_API_KEY_OPENAI',
       'AI_API_KEY_COMPAT',
       'AI_DEFAULT_PRIVACY_MODE',
-      'AI_CHAT_HISTORY_JSON'
+      'AI_CHAT_HISTORY_JSON',
+      'AI_PROPOSAL_UNDO_HISTORY_JSON',
+      'CONCEPT_VIEW_COUNTS_JSON'
     ]
   };
 
@@ -40826,6 +41350,62 @@ function resetWorkbookToPublicTemplate(ss, options) {
     lotCount: tpl.spec.lots.length,
     sha256: tpl.sha256,
     summary: tpl.summary
+  };
+}
+
+/**
+ * LLM-17 (Wave D): Non-destructive Public Template Readiness Auditor.
+ * Verifies both BEGINNER_3_FUND and REFERENCE_11_ACCT synthetic specs pass Zero-PII gates
+ * and checks whether private ScriptProperties / live non-synthetic accounts require
+ * running `Sanitize copy as public template` on a copy before sharing.
+ */
+function auditPublicTemplateReadiness(params) {
+  const p = params || {};
+  const asOfDate = String(p.asOfDate || '2026-11-30').slice(0, 10);
+  const b3 = exportSanitizedPublicTemplateSpec({ starterMode: 'BEGINNER_3_FUND', includeDemoLots: true, asOfDate });
+  const r11 = exportSanitizedPublicTemplateSpec({ starterMode: 'REFERENCE_11_ACCT', includeDemoLots: true, asOfDate });
+  const secretKeys = Array.isArray(r11 && r11.spec && r11.spec.clearedSecretProps) ? r11.spec.clearedSecretProps : [];
+
+  let propsMap = {};
+  if (p.propsStore && typeof p.propsStore === 'object') {
+    propsMap = p.propsStore;
+  } else if (p.inspectLiveProps === true && !__POS_UNIT_TEST_ISOLATION__ && typeof PropertiesService !== 'undefined') {
+    try { propsMap = PropertiesService.getScriptProperties().getProperties() || {}; } catch (e) { propsMap = {}; }
+  }
+  const presentPrivatePropKeys = secretKeys.filter(k => propsMap[k] !== undefined && String(propsMap[k]).trim() !== '');
+
+  let accounts = Array.isArray(p.accounts) ? p.accounts : [];
+  if (accounts.length === 0 && p.ss && typeof _getRegisteredAccounts === 'function') {
+    try {
+      const aSh = p.ss.getSheetByName(CONFIG.TABS.ACCOUNTS_MASTER);
+      if (aSh) accounts = _getRegisteredAccounts(aSh);
+    } catch (e) { accounts = []; }
+  }
+  let liveAccountsZeroPii = true;
+  if (accounts.length > 0) {
+    const acctTxt = JSON.stringify(accounts);
+    const pii = typeof scanForPiiLeaks === 'function' ? scanForPiiLeaks(acctTxt) : { clean: true };
+    const sfx = typeof scanForNonSyntheticAccountSuffixes === 'function' ? scanForNonSyntheticAccountSuffixes(acctTxt) : { clean: true };
+    const hasUuid = accounts.some(a => a && a.simpleFinAccountId && !String(a.simpleFinAccountId).startsWith('ACT-00000000'));
+    liveAccountsZeroPii = Boolean(pii.clean && sfx.clean && !hasUuid);
+  }
+
+  const readyToShareAsIs = presentPrivatePropKeys.length === 0 && liveAccountsZeroPii && Boolean(b3.ok && b3.zeroPiiClean && r11.ok && r11.zeroPiiClean);
+  const requiresSanitizeCopyFirst = !readyToShareAsIs;
+  const summary = readyToShareAsIs
+    ? `PUBLIC TEMPLATE READY (0 private props exposed, accounts Zero-PII clean, 3-Fund & 11-Acct synthetic specs verified).`
+    : `SANITIZE COPY BEFORE SHARING: Detected ${presentPrivatePropKeys.length} private ScriptProperty key(s)${liveAccountsZeroPii ? '' : ' + non-synthetic account identifiers'}. Make a copy first and run "Sanitize copy as public template" (clears ${secretKeys.length} keys).`;
+  return {
+    ok: Boolean(b3.ok && r11.ok),
+    readyToShareAsIs,
+    requiresSanitizeCopyFirst,
+    presentPrivatePropKeys,
+    liveAccountsZeroPii,
+    beginner3FundSpecValid: Boolean(b3.ok && b3.zeroPiiClean),
+    reference11AcctSpecValid: Boolean(r11.ok && r11.zeroPiiClean),
+    clearedSecretPropsCount: secretKeys.length,
+    summary,
+    zeroPiiClean: true
   };
 }
 
@@ -43211,6 +43791,22 @@ function buildHouseholdSnapshotWithLocalMap(params) {
       precomputedDigest.portfolioHygieneAudit = evaluatePortfolioHygieneAudit({ accounts, holdings, txns, policyParams, archetypeId: (householdConfig && householdConfig.archetypeId) || '' });
     } catch (e) { }
   }
+  if (typeof evaluateAnnualValueAndTaxAlphaReport === 'function') {
+    try {
+      const av = evaluateAnnualValueAndTaxAlphaReport({ accounts, holdings, txns, policyParams, householdCfg: householdConfig, asOfDate });
+      if (av) {
+        precomputedDigest.annualValueSummary = {
+          taxYear: av.taxYear,
+          totalAnnualValueDeliveredUsd: av.totalAnnualValueDeliveredUsd,
+          effectiveValueBps: av.effectiveValueBps,
+          annualVsRoboUsd: av.feeSavings ? av.feeSavings.annualVsRoboUsd : 0,
+          tenYearCompoundedVsRoboUsd: av.feeSavings ? av.feeSavings.tenYearCompoundedVsRoboUsd : 0,
+          tlhTaxSavedUsd: av.taxLossHarvesting ? av.taxLossHarvesting.estimatedTaxSavedUsd : 0,
+          assetLocationAlphaUsd: av.assetLocationAlpha ? av.assetLocationAlpha.totalAssetLocationAlphaUsd : 0
+        };
+      }
+    } catch (e) { }
+  }
   const realDrawdownCoach = typeof evaluateDrawdownCoachingState === 'function'
     ? evaluateDrawdownCoachingState({ accounts, holdings, txns, policyParams, householdConfig, asOfDate, ss })
     : { active: false, severity: 'CALM', drawdownPct: 0 };
@@ -43375,7 +43971,8 @@ function buildAiCopilotPromptPack(params) {
     DRAWDOWN_COACH: 'Coach me calmly using `drawdownCoach` (written IPS MAX_DRAWDOWN_TRIGGER, emergency reserve runway, historical stress analog, and rebalance band status) without ever suggesting off-policy panic equity sales.',
     RECONCILE_CSV_1099B: 'Help me diagnose and cleanly resolve a custodian CSV share mismatch or 1099-B / Form 8949 reconciliation difference using the Today panel Paste-CSV drawer, Import dropped brokerage lot CSVs, or Annual 1099-B & CPA tax pack without losing § 1091(d) wash-sale adjustments.',
     NORMALIZE_STATEMENT: 'Act as a deterministic Custodian Statement & Tax-Lot Normalizer for ANY custodian format (Vanguard, Interactive Brokers, E*Trade, Merrill, PDF tables, or pasted text). Inspect `accounts` in HouseholdSnapshot v1, then convert the pasted statement/lot data I provide below into ONE single fenced ```json``` block strictly matching this `PortfolioOS_AiProposal_v1` schema: `{"schema":"PortfolioOS_AiProposal_v1","proposalKind":"NORMALIZED_LOTS","asOfDate":"YYYY-MM-DD","aiNote":"brief summary of rows parsed","payload":{"custodian":"VANGUARD_OR_IBKR","accountId":"<matching accountId from snapshot>","ticker":"VTI","statementTotalShares":100.5,"statementTotalCostBasisUsd":25000.00,"lots":[{"acquisitionDate":"YYYY-MM-DD","shares":100.5,"costBasisUsd":25000.00}]}}`. Include `statementTotalShares` and `statementTotalCostBasisUsd` from the statement summary row so Portfolio OS can verify exact share & cost-basis checksums before writing `03_Holdings_&_Lots`.',
-    IPS_INTERVIEW: 'Run a warm, plain-English 4-question Guided IPS & Household Setup Interview with me (1: Filing status & state, 2: Target archetype from BOGLEHEAD_3_FUND / TWO_FUND_GLOBAL_VT / CORE_PLUS_SCV_5_ETF / INSTITUTIONAL_FACTOR_8_ETF / RETIREMENT_DEFENSIVE_TIPS, 3: Annual spending need, FI target & outside net worth, 4: HSA coverage type & FRACTIONAL_MAX_ORDER_USD limit cap). Explain key trade-offs concisely, then emit ONE fenced ```json``` block strictly matching `{"schema":"PortfolioOS_AiProposal_v1","proposalKind":"POLICY_OR_PROFILE_UPDATE","aiNote":"plain-English summary","payload":{"policyUpdates":{"HSA_COVERAGE_TYPE":"QUALIFIED_FAMILY","FI_TARGET_BASE_USD":2500000,"FRACTIONAL_MAX_ORDER_USD":5000},"householdUpdates":{"filingStatus":"mfj","stateOfResidence":"FL","archetypeId":"CORE_PLUS_SCV_5_ETF","annualSpendingNeedUsd":100000,"outsideNetWorthUsd":0}}}` so I can preview the exact Old -> New diff table and confirm inside ⚡ Today -> Apply Validated AI Proposal.'
+    IPS_INTERVIEW: 'Run a warm, plain-English 4-question Guided IPS & Household Setup Interview with me (1: Filing status & state, 2: Target archetype from BOGLEHEAD_3_FUND / TWO_FUND_GLOBAL_VT / CORE_PLUS_SCV_5_ETF / INSTITUTIONAL_FACTOR_8_ETF / RETIREMENT_DEFENSIVE_TIPS, 3: Annual spending need, FI target & outside net worth, 4: HSA coverage type & FRACTIONAL_MAX_ORDER_USD limit cap). Explain key trade-offs concisely, then emit ONE fenced ```json``` block strictly matching `{"schema":"PortfolioOS_AiProposal_v1","proposalKind":"POLICY_OR_PROFILE_UPDATE","aiNote":"plain-English summary","payload":{"policyUpdates":{"HSA_COVERAGE_TYPE":"QUALIFIED_FAMILY","FI_TARGET_BASE_USD":2500000,"FRACTIONAL_MAX_ORDER_USD":5000},"householdUpdates":{"filingStatus":"mfj","stateOfResidence":"FL","archetypeId":"CORE_PLUS_SCV_5_ETF","annualSpendingNeedUsd":100000,"outsideNetWorthUsd":0}}}` so I can preview the exact Old -> New diff table and confirm inside ⚡ Today -> Apply Validated AI Proposal.',
+    ANNUAL_VALUE_REPORT: 'Summarize my deterministic `precomputedDigest.annualValueSummary` in plain, encouraging English: break down annual fee savings vs a 0.25% robo-advisor (plus 10-year compounded impact at 6%), harvested TLH tax savings, bidirectional asset-location alpha (IRA bond shield + Taxable § 901 foreign tax credit), and any remaining portfolio hygiene drag to clean up next.'
   };
   if (built.hasPartner || mode === 'SPOUSE_SUMMARY') {
     taskPrompts.SPOUSE_SUMMARY = 'Write a calm, jargon-free 1-page household status brief for my spouse/partner summarizing our current allocation alignment, cash/emergency runway, and exact next scheduled action date without financial jargon.';
@@ -43963,6 +44560,20 @@ function evaluateGuidedRoutineSteps(params) {
   const piiAudit = typeof scanForPiiLeaks === 'function' ? scanForPiiLeaks(rawCheck) : { clean: true };
   const sfxAudit = typeof scanForNonSyntheticAccountSuffixes === 'function' ? scanForNonSyntheticAccountSuffixes(rawCheck) : { clean: true };
 
+  const hasOpenBlocker = steps.some(s => s.status !== 'COMPLETED' && s.category === 'BLOCKER');
+  const hasOpenOrder = steps.some(s => s.status !== 'COMPLETED' && (s.category === 'INVEST_CASH' || s.category === 'STAGED_WAVE'));
+  const hasOpenReview = steps.some(s => s.status !== 'COMPLETED' && s.category === 'REVIEW');
+  const sessionStages = [
+    { stage: 1, id: 'SYNC_FRESHNESS', label: 'Sync', status: nonEmptyHoldings.length > 0 ? 'DONE' : 'ACTION' },
+    { stage: 2, id: 'SAFETY_BLOCKERS', label: 'Safety', status: hasOpenBlocker ? 'ACTION' : 'DONE' },
+    { stage: 3, id: 'ORDERS_WAVES', label: 'Orders', status: hasOpenOrder ? 'ACTION' : 'DONE' },
+    { stage: 4, id: 'AI_COPILOT', label: 'AI Review', status: hasOpenReview ? 'ACTION' : 'READY' },
+    { stage: 5, id: 'GOVERNANCE_CLOSE', label: 'Close', status: allCaughtUp ? 'DONE' : 'PENDING' }
+  ];
+  const undoStatus = typeof previewLastAiProposalUndo === 'function'
+    ? previewLastAiProposalUndo({ propsStore: p.propsStore || p.props })
+    : { ok: false, available: false, remainingUndoCount: 0, summary: '' };
+
   return {
     isoWeek,
     asOfDate,
@@ -43973,6 +44584,8 @@ function evaluateGuidedRoutineSteps(params) {
     allCaughtUp,
     activeStep,
     steps,
+    sessionStages,
+    undoStatus,
     headline,
     nextMilestoneText,
     zeroPiiClean: Boolean(piiAudit.clean && sfxAudit.clean)
@@ -44098,11 +44711,23 @@ function buildGuidedRoutineSidebarHtml(params) {
     return `<div style="font-size:11px;padding:3px 0;color:${s.status === 'COMPLETED' ? '#15803d' : '#334155'};">${icon} Step ${s.stepNumber}: ${esc(scrubRawAccountNumbersInText(s.title))}</div>`;
   }).join('') || '<div style="font-size:11px;color:#64748b;">No steps remaining this week.</div>';
 
+  const stagePillsHtml = (state.sessionStages || []).map(st => {
+    const bg = st.status === 'DONE' ? '#dcfce7' : (st.status === 'ACTION' ? '#fef3c7' : (st.status === 'READY' ? '#e0e7ff' : '#f1f5f9'));
+    const fg = st.status === 'DONE' ? '#166534' : (st.status === 'ACTION' ? '#92400e' : (st.status === 'READY' ? '#3730a3' : '#64748b'));
+    return `<span style="font-size:10px;padding:2px 5px;border-radius:10px;background:${bg};color:${fg};font-weight:bold;">${st.stage}.${esc(st.label)}</span>`;
+  }).join('');
+  const undoBarHtml = (state.undoStatus && state.undoStatus.available)
+    ? `<div style="margin:6px 0;padding:6px;background:#fffbeb;border:1px solid #fcd34d;border-radius:4px;font-size:10.5px;color:#78350f;">
+        <div><strong>Last AI Apply:</strong> ${esc(state.undoStatus.proposalKind || 'Proposal')} (${esc(state.undoStatus.logId || '')})</div>
+        <button type="button" onclick="undoRoutineProposal()" style="margin-top:4px;font-size:10.5px;padding:3px 7px;background:#b45309;color:#fff;border:none;border-radius:3px;cursor:pointer;font-weight:bold;">&#8617; Undo Last AI Proposal (${state.undoStatus.remainingUndoCount || 1})</button>
+      </div>`
+    : '';
+
   const rawHtml = `
     <div id="routineRoot" style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;padding:10px;color:#0f172a;font-size:12px;">
       <div style="background:#1b365d;color:#fff;padding:10px 12px;border-radius:6px;margin-bottom:8px;">
         <div style="font-size:14px;font-weight:bold;">&#9654; Portfolio OS Guided Routine</div>
-        <div style="font-size:11px;opacity:0.9;">Week ${esc(state.isoWeek)} &bull; 1 calm step at a time</div>
+        <div style="font-size:11px;opacity:0.9;">Week ${esc(state.isoWeek)} &bull; 5-Stage Session Flow</div>
       </div>
 
       <div style="margin-bottom:8px;">
@@ -44113,9 +44738,11 @@ function buildGuidedRoutineSidebarHtml(params) {
         <div style="background:#e2e8f0;height:7px;border-radius:99px;overflow:hidden;">
           <div style="background:#16a34a;width:${state.progressPct}%;height:7px;"></div>
         </div>
+        <div style="display:flex;gap:3px;flex-wrap:wrap;margin-top:5px;">${stagePillsHtml}</div>
       </div>
 
       ${activeCardHtml}
+      ${undoBarHtml}
 
       <details style="margin-bottom:8px;border:1px solid #e2e8f0;border-radius:5px;padding:6px;background:#f8fafc;">
         <summary style="cursor:pointer;font-weight:bold;font-size:11.5px;color:#1e293b;">All steps this week (${state.totalSteps})</summary>
@@ -44135,6 +44762,9 @@ function buildGuidedRoutineSidebarHtml(params) {
         <button onclick="google.script.run.menuOpenPlainEnglishGlossary()" style="font-size:11px;padding:5px 8px;background:#fff;color:#1b365d;border:1px solid #cbd5e1;border-radius:4px;cursor:pointer;flex:1;">Open Full Glossary</button>
         <button onclick="google.script.run.menuOpenActionCockpit()" style="font-size:11px;padding:5px 8px;background:#fff;color:#1b365d;border:1px solid #cbd5e1;border-radius:4px;cursor:pointer;flex:1;">See everything (⚡ Today)</button>
       </div>
+      <div style="margin-top:5px;">
+        <button type="button" onclick="copyRoutineSessionPrompt()" style="width:100%;font-size:11px;padding:5px 8px;background:#4338ca;color:#fff;border:none;border-radius:4px;cursor:pointer;font-weight:bold;">📋 Copy 10-Min AI Session Prompt</button>
+      </div>
       <div id="jumpStatus" style="font-size:10.5px;color:#475569;margin-top:5px;"></div>
     </div>
     <script>
@@ -44142,6 +44772,26 @@ function buildGuidedRoutineSidebarHtml(params) {
         google.script.run.withSuccessHandler(function(nextHtml) {
           document.body.innerHTML = nextHtml;
         }).routineMarkStepDone(stepId, acctId, tkr, amt);
+      }
+      function undoRoutineProposal() {
+        var el = document.getElementById('jumpStatus');
+        if (el) el.innerText = 'Reverting last applied AI proposal...';
+        google.script.run.withSuccessHandler(function(nextHtml) {
+          document.body.innerHTML = nextHtml;
+        }).withFailureHandler(function(err) {
+          if (el) el.innerText = 'Undo failed: ' + ((err && err.message) || String(err));
+        }).routineUndoLastAiProposal();
+      }
+      function copyRoutineSessionPrompt() {
+        var el = document.getElementById('jumpStatus');
+        if (el) el.innerText = 'Building 10-min AI session prompt...';
+        google.script.run.withSuccessHandler(function(txt) {
+          if (navigator && navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(txt).then(function(){ if (el) el.innerText = '✓ Copied session prompt for Claude / ChatGPT / Gemini!'; }, function(){ if (el) el.innerText = 'Prompt ready in AI Copilot.'; });
+          } else if (el) { el.innerText = 'Prompt generated.'; }
+        }).withFailureHandler(function(err) {
+          if (el) el.innerText = 'Prompt error: ' + ((err && err.message) || String(err));
+        }).cockpitGenerateAiPrompt('NEXT_STEPS', 'FULL_HOUSEHOLD');
       }
       function jumpTarget(targetKey) {
         google.script.run.withSuccessHandler(function(res) {
@@ -45664,7 +46314,10 @@ function _executePortfolioOsCopilotToolCore(rawToolName, rawArgs, ctx) {
     const calendarFeed = (requestedName === 'pos_export_deadlines_ics_and_fuzz_check' && typeof generatePortfolioDeadlinesIcsFeed === 'function')
       ? generatePortfolioDeadlinesIcsFeed({ asOfDate, accounts: rc.accounts, holdings: rc.holdings, txns: rc.txns, policyParams: rc.policyParams })
       : null;
-    return { stressTest, estateReadiness, survivorPlan, glossaryMatches: glossary ? (glossary.items || []).slice(0, 12) : undefined, calendarFeed };
+    const annualValueReport = typeof evaluateAnnualValueAndTaxAlphaReport === 'function'
+      ? evaluateAnnualValueAndTaxAlphaReport({ accounts: rc.accounts, holdings: rc.holdings, txns: rc.txns, policyParams: rc.policyParams, householdCfg: rc.householdConfig, asOfDate })
+      : null;
+    return { stressTest, estateReadiness, survivorPlan, annualValueReport, glossaryMatches: glossary ? (glossary.items || []).slice(0, 12) : undefined, calendarFeed };
   }
 
   return { error: `Unknown tool: ${rawToolName}` };
@@ -46275,4 +46928,182 @@ function previewValidatedAiProposal(rawInput, options) {
 function applyValidatedAiProposal(rawInput, options) {
   return _evaluateOrApplyAiProposal(rawInput, options, false);
 }
+
+/**
+ * LLM-16 (Wave D): Non-destructive preview of the most recent applied AI proposal in undo history.
+ */
+function previewLastAiProposalUndo(options) {
+  const opts = options || {};
+  const sp = typeof _readAiPropsStore === 'function' ? _readAiPropsStore({ propsStore: opts.propsStore }) : { get: () => '' };
+  let hist = [];
+  try {
+    const parsed = JSON.parse(sp.get('AI_PROPOSAL_UNDO_HISTORY_JSON') || '[]');
+    if (Array.isArray(parsed)) hist = parsed;
+  } catch (e) { hist = []; }
+  if (hist.length === 0) {
+    return {
+      ok: false,
+      available: false,
+      logId: '',
+      asOfDate: '',
+      proposalKind: '',
+      remainingUndoCount: 0,
+      summary: 'No applied AI proposal in undo history.',
+      previewHtml: ''
+    };
+  }
+  const latest = hist[0] || {};
+  const kind = String(latest.proposalKind || '');
+  const logId = String(latest.logId || '');
+  const asOfDate = String(latest.asOfDate || '');
+  let detail = '';
+  if (kind === 'NORMALIZED_LOTS' && Array.isArray(latest.previousHoldings)) {
+    detail = latest.previousHoldings.map(h => `${h.accountId} ${h.ticker} (restore ${(h.priorLots || []).length} prior lot(s))`).join(', ');
+  } else if (kind === 'POLICY_OR_PROFILE_UPDATE' && latest.previousValues) {
+    const hhKeys = Object.keys(latest.previousValues.householdConfig || {});
+    const polKeys = Object.keys(latest.previousValues.policyParams || {});
+    detail = `Revert ${polKeys.length} policy + ${hhKeys.length} household setting(s)`;
+  } else {
+    detail = `Log superseding reversal note for ${latest.title || logId}`;
+  }
+  const summary = `Ready to undo ${kind} (${logId || asOfDate}): ${detail}`;
+  return {
+    ok: true,
+    available: true,
+    logId,
+    asOfDate,
+    proposalKind: kind,
+    remainingUndoCount: hist.length,
+    summary,
+    previewHtml: `<div style="background:#fffbeb;border:1px solid #f59e0b;border-radius:4px;padding:6px;font-size:10.5px;color:#78350f;"><strong>&#8617; Ready to Undo:</strong> ${_escProposalHtml(summary)}</div>`
+  };
+}
+
+/**
+ * LLM-16 (Wave D): 1-Click LIFO rollback of the most recently applied AI proposal
+ * (`NORMALIZED_LOTS`, `POLICY_OR_PROFILE_UPDATE`, or `GOVERNANCE_DECISION_MEMO`), appending
+ * an immutable `AI_PROPOSAL_UNDONE` audit row to Tab 08 Cols A:G without deleting history.
+ */
+function undoLastAiProposal(options) {
+  const opts = options || {};
+  const sp = typeof _readAiPropsStore === 'function' ? _readAiPropsStore({ propsStore: opts.propsStore }) : { get: () => '' };
+  let hist = [];
+  try {
+    const parsed = JSON.parse(sp.get('AI_PROPOSAL_UNDO_HISTORY_JSON') || '[]');
+    if (Array.isArray(parsed)) hist = parsed;
+  } catch (e) { hist = []; }
+  if (hist.length === 0) {
+    return {
+      ok: false,
+      available: false,
+      undoneLogId: '',
+      newLogId: '',
+      proposalKind: '',
+      remainingUndoCount: 0,
+      summary: 'No applied AI proposal to undo.',
+      previewHtml: '<div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:4px;padding:6px;font-size:10.5px;color:#475569;">No applied AI proposal found in undo history.</div>'
+    };
+  }
+
+  const latest = hist[0] || {};
+  const kind = String(latest.proposalKind || '');
+  const undoneLogId = String(latest.logId || '');
+  const rc = _buildCopilotRuntimeContext(opts);
+  const ss = opts.ss || rc.ss || null;
+  const asOfDate = String(opts.asOfDate || rc.asOfDate || new Date().toISOString().slice(0, 10)).slice(0, 10);
+  const accounts = Array.isArray(opts.accounts) && opts.accounts.length > 0 ? opts.accounts : rc.accounts;
+  const acctLookup = {};
+  for (const a of (accounts || [])) {
+    if (a && a.accountId) acctLookup[String(a.accountId).trim()] = a;
+  }
+
+  let revertDesc = '';
+  if (kind === 'NORMALIZED_LOTS' && Array.isArray(latest.previousHoldings)) {
+    const hSheet = opts.holdingsSheet || (ss ? ss.getSheetByName(CONFIG.TABS.HOLDINGS_LOTS) : null);
+    const restoredGroups = [];
+    for (const grp of latest.previousHoldings) {
+      if (!grp || !grp.accountId || !grp.ticker) continue;
+      const priorLots = Array.isArray(grp.priorLots) ? grp.priorLots : [];
+      const acctMeta = acctLookup[grp.accountId] || { accountId: grp.accountId, taxBucket: 'Taxable' };
+      if (hSheet && typeof reconcileCustodianCsvLots === 'function') {
+        reconcileCustodianCsvLots(hSheet, acctMeta, grp.ticker, priorLots);
+      }
+      restoredGroups.push(`${grp.accountId} ${grp.ticker} (${priorLots.length} lots)`);
+    }
+    revertDesc = `Restored prior Tab 03 holdings for ${restoredGroups.join(', ') || '0 positions'}`;
+  } else if (kind === 'POLICY_OR_PROFILE_UPDATE' && latest.previousValues) {
+    const prevHh = latest.previousValues.householdConfig || {};
+    const prevPol = latest.previousValues.policyParams || {};
+    let existingLocal = {};
+    const rawLocal = sp.get('LOCAL_HOUSEHOLD_JSON');
+    if (rawLocal) {
+      try {
+        const pLocal = JSON.parse(rawLocal);
+        existingLocal = Array.isArray(pLocal) ? { accounts: pLocal } : Object.assign({}, pLocal || {});
+      } catch (e) { existingLocal = {}; }
+    }
+    const hhObj = existingLocal.householdConfig && typeof existingLocal.householdConfig === 'object'
+      ? Object.assign({}, existingLocal.householdConfig)
+      : {};
+    for (const [k, prevVal] of Object.entries(prevHh)) {
+      if (prevVal === undefined || prevVal === null || prevVal === '') {
+        delete hhObj[k];
+      } else {
+        hhObj[k] = prevVal;
+      }
+    }
+    existingLocal.householdConfig = hhObj;
+    if (typeof _writeAiPropsStore === 'function') {
+      _writeAiPropsStore({ LOCAL_HOUSEHOLD_JSON: JSON.stringify(existingLocal) }, [], { propsStore: opts.propsStore });
+    }
+    if (ss && Object.keys(prevPol).length > 0) {
+      const pSh = opts.policySheet || ss.getSheetByName(CONFIG.TABS.POLICY_CONFIG);
+      if (pSh && pSh.getLastRow && pSh.getLastRow() >= 1) {
+        const lastR = pSh.getLastRow();
+        const pRows = pSh.getRange(1, 1, lastR, 2).getValues();
+        for (const [pKey, prevVal] of Object.entries(prevPol)) {
+          const idx = pRows.findIndex(r => r && String(r[0] || '').trim() === pKey);
+          if (idx >= 0) pSh.getRange(idx + 1, 2).setValue(prevVal !== undefined ? prevVal : '');
+        }
+      }
+    }
+    revertDesc = `Reverted ${Object.keys(prevPol).length} policy + ${Object.keys(prevHh).length} household setting(s)`;
+  } else {
+    revertDesc = `Recorded superseding reversal for ${kind || 'AI_PROPOSAL'} (${undoneLogId})`;
+  }
+
+  const nextHist = hist.slice(1);
+  if (typeof _writeAiPropsStore === 'function') {
+    _writeAiPropsStore({ AI_PROPOSAL_UNDO_HISTORY_JSON: JSON.stringify(nextHist) }, [], { propsStore: opts.propsStore });
+  }
+
+  const newLogId = _appendGovernanceProposalAuditRow({
+    rc,
+    ss,
+    logSheet: opts.logSheet,
+    propsStore: opts.propsStore,
+    asOfDate,
+    decisionType: 'AI_PROPOSAL_UNDONE',
+    detailText: `Reverted ${kind} (${undoneLogId || latest.asOfDate}): ${revertDesc}`,
+    approvedBy: 'Human 1-Click Undo',
+    undoEntry: null
+  });
+
+  if (ss && !__POS_UNIT_TEST_ISOLATION__ && typeof autoExportLatestHouseholdSnapshotToDrive === 'function') {
+    try { autoExportLatestHouseholdSnapshotToDrive({ ss }); } catch (e) { }
+  }
+
+  const summary = `[UNDONE] ${kind} (${undoneLogId || latest.asOfDate}): ${revertDesc} | Logged ${newLogId}`;
+  return {
+    ok: true,
+    available: nextHist.length > 0,
+    undoneLogId,
+    newLogId,
+    proposalKind: kind,
+    remainingUndoCount: nextHist.length,
+    summary,
+    previewHtml: `<div style="background:#f0fdf4;border:1px solid #15803d;border-radius:4px;padding:6px;font-size:10.5px;color:#14532d;"><strong>&#10003; Undone Safely:</strong> ${_escProposalHtml(summary)}</div>`
+  };
+}
+
 

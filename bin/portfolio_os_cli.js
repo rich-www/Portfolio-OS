@@ -46,14 +46,120 @@ function parseCashFlag(rawValue, fallbackValue) {
   return parsed;
 }
 
+function runCliValidationCommand(cmd, flags, rootDir) {
+  const f = flags || {};
+  const core = loadCore({ rootDir, ignoreLocalHouseholdConfig: true });
+
+  if (cmd === 'validate-taxpack') {
+    const taxpackDir = path.join(rootDir, 'taxpacks');
+    const targetFiles = f.file
+      ? [path.resolve(process.cwd(), String(f.file))]
+      : fs.readdirSync(taxpackDir).filter(n => n.endsWith('.json')).sort().map(n => path.join(taxpackDir, n));
+    const validator = core.evaluate('validateTaxPackWithCitations');
+    const checked = [];
+    const errors = [];
+    for (const filePath of targetFiles) {
+      const packObj = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+      const res = typeof validator === 'function' ? validator(packObj) : { valid: false, errors: ['Validator unavailable'] };
+      const dc = core.runtime && core.runtime.validateContract ? core.runtime.validateContract('TaxPack', packObj) : { valid: true, errors: [] };
+      const stateCount = Object.keys(packObj.states || {}).length;
+      if (!res.valid || !dc.valid || stateCount !== 51) {
+        errors.push(`${path.basename(filePath)}: ${(res.errors || []).concat(dc.errors || []).join('; ')} (states=${stateCount})`);
+      } else {
+        checked.push({ file: path.basename(filePath), packId: packObj.packId, taxYear: packObj.taxYear, stateCount });
+      }
+    }
+    return { ok: errors.length === 0 && checked.length > 0, command: cmd, checked, errors };
+  }
+
+  if (cmd === 'validate-concepts') {
+    const getLib = core.evaluate('getConceptLibrary');
+    const valCard = core.evaluate('validateConceptLibraryCard');
+    const getReg = core.evaluate('getPortfolioOsEngineRegistry');
+    const lib = typeof getLib === 'function' ? getLib() : { count: 0, cards: [] };
+    const reg = typeof getReg === 'function' ? getReg() : [];
+    const cardErrors = [];
+    for (const c of (lib.cards || [])) {
+      const cid = c.id || c.conceptId;
+      const v = typeof valCard === 'function' ? valCard(c) : { valid: true, errors: [] };
+      if (!v.valid) cardErrors.push(`${cid}: ${v.errors.join(', ')}`);
+    }
+    const cardSet = new Set((lib.cards || []).map(c => c.id || c.conceptId));
+    const missingFromReg = [];
+    for (const r of reg) {
+      for (const cid of (r.conceptIds || [])) {
+        if (!cardSet.has(cid)) missingFromReg.push(`${r.name}->${cid}`);
+      }
+    }
+    return {
+      ok: (lib.count || 0) >= 40 && cardErrors.length === 0 && missingFromReg.length === 0,
+      command: cmd,
+      conceptCount: lib.count || 0,
+      registryTools: reg.length,
+      errors: cardErrors.concat(missingFromReg.map(m => `Missing registry conceptId: ${m}`))
+    };
+  }
+
+  if (cmd === 'validate-evals') {
+    const { runRecordedEvalSuite } = require(path.join(rootDir, 'tests', 'evals', 'run_evals.js'));
+    const report = runRecordedEvalSuite({ sandbox: core.sandbox, rootDir });
+    return {
+      ok: Boolean(report && report.passed && report.zeroPiiCleanCount === report.totalCount),
+      command: cmd,
+      passedCount: report ? report.passedCount : 0,
+      totalCount: report ? report.totalCount : 0,
+      passRate: report ? report.passRate : 0,
+      zeroPiiCleanCount: report ? report.zeroPiiCleanCount : 0,
+      errors: report && !report.passed ? ['Eval suite below pass threshold'] : []
+    };
+  }
+
+  if (cmd === 'validate-all') {
+    const tp = runCliValidationCommand('validate-taxpack', f, rootDir);
+    const cl = runCliValidationCommand('validate-concepts', f, rootDir);
+    const ev = runCliValidationCommand('validate-evals', f, rootDir);
+    const schemaPath = path.join(rootDir, 'schemas', 'domain_contracts.schema.json');
+    const schemaJson = JSON.parse(fs.readFileSync(schemaPath, 'utf8'));
+    const defKeys = Object.keys(schemaJson.$defs || {});
+    const rtKeys = Object.keys((core.runtime && core.runtime.contracts) || {});
+    const missingContracts = defKeys.filter(k => !rtKeys.includes(k));
+    const ok = Boolean(tp.ok && cl.ok && ev.ok && defKeys.length >= 14 && missingContracts.length === 0);
+    return {
+      ok,
+      command: cmd,
+      engineVersion: core.engineVersion,
+      contractsCount: defKeys.length,
+      missingContracts,
+      taxpacks: tp,
+      concepts: cl,
+      evals: ev,
+      errors: [].concat(tp.errors || [], cl.errors || [], ev.errors || [], missingContracts.map(k => `Missing runtime contract: ${k}`))
+    };
+  }
+
+  return { ok: false, command: cmd, errors: [`Unknown validation command: ${cmd}`] };
+}
+
 function main() {
   const { cmd, flags } = parseArgs(process.argv);
   if (flags.help || flags.h) {
     process.stdout.write(
-      'Portfolio OS Headless CLI (OSS-07)\n' +
+      'Portfolio OS Headless CLI (OSS-07 / LLM-18)\n' +
       'Commands:\n' +
-      '  tickets --household <file.json> [--asof YYYY-MM-DD] [--cash <amount>]\n'
+      '  tickets --household <file.json> [--asof YYYY-MM-DD] [--cash <amount>]\n' +
+      '  validate-taxpack [--file <taxpacks/YYYY.json>]\n' +
+      '  validate-concepts\n' +
+      '  validate-evals\n' +
+      '  validate-all\n'
     );
+    return;
+  }
+
+  const rootDir = path.resolve(__dirname, '..');
+  if (['validate-taxpack', 'validate-concepts', 'validate-evals', 'validate-all'].includes(cmd)) {
+    const out = runCliValidationCommand(cmd, flags, rootDir);
+    process.stdout.write(JSON.stringify(out, null, 2) + '\n');
+    if (!out.ok) process.exit(1);
     return;
   }
 
@@ -71,7 +177,6 @@ function main() {
     return;
   }
 
-  const rootDir = path.resolve(__dirname, '..');
   const core = loadCore({ rootDir });
   let fixture = {};
   if (flags.household) {
@@ -105,4 +210,4 @@ if (require.main === module) {
   main();
 }
 
-module.exports = { parseArgs, parseCashFlag, main };
+module.exports = { parseArgs, parseCashFlag, runCliValidationCommand, main };

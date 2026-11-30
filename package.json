@@ -1,6 +1,6 @@
 {
   "name": "portfolio-os",
-  "version": "3.19.0",
+  "version": "3.20.0",
   "description": "Local-first, zero-brokerage-credential Household Investment Policy & Tax-Aware Execution Operating System for Google Sheets & Apps Script V8.",
   "private": false,
   "license": "Apache-2.0",
@@ -20,6 +20,7 @@
     "cli": "node bin/portfolio_os_cli.js",
     "build": "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build_bundle.ps1",
     "audit:pii": "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/audit_zero_pii_repo.ps1",
+    "validate": "node bin/portfolio_os_cli.js validate-all",
     "release:clean-room": "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/export_clean_public_repo.ps1 -Force",
     "release": "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/release_train.ps1 -StampDocs"
   },

@@ -737,7 +737,10 @@ function _executePortfolioOsCopilotToolCore(rawToolName, rawArgs, ctx) {
     const calendarFeed = (requestedName === 'pos_export_deadlines_ics_and_fuzz_check' && typeof generatePortfolioDeadlinesIcsFeed === 'function')
       ? generatePortfolioDeadlinesIcsFeed({ asOfDate, accounts: rc.accounts, holdings: rc.holdings, txns: rc.txns, policyParams: rc.policyParams })
       : null;
-    return { stressTest, estateReadiness, survivorPlan, glossaryMatches: glossary ? (glossary.items || []).slice(0, 12) : undefined, calendarFeed };
+    const annualValueReport = typeof evaluateAnnualValueAndTaxAlphaReport === 'function'
+      ? evaluateAnnualValueAndTaxAlphaReport({ accounts: rc.accounts, holdings: rc.holdings, txns: rc.txns, policyParams: rc.policyParams, householdCfg: rc.householdConfig, asOfDate })
+      : null;
+    return { stressTest, estateReadiness, survivorPlan, annualValueReport, glossaryMatches: glossary ? (glossary.items || []).slice(0, 12) : undefined, calendarFeed };
   }
 
   return { error: `Unknown tool: ${rawToolName}` };
@@ -1348,4 +1351,182 @@ function previewValidatedAiProposal(rawInput, options) {
 function applyValidatedAiProposal(rawInput, options) {
   return _evaluateOrApplyAiProposal(rawInput, options, false);
 }
+
+/**
+ * LLM-16 (Wave D): Non-destructive preview of the most recent applied AI proposal in undo history.
+ */
+function previewLastAiProposalUndo(options) {
+  const opts = options || {};
+  const sp = typeof _readAiPropsStore === 'function' ? _readAiPropsStore({ propsStore: opts.propsStore }) : { get: () => '' };
+  let hist = [];
+  try {
+    const parsed = JSON.parse(sp.get('AI_PROPOSAL_UNDO_HISTORY_JSON') || '[]');
+    if (Array.isArray(parsed)) hist = parsed;
+  } catch (e) { hist = []; }
+  if (hist.length === 0) {
+    return {
+      ok: false,
+      available: false,
+      logId: '',
+      asOfDate: '',
+      proposalKind: '',
+      remainingUndoCount: 0,
+      summary: 'No applied AI proposal in undo history.',
+      previewHtml: ''
+    };
+  }
+  const latest = hist[0] || {};
+  const kind = String(latest.proposalKind || '');
+  const logId = String(latest.logId || '');
+  const asOfDate = String(latest.asOfDate || '');
+  let detail = '';
+  if (kind === 'NORMALIZED_LOTS' && Array.isArray(latest.previousHoldings)) {
+    detail = latest.previousHoldings.map(h => `${h.accountId} ${h.ticker} (restore ${(h.priorLots || []).length} prior lot(s))`).join(', ');
+  } else if (kind === 'POLICY_OR_PROFILE_UPDATE' && latest.previousValues) {
+    const hhKeys = Object.keys(latest.previousValues.householdConfig || {});
+    const polKeys = Object.keys(latest.previousValues.policyParams || {});
+    detail = `Revert ${polKeys.length} policy + ${hhKeys.length} household setting(s)`;
+  } else {
+    detail = `Log superseding reversal note for ${latest.title || logId}`;
+  }
+  const summary = `Ready to undo ${kind} (${logId || asOfDate}): ${detail}`;
+  return {
+    ok: true,
+    available: true,
+    logId,
+    asOfDate,
+    proposalKind: kind,
+    remainingUndoCount: hist.length,
+    summary,
+    previewHtml: `<div style="background:#fffbeb;border:1px solid #f59e0b;border-radius:4px;padding:6px;font-size:10.5px;color:#78350f;"><strong>&#8617; Ready to Undo:</strong> ${_escProposalHtml(summary)}</div>`
+  };
+}
+
+/**
+ * LLM-16 (Wave D): 1-Click LIFO rollback of the most recently applied AI proposal
+ * (`NORMALIZED_LOTS`, `POLICY_OR_PROFILE_UPDATE`, or `GOVERNANCE_DECISION_MEMO`), appending
+ * an immutable `AI_PROPOSAL_UNDONE` audit row to Tab 08 Cols A:G without deleting history.
+ */
+function undoLastAiProposal(options) {
+  const opts = options || {};
+  const sp = typeof _readAiPropsStore === 'function' ? _readAiPropsStore({ propsStore: opts.propsStore }) : { get: () => '' };
+  let hist = [];
+  try {
+    const parsed = JSON.parse(sp.get('AI_PROPOSAL_UNDO_HISTORY_JSON') || '[]');
+    if (Array.isArray(parsed)) hist = parsed;
+  } catch (e) { hist = []; }
+  if (hist.length === 0) {
+    return {
+      ok: false,
+      available: false,
+      undoneLogId: '',
+      newLogId: '',
+      proposalKind: '',
+      remainingUndoCount: 0,
+      summary: 'No applied AI proposal to undo.',
+      previewHtml: '<div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:4px;padding:6px;font-size:10.5px;color:#475569;">No applied AI proposal found in undo history.</div>'
+    };
+  }
+
+  const latest = hist[0] || {};
+  const kind = String(latest.proposalKind || '');
+  const undoneLogId = String(latest.logId || '');
+  const rc = _buildCopilotRuntimeContext(opts);
+  const ss = opts.ss || rc.ss || null;
+  const asOfDate = String(opts.asOfDate || rc.asOfDate || new Date().toISOString().slice(0, 10)).slice(0, 10);
+  const accounts = Array.isArray(opts.accounts) && opts.accounts.length > 0 ? opts.accounts : rc.accounts;
+  const acctLookup = {};
+  for (const a of (accounts || [])) {
+    if (a && a.accountId) acctLookup[String(a.accountId).trim()] = a;
+  }
+
+  let revertDesc = '';
+  if (kind === 'NORMALIZED_LOTS' && Array.isArray(latest.previousHoldings)) {
+    const hSheet = opts.holdingsSheet || (ss ? ss.getSheetByName(CONFIG.TABS.HOLDINGS_LOTS) : null);
+    const restoredGroups = [];
+    for (const grp of latest.previousHoldings) {
+      if (!grp || !grp.accountId || !grp.ticker) continue;
+      const priorLots = Array.isArray(grp.priorLots) ? grp.priorLots : [];
+      const acctMeta = acctLookup[grp.accountId] || { accountId: grp.accountId, taxBucket: 'Taxable' };
+      if (hSheet && typeof reconcileCustodianCsvLots === 'function') {
+        reconcileCustodianCsvLots(hSheet, acctMeta, grp.ticker, priorLots);
+      }
+      restoredGroups.push(`${grp.accountId} ${grp.ticker} (${priorLots.length} lots)`);
+    }
+    revertDesc = `Restored prior Tab 03 holdings for ${restoredGroups.join(', ') || '0 positions'}`;
+  } else if (kind === 'POLICY_OR_PROFILE_UPDATE' && latest.previousValues) {
+    const prevHh = latest.previousValues.householdConfig || {};
+    const prevPol = latest.previousValues.policyParams || {};
+    let existingLocal = {};
+    const rawLocal = sp.get('LOCAL_HOUSEHOLD_JSON');
+    if (rawLocal) {
+      try {
+        const pLocal = JSON.parse(rawLocal);
+        existingLocal = Array.isArray(pLocal) ? { accounts: pLocal } : Object.assign({}, pLocal || {});
+      } catch (e) { existingLocal = {}; }
+    }
+    const hhObj = existingLocal.householdConfig && typeof existingLocal.householdConfig === 'object'
+      ? Object.assign({}, existingLocal.householdConfig)
+      : {};
+    for (const [k, prevVal] of Object.entries(prevHh)) {
+      if (prevVal === undefined || prevVal === null || prevVal === '') {
+        delete hhObj[k];
+      } else {
+        hhObj[k] = prevVal;
+      }
+    }
+    existingLocal.householdConfig = hhObj;
+    if (typeof _writeAiPropsStore === 'function') {
+      _writeAiPropsStore({ LOCAL_HOUSEHOLD_JSON: JSON.stringify(existingLocal) }, [], { propsStore: opts.propsStore });
+    }
+    if (ss && Object.keys(prevPol).length > 0) {
+      const pSh = opts.policySheet || ss.getSheetByName(CONFIG.TABS.POLICY_CONFIG);
+      if (pSh && pSh.getLastRow && pSh.getLastRow() >= 1) {
+        const lastR = pSh.getLastRow();
+        const pRows = pSh.getRange(1, 1, lastR, 2).getValues();
+        for (const [pKey, prevVal] of Object.entries(prevPol)) {
+          const idx = pRows.findIndex(r => r && String(r[0] || '').trim() === pKey);
+          if (idx >= 0) pSh.getRange(idx + 1, 2).setValue(prevVal !== undefined ? prevVal : '');
+        }
+      }
+    }
+    revertDesc = `Reverted ${Object.keys(prevPol).length} policy + ${Object.keys(prevHh).length} household setting(s)`;
+  } else {
+    revertDesc = `Recorded superseding reversal for ${kind || 'AI_PROPOSAL'} (${undoneLogId})`;
+  }
+
+  const nextHist = hist.slice(1);
+  if (typeof _writeAiPropsStore === 'function') {
+    _writeAiPropsStore({ AI_PROPOSAL_UNDO_HISTORY_JSON: JSON.stringify(nextHist) }, [], { propsStore: opts.propsStore });
+  }
+
+  const newLogId = _appendGovernanceProposalAuditRow({
+    rc,
+    ss,
+    logSheet: opts.logSheet,
+    propsStore: opts.propsStore,
+    asOfDate,
+    decisionType: 'AI_PROPOSAL_UNDONE',
+    detailText: `Reverted ${kind} (${undoneLogId || latest.asOfDate}): ${revertDesc}`,
+    approvedBy: 'Human 1-Click Undo',
+    undoEntry: null
+  });
+
+  if (ss && !__POS_UNIT_TEST_ISOLATION__ && typeof autoExportLatestHouseholdSnapshotToDrive === 'function') {
+    try { autoExportLatestHouseholdSnapshotToDrive({ ss }); } catch (e) { }
+  }
+
+  const summary = `[UNDONE] ${kind} (${undoneLogId || latest.asOfDate}): ${revertDesc} | Logged ${newLogId}`;
+  return {
+    ok: true,
+    available: nextHist.length > 0,
+    undoneLogId,
+    newLogId,
+    proposalKind: kind,
+    remainingUndoCount: nextHist.length,
+    summary,
+    previewHtml: `<div style="background:#f0fdf4;border:1px solid #15803d;border-radius:4px;padding:6px;font-size:10.5px;color:#14532d;"><strong>&#10003; Undone Safely:</strong> ${_escProposalHtml(summary)}</div>`
+  };
+}
+
 

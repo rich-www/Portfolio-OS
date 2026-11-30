@@ -38,6 +38,7 @@ function getPortfolioOsMenuSpec(options) {
     { label: lbl('TOGGLE_SIMPLE_VIEW', 'Switch Simple / Expert view (3 vs 10 tabs)'), handler: 'menuToggleSimpleAdvancedTabs' },
     { label: lbl('CONFIRM_SPECID', 'Confirm brokerage SpecID settings'), handler: 'menuConfirmSpecIdAudit' },
     { label: lbl('HEALTH_AND_BACKUP', 'System health, reconciliation & backup'), handler: 'menuOpenHealthReconAndBackup' },
+    { label: lbl('ANNUAL_VALUE_REPORT', 'Annual value, fee-savings & tax-alpha report'), handler: 'menuOpenAnnualValueAndTaxAlphaReport' },
     { label: lbl('INSTALL_TRIGGERS', 'Install scheduled sync & email triggers'), handler: 'menuInstallIngestionTriggers' },
     { label: lbl('UPGRADE_LAYOUTS_SAFE', 'Upgrade layouts safely (keeps lots)'), handler: 'menuUpgradeLayoutsSafe' },
     { label: lbl('OPEN_GLOSSARY', 'Plain-English investing glossary'), handler: 'menuOpenPlainEnglishGlossary' }
@@ -61,6 +62,7 @@ function getPortfolioOsMenuSpec(options) {
       items: [
         { label: lbl('BACKUP_ACCOUNTS_PROPS', 'Backup accounts to private ScriptProperties'), handler: 'menuSaveLocalHouseholdConfigToProps' },
         { label: lbl('LOAD_DEMO_HOUSEHOLD', 'Load 5-min synthetic demo household'), handler: 'menuLoadSyntheticDemoHousehold' },
+        { label: lbl('VERIFY_PUBLIC_TEMPLATE', 'Verify public template readiness (dry-run)'), handler: 'menuVerifyPublicTemplateReadiness' },
         { label: lbl('SANITIZE_PUBLIC_COPY', 'Sanitize copy as public template'), handler: 'menuSanitizeCopyAsPublicTemplate' },
         { label: lbl('RUN_CORE_TESTS', 'Run core acceptance suite (T1-T226)'), handler: 'menuRunAcceptanceTests' },
         { label: lbl('RUN_INGESTION_TESTS', 'Run ingestion acceptance tests (I-1 to I-12)'), handler: 'menuRunIngestionTests' },
@@ -1201,9 +1203,10 @@ function buildActionCockpitHtml(params) {
           <button type="button" onclick="copyAiModePrompt('IPS_INTERVIEW')" style="font-size:10px; padding:2px 6px; background:#e0e7ff; color:#1e3a8a; border:1px solid #a5b4fc; border-radius:10px; cursor:pointer;">🧭 Copy Guided IPS Interview Prompt</button>
         </div>
         <textarea id="aiProposalPasteBox" rows="4" oninput="onAiProposalTextChanged()" placeholder='{"schema":"PortfolioOS_AiProposal_v1","proposalKind":"NORMALIZED_LOTS","payload":{"accountId":"ACCT-TAX-01","ticker":"VTI","statementTotalShares":25,"statementTotalCostBasisUsd":7500,"lots":[{"acquisitionDate":"2026-01-15","shares":25,"costBasisUsd":7500}]}}' style="width:100%; box-sizing:border-box; font-size:10px; font-family:monospace; padding:4px; background:#fff; border:1px solid #cbd5e1; border-radius:3px;"></textarea>
-        <div style="display:flex; gap:6px; margin-top:4px;">
+        <div style="display:flex; gap:6px; margin-top:4px; flex-wrap:wrap;">
           <button type="button" onclick="previewAiProposal()" style="font-size:11px; padding:3px 8px; background:#4338ca; color:#fff; border:none; border-radius:3px; cursor:pointer;">Preview &amp; Validate Diff</button>
           <button type="button" id="aiProposalApplyBtn" disabled onclick="applyAiProposal()" style="font-size:11px; padding:3px 8px; background:#15803d; color:#fff; border:none; border-radius:3px; cursor:pointer; opacity:0.5;">&#10003; Confirm &amp; Apply</button>
+          <button type="button" onclick="undoLastProposalFromCockpit()" style="font-size:10.5px; padding:3px 7px; background:#b45309; color:#fff; border:none; border-radius:3px; cursor:pointer;">&#8617; Undo Last Proposal</button>
         </div>
         <div id="aiProposalOut" style="font-size:10.5px; margin-top:5px; color:#1e293b;"></div>
       </details>
@@ -1467,6 +1470,23 @@ function buildActionCockpitHtml(params) {
           if (out) out.innerText = 'Apply failed: ' + ((err && err.message) || String(err));
         }).cockpitApplyAiProposal(raw);
       }
+      function undoLastProposalFromCockpit() {
+        var out = document.getElementById('aiProposalOut');
+        if (out) out.innerText = 'Reverting most recent applied AI proposal...';
+        google.script.run.withSuccessHandler(function(rawJson){
+          try {
+            var res = JSON.parse(rawJson || '{}');
+            if (out) out.innerHTML = res.previewHtml || res.summary || 'Undone.';
+            if (res.ok) {
+              setTimeout(function(){ google.script.run.menuOpenActionCockpit(); }, 700);
+            }
+          } catch (e) {
+            if (out) out.innerText = 'Undo error: ' + e.message;
+          }
+        }).withFailureHandler(function(err){
+          if (out) out.innerText = 'Undo failed: ' + ((err && err.message) || String(err));
+        }).cockpitUndoLastAiProposal();
+      }
     </script>
   `;
 
@@ -1519,6 +1539,22 @@ function cockpitPreviewAiProposal(rawText) {
 function cockpitApplyAiProposal(rawText) {
   const res = applyValidatedAiProposal(String(rawText || ''), {});
   return JSON.stringify(res);
+}
+
+function cockpitPreviewUndoAiProposal() {
+  const res = previewLastAiProposalUndo({});
+  return JSON.stringify(res);
+}
+
+function cockpitUndoLastAiProposal() {
+  const res = undoLastAiProposal({});
+  return JSON.stringify(res);
+}
+
+function routineUndoLastAiProposal() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  undoLastAiProposal({ ss });
+  return buildGuidedRoutineSidebarHtml({ ss }).html;
 }
 
 function cockpitBuildOneClickAiCoachPrompt(userQuestion, privacyMode) {
@@ -2152,6 +2188,24 @@ function menuSanitizeCopyAsPublicTemplate() {
   }
   const res = resetWorkbookToPublicTemplate(ss, { dryRun: false, confirmToken: 'PUBLIC_TEMPLATE', includeDemoLots: true });
   ui.alert('Public Template Ready', `${res.summary}\nThis workbook copy is now safe to share as an open-source template.`, ui.ButtonSet.OK);
+}
+
+function menuOpenAnnualValueAndTaxAlphaReport() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const ui = SpreadsheetApp.getUi();
+  const view = renderAnnualValueAndTaxAlphaHtml({ ss });
+  ui.showModalDialog(
+    HtmlService.createHtmlOutput(view.html).setWidth(760).setHeight(520),
+    'Annual Value, Fee-Savings & Tax-Alpha Report (Zero-PII)'
+  );
+}
+
+function menuVerifyPublicTemplateReadiness() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const ui = SpreadsheetApp.getUi();
+  const audit = auditPublicTemplateReadiness({ ss, inspectLiveProps: true });
+  const msg = `${audit.summary}\n\n• Beginner 3-Fund Template Valid: ${audit.beginner3FundSpecValid}\n• 11-Account Reference Template Valid: ${audit.reference11AcctSpecValid}\n• Live Accounts Zero-PII: ${audit.liveAccountsZeroPii}\n• Private ScriptProperties Detected: ${audit.presentPrivatePropKeys.length} (${audit.presentPrivatePropKeys.join(', ') || 'none'})\n• Cleared Keys on Template Sanitize: ${audit.clearedSecretPropsCount}`;
+  ui.alert('Public Template Readiness Check (Dry-Run)', msg, ui.ButtonSet.OK);
 }
 
 function menuOpenStressAndGuardrailsSimulator() {

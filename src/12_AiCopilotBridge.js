@@ -877,6 +877,22 @@ function buildHouseholdSnapshotWithLocalMap(params) {
       precomputedDigest.portfolioHygieneAudit = evaluatePortfolioHygieneAudit({ accounts, holdings, txns, policyParams, archetypeId: (householdConfig && householdConfig.archetypeId) || '' });
     } catch (e) { }
   }
+  if (typeof evaluateAnnualValueAndTaxAlphaReport === 'function') {
+    try {
+      const av = evaluateAnnualValueAndTaxAlphaReport({ accounts, holdings, txns, policyParams, householdCfg: householdConfig, asOfDate });
+      if (av) {
+        precomputedDigest.annualValueSummary = {
+          taxYear: av.taxYear,
+          totalAnnualValueDeliveredUsd: av.totalAnnualValueDeliveredUsd,
+          effectiveValueBps: av.effectiveValueBps,
+          annualVsRoboUsd: av.feeSavings ? av.feeSavings.annualVsRoboUsd : 0,
+          tenYearCompoundedVsRoboUsd: av.feeSavings ? av.feeSavings.tenYearCompoundedVsRoboUsd : 0,
+          tlhTaxSavedUsd: av.taxLossHarvesting ? av.taxLossHarvesting.estimatedTaxSavedUsd : 0,
+          assetLocationAlphaUsd: av.assetLocationAlpha ? av.assetLocationAlpha.totalAssetLocationAlphaUsd : 0
+        };
+      }
+    } catch (e) { }
+  }
   const realDrawdownCoach = typeof evaluateDrawdownCoachingState === 'function'
     ? evaluateDrawdownCoachingState({ accounts, holdings, txns, policyParams, householdConfig, asOfDate, ss })
     : { active: false, severity: 'CALM', drawdownPct: 0 };
@@ -1041,7 +1057,8 @@ function buildAiCopilotPromptPack(params) {
     DRAWDOWN_COACH: 'Coach me calmly using `drawdownCoach` (written IPS MAX_DRAWDOWN_TRIGGER, emergency reserve runway, historical stress analog, and rebalance band status) without ever suggesting off-policy panic equity sales.',
     RECONCILE_CSV_1099B: 'Help me diagnose and cleanly resolve a custodian CSV share mismatch or 1099-B / Form 8949 reconciliation difference using the Today panel Paste-CSV drawer, Import dropped brokerage lot CSVs, or Annual 1099-B & CPA tax pack without losing § 1091(d) wash-sale adjustments.',
     NORMALIZE_STATEMENT: 'Act as a deterministic Custodian Statement & Tax-Lot Normalizer for ANY custodian format (Vanguard, Interactive Brokers, E*Trade, Merrill, PDF tables, or pasted text). Inspect `accounts` in HouseholdSnapshot v1, then convert the pasted statement/lot data I provide below into ONE single fenced ```json``` block strictly matching this `PortfolioOS_AiProposal_v1` schema: `{"schema":"PortfolioOS_AiProposal_v1","proposalKind":"NORMALIZED_LOTS","asOfDate":"YYYY-MM-DD","aiNote":"brief summary of rows parsed","payload":{"custodian":"VANGUARD_OR_IBKR","accountId":"<matching accountId from snapshot>","ticker":"VTI","statementTotalShares":100.5,"statementTotalCostBasisUsd":25000.00,"lots":[{"acquisitionDate":"YYYY-MM-DD","shares":100.5,"costBasisUsd":25000.00}]}}`. Include `statementTotalShares` and `statementTotalCostBasisUsd` from the statement summary row so Portfolio OS can verify exact share & cost-basis checksums before writing `03_Holdings_&_Lots`.',
-    IPS_INTERVIEW: 'Run a warm, plain-English 4-question Guided IPS & Household Setup Interview with me (1: Filing status & state, 2: Target archetype from BOGLEHEAD_3_FUND / TWO_FUND_GLOBAL_VT / CORE_PLUS_SCV_5_ETF / INSTITUTIONAL_FACTOR_8_ETF / RETIREMENT_DEFENSIVE_TIPS, 3: Annual spending need, FI target & outside net worth, 4: HSA coverage type & FRACTIONAL_MAX_ORDER_USD limit cap). Explain key trade-offs concisely, then emit ONE fenced ```json``` block strictly matching `{"schema":"PortfolioOS_AiProposal_v1","proposalKind":"POLICY_OR_PROFILE_UPDATE","aiNote":"plain-English summary","payload":{"policyUpdates":{"HSA_COVERAGE_TYPE":"QUALIFIED_FAMILY","FI_TARGET_BASE_USD":2500000,"FRACTIONAL_MAX_ORDER_USD":5000},"householdUpdates":{"filingStatus":"mfj","stateOfResidence":"FL","archetypeId":"CORE_PLUS_SCV_5_ETF","annualSpendingNeedUsd":100000,"outsideNetWorthUsd":0}}}` so I can preview the exact Old -> New diff table and confirm inside ⚡ Today -> Apply Validated AI Proposal.'
+    IPS_INTERVIEW: 'Run a warm, plain-English 4-question Guided IPS & Household Setup Interview with me (1: Filing status & state, 2: Target archetype from BOGLEHEAD_3_FUND / TWO_FUND_GLOBAL_VT / CORE_PLUS_SCV_5_ETF / INSTITUTIONAL_FACTOR_8_ETF / RETIREMENT_DEFENSIVE_TIPS, 3: Annual spending need, FI target & outside net worth, 4: HSA coverage type & FRACTIONAL_MAX_ORDER_USD limit cap). Explain key trade-offs concisely, then emit ONE fenced ```json``` block strictly matching `{"schema":"PortfolioOS_AiProposal_v1","proposalKind":"POLICY_OR_PROFILE_UPDATE","aiNote":"plain-English summary","payload":{"policyUpdates":{"HSA_COVERAGE_TYPE":"QUALIFIED_FAMILY","FI_TARGET_BASE_USD":2500000,"FRACTIONAL_MAX_ORDER_USD":5000},"householdUpdates":{"filingStatus":"mfj","stateOfResidence":"FL","archetypeId":"CORE_PLUS_SCV_5_ETF","annualSpendingNeedUsd":100000,"outsideNetWorthUsd":0}}}` so I can preview the exact Old -> New diff table and confirm inside ⚡ Today -> Apply Validated AI Proposal.',
+    ANNUAL_VALUE_REPORT: 'Summarize my deterministic `precomputedDigest.annualValueSummary` in plain, encouraging English: break down annual fee savings vs a 0.25% robo-advisor (plus 10-year compounded impact at 6%), harvested TLH tax savings, bidirectional asset-location alpha (IRA bond shield + Taxable § 901 foreign tax credit), and any remaining portfolio hygiene drag to clean up next.'
   };
   if (built.hasPartner || mode === 'SPOUSE_SUMMARY') {
     taskPrompts.SPOUSE_SUMMARY = 'Write a calm, jargon-free 1-page household status brief for my spouse/partner summarizing our current allocation alignment, cash/emergency runway, and exact next scheduled action date without financial jargon.';
@@ -1629,6 +1646,20 @@ function evaluateGuidedRoutineSteps(params) {
   const piiAudit = typeof scanForPiiLeaks === 'function' ? scanForPiiLeaks(rawCheck) : { clean: true };
   const sfxAudit = typeof scanForNonSyntheticAccountSuffixes === 'function' ? scanForNonSyntheticAccountSuffixes(rawCheck) : { clean: true };
 
+  const hasOpenBlocker = steps.some(s => s.status !== 'COMPLETED' && s.category === 'BLOCKER');
+  const hasOpenOrder = steps.some(s => s.status !== 'COMPLETED' && (s.category === 'INVEST_CASH' || s.category === 'STAGED_WAVE'));
+  const hasOpenReview = steps.some(s => s.status !== 'COMPLETED' && s.category === 'REVIEW');
+  const sessionStages = [
+    { stage: 1, id: 'SYNC_FRESHNESS', label: 'Sync', status: nonEmptyHoldings.length > 0 ? 'DONE' : 'ACTION' },
+    { stage: 2, id: 'SAFETY_BLOCKERS', label: 'Safety', status: hasOpenBlocker ? 'ACTION' : 'DONE' },
+    { stage: 3, id: 'ORDERS_WAVES', label: 'Orders', status: hasOpenOrder ? 'ACTION' : 'DONE' },
+    { stage: 4, id: 'AI_COPILOT', label: 'AI Review', status: hasOpenReview ? 'ACTION' : 'READY' },
+    { stage: 5, id: 'GOVERNANCE_CLOSE', label: 'Close', status: allCaughtUp ? 'DONE' : 'PENDING' }
+  ];
+  const undoStatus = typeof previewLastAiProposalUndo === 'function'
+    ? previewLastAiProposalUndo({ propsStore: p.propsStore || p.props })
+    : { ok: false, available: false, remainingUndoCount: 0, summary: '' };
+
   return {
     isoWeek,
     asOfDate,
@@ -1639,6 +1670,8 @@ function evaluateGuidedRoutineSteps(params) {
     allCaughtUp,
     activeStep,
     steps,
+    sessionStages,
+    undoStatus,
     headline,
     nextMilestoneText,
     zeroPiiClean: Boolean(piiAudit.clean && sfxAudit.clean)
@@ -1764,11 +1797,23 @@ function buildGuidedRoutineSidebarHtml(params) {
     return `<div style="font-size:11px;padding:3px 0;color:${s.status === 'COMPLETED' ? '#15803d' : '#334155'};">${icon} Step ${s.stepNumber}: ${esc(scrubRawAccountNumbersInText(s.title))}</div>`;
   }).join('') || '<div style="font-size:11px;color:#64748b;">No steps remaining this week.</div>';
 
+  const stagePillsHtml = (state.sessionStages || []).map(st => {
+    const bg = st.status === 'DONE' ? '#dcfce7' : (st.status === 'ACTION' ? '#fef3c7' : (st.status === 'READY' ? '#e0e7ff' : '#f1f5f9'));
+    const fg = st.status === 'DONE' ? '#166534' : (st.status === 'ACTION' ? '#92400e' : (st.status === 'READY' ? '#3730a3' : '#64748b'));
+    return `<span style="font-size:10px;padding:2px 5px;border-radius:10px;background:${bg};color:${fg};font-weight:bold;">${st.stage}.${esc(st.label)}</span>`;
+  }).join('');
+  const undoBarHtml = (state.undoStatus && state.undoStatus.available)
+    ? `<div style="margin:6px 0;padding:6px;background:#fffbeb;border:1px solid #fcd34d;border-radius:4px;font-size:10.5px;color:#78350f;">
+        <div><strong>Last AI Apply:</strong> ${esc(state.undoStatus.proposalKind || 'Proposal')} (${esc(state.undoStatus.logId || '')})</div>
+        <button type="button" onclick="undoRoutineProposal()" style="margin-top:4px;font-size:10.5px;padding:3px 7px;background:#b45309;color:#fff;border:none;border-radius:3px;cursor:pointer;font-weight:bold;">&#8617; Undo Last AI Proposal (${state.undoStatus.remainingUndoCount || 1})</button>
+      </div>`
+    : '';
+
   const rawHtml = `
     <div id="routineRoot" style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;padding:10px;color:#0f172a;font-size:12px;">
       <div style="background:#1b365d;color:#fff;padding:10px 12px;border-radius:6px;margin-bottom:8px;">
         <div style="font-size:14px;font-weight:bold;">&#9654; Portfolio OS Guided Routine</div>
-        <div style="font-size:11px;opacity:0.9;">Week ${esc(state.isoWeek)} &bull; 1 calm step at a time</div>
+        <div style="font-size:11px;opacity:0.9;">Week ${esc(state.isoWeek)} &bull; 5-Stage Session Flow</div>
       </div>
 
       <div style="margin-bottom:8px;">
@@ -1779,9 +1824,11 @@ function buildGuidedRoutineSidebarHtml(params) {
         <div style="background:#e2e8f0;height:7px;border-radius:99px;overflow:hidden;">
           <div style="background:#16a34a;width:${state.progressPct}%;height:7px;"></div>
         </div>
+        <div style="display:flex;gap:3px;flex-wrap:wrap;margin-top:5px;">${stagePillsHtml}</div>
       </div>
 
       ${activeCardHtml}
+      ${undoBarHtml}
 
       <details style="margin-bottom:8px;border:1px solid #e2e8f0;border-radius:5px;padding:6px;background:#f8fafc;">
         <summary style="cursor:pointer;font-weight:bold;font-size:11.5px;color:#1e293b;">All steps this week (${state.totalSteps})</summary>
@@ -1801,6 +1848,9 @@ function buildGuidedRoutineSidebarHtml(params) {
         <button onclick="google.script.run.menuOpenPlainEnglishGlossary()" style="font-size:11px;padding:5px 8px;background:#fff;color:#1b365d;border:1px solid #cbd5e1;border-radius:4px;cursor:pointer;flex:1;">Open Full Glossary</button>
         <button onclick="google.script.run.menuOpenActionCockpit()" style="font-size:11px;padding:5px 8px;background:#fff;color:#1b365d;border:1px solid #cbd5e1;border-radius:4px;cursor:pointer;flex:1;">See everything (⚡ Today)</button>
       </div>
+      <div style="margin-top:5px;">
+        <button type="button" onclick="copyRoutineSessionPrompt()" style="width:100%;font-size:11px;padding:5px 8px;background:#4338ca;color:#fff;border:none;border-radius:4px;cursor:pointer;font-weight:bold;">📋 Copy 10-Min AI Session Prompt</button>
+      </div>
       <div id="jumpStatus" style="font-size:10.5px;color:#475569;margin-top:5px;"></div>
     </div>
     <script>
@@ -1808,6 +1858,26 @@ function buildGuidedRoutineSidebarHtml(params) {
         google.script.run.withSuccessHandler(function(nextHtml) {
           document.body.innerHTML = nextHtml;
         }).routineMarkStepDone(stepId, acctId, tkr, amt);
+      }
+      function undoRoutineProposal() {
+        var el = document.getElementById('jumpStatus');
+        if (el) el.innerText = 'Reverting last applied AI proposal...';
+        google.script.run.withSuccessHandler(function(nextHtml) {
+          document.body.innerHTML = nextHtml;
+        }).withFailureHandler(function(err) {
+          if (el) el.innerText = 'Undo failed: ' + ((err && err.message) || String(err));
+        }).routineUndoLastAiProposal();
+      }
+      function copyRoutineSessionPrompt() {
+        var el = document.getElementById('jumpStatus');
+        if (el) el.innerText = 'Building 10-min AI session prompt...';
+        google.script.run.withSuccessHandler(function(txt) {
+          if (navigator && navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(txt).then(function(){ if (el) el.innerText = '✓ Copied session prompt for Claude / ChatGPT / Gemini!'; }, function(){ if (el) el.innerText = 'Prompt ready in AI Copilot.'; });
+          } else if (el) { el.innerText = 'Prompt generated.'; }
+        }).withFailureHandler(function(err) {
+          if (el) el.innerText = 'Prompt error: ' + ((err && err.message) || String(err));
+        }).cockpitGenerateAiPrompt('NEXT_STEPS', 'FULL_HOUSEHOLD');
       }
       function jumpTarget(targetKey) {
         google.script.run.withSuccessHandler(function(res) {

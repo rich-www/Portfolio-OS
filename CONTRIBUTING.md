@@ -42,11 +42,19 @@ Every annual tax-pack PR **must**:
    ```powershell
    pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build_bundle.ps1
    ```
-2. **Run Headless V8 Suite, MCP Smoke & Zero-PII CI (`180` Core + `12` Ingestion = `192` tests):**
+2. **Run Headless V8 Suite, MCP Smoke & Zero-PII CI (`260` Core + `12` Ingestion = `272` tests + `30/30` offline evals):**
    ```bash
    npm test
    ```
-3. **Run Repo-Wide Zero-PII Pre-Publish Audit:**
+3. **Validate Tax Packs (`51` jurisdictions), Concept Library v1, Offline Evals & `14` Domain Contracts (`LLM-18`):**
+   ```bash
+   npm run validate
+   # Or individually:
+   # node bin/portfolio_os_cli.js validate-taxpack --file taxpacks/2027.json
+   # node bin/portfolio_os_cli.js validate-concepts
+   # node bin/portfolio_os_cli.js validate-evals
+   ```
+4. **Run Repo-Wide Zero-PII Pre-Publish Audit:**
    ```powershell
    pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/audit_zero_pii_repo.ps1
    ```

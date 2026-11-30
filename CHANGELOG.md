@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.20.0] - 2026-11-30
+
+### Wave D — `LLM-16` Unified 5-Stage Session Rail & 1-Click Undo + `LLM-20` Annual Value & Tax-Alpha Report + `LLM-17`/`18`/`19` Polish
+- **`LLM-16`: 1-Click Undo Last AI Proposal & 5-Stage Session Flow (`13_AiAgentCopilot.js`, `12_AiCopilotBridge.js`, `06_CustomMenu.js`):**
+  - Added `previewLastAiProposalUndo()` and `undoLastAiProposal()` for safe LIFO rollback of `NORMALIZED_LOTS` (restoring prior Tab `03` lots via `reconcileCustodianCsvLots`), `POLICY_OR_PROFILE_UPDATE` (reverting `LOCAL_HOUSEHOLD_JSON` & `01_Policy_Config`), and `GOVERNANCE_DECISION_MEMO` (recording an immutable `AI_PROPOSAL_UNDONE` entry in `08_Governance_&_Decision_Log` Cols `A:G` without deleting rows), plus Drive auto-snapshot refresh.
+  - Enriched `evaluateGuidedRoutineSteps()` and `buildGuidedRoutineSidebarHtml()` with a live 5-Stage Session Rail (`1.Sync` → `2.Safety` → `3.Orders` → `4.AI Review` → `5.Close`), **`📋 Copy 10-Min AI Session Prompt`**, and **`↩ Undo Last AI Proposal`** controls (mirrored by **`↩ Undo Last Proposal`** in `⚡ Today`).
+- **`LLM-20`: Annual Value, Fee-Savings & Tax-Alpha Report (`05_SpecializedPlanners.js`, `12_AiCopilotBridge.js`, `13_AiAgentCopilot.js`, `mcp/portfolio_os_mcp_server.js`, `06_CustomMenu.js`):**
+  - Added `evaluateAnnualValueAndTaxAlphaReport()` and `renderAnnualValueAndTaxAlphaHtml()` quantifying annual value delivered (`25 bps` robo & `85 bps` traditional advisor fee avoidance + 10-year `6%` compounded savings, `computeAnnualTlhAndTaxAlphaLedger` tax savings, `Tax-Deferred`/`Tax-Free` ordinary bond shield + Taxable `§ 901` foreign tax credit preservation, and portfolio hygiene / execution discipline) while strictly excluding `Emergency_Reserve` and `outsideNetWorthUsd`.
+  - Exposed `annualValueSummary` in `HouseholdSnapshot_v1.precomputedDigest`, `ANNUAL_VALUE_REPORT` prompt mode, 7th MCP prompt (`annual_value_and_tax_alpha_report`), `annualValueReport` inside `run_stress_and_estate_audit`, and menu item **`Annual value, fee-savings & tax-alpha report`**.
+- **`LLM-17` & `LLM-18` & `LLM-19`: Public Template Auditor, CLI Validators & Docs (`11_SchemaMigrationsAndAdapters.js`, `bin/portfolio_os_cli.js`, `package.json`, `README.md`, `CONTRIBUTING.md`, `docs/`):**
+  - Added `auditPublicTemplateReadiness()` (`Verify public template readiness (dry-run)` menu item) and expanded `clearedSecretProps` with `AI_PROPOSAL_UNDO_HISTORY_JSON` & `CONCEPT_VIEW_COUNTS_JSON`.
+  - Added contributor CLI validation subcommands (`validate-taxpack`, `validate-concepts`, `validate-evals`, `validate-all` / `npm run validate`) in `bin/portfolio_os_cli.js`.
+  - Added acceptance suite `T253`–`T260` (`260` Core + `12` Ingestion = `272` tests + `30/30` evals + `15`-tool / `4`-resource / `7`-prompt MCP smoke checks + CLI `validate-all`).
+
+---
+
 ## [3.19.0] - 2026-11-30
 
 ### Wave C — Round-Trip `"Apply Validated AI Proposal"` (`LLM-12` + `LLM-14` + Decision Memo) & Consolidation Guardrails
