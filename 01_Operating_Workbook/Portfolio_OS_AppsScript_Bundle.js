@@ -30860,6 +30860,27 @@ function _testT239_BrokerExecutionSpecDualMcpContract() {
     txns: [],
     prices: CONFIG.REFERENCE_PRICES
   });
+  const buySpecs = Array.isArray(buyRes.brokerExecutionSpec) ? buyRes.brokerExecutionSpec : [];
+  const buyValid = buySpecs.length >= 1 && buySpecs.every(sp => validateDomainContract('BrokerExecutionSpec', sp).valid && sp.orderType === 'LIMIT' && sp.taxLotMethod === 'SPECIFIC_LOT' && sp.humanApprovalRequired === true && sp.ticketSha256);
+  const waveSpecs = Array.isArray(waveRes.brokerExecutionSpec) ? waveRes.brokerExecutionSpec : [];
+  const waveValid = waveSpecs.every(sp => validateDomainContract('BrokerExecutionSpec', sp).valid && sp.humanApprovalRequired === true);
+
+  const passed = buyValid && waveValid;
+  return {
+    id: 'T239',
+    name: 'Wave B: Dual-MCP Brain+Hands BrokerExecutionSpec Contract (Tickets & Waves)',
+    passed,
+    expected: 'BuySpecs>=1(Valid+LIMIT+SPECIFIC_LOT+HumanApproval)=true, WaveSpecsValid=true',
+    actual: `BuySpecs=${buySpecs.length}(Valid=${buyValid}), WaveSpecs=${waveSpecs.length}(Valid=${waveValid})`
+  };
+}
+
+function _testT240_PortfolioHygieneAuditFeeOverlapSweep() {
+  const holdings = [
+    _mockHolding('ACCT-TAX-02', 'Taxable', 'AVDV', 'EQ_INTL_SCV', 35000, 30000, 400),
+    _mockHolding('ACCT-TAX-01', 'Taxable', 'VTI', 'EQ_US_CORE', 60000, 50000, 400),
+    _mockHolding('ACCT-TAX-02', 'Taxable', 'ITOT', 'EQ_US_CORE', 20000, 18000, 400),
+    Object.assign(_mockHolding('ACCT-TRAD-01', 'Tax-Deferred', 'LEGACY_MF_HIGH_ER', 'EX_LEGACY', 40000, 30000, 800), { expenseRatio: 0.0075 }),
     Object.assign(_mockHolding('ACCT-TAX-01', 'Taxable', 'CASH_CONTRIB', 'CASH_CONTRIB', 5000, 5000, 20), { sweepYieldPct: 0.0001 })
   ];
   const audit = evaluatePortfolioHygieneAudit({ accounts: CONFIG.DEFAULT_ACCOUNTS, holdings, txns: [], policyParams: {} });
