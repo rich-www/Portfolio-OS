@@ -2,7 +2,7 @@
 
 **Invest like an automated robo-advisor in your own Google Sheet — with `$0` advisory fees, zero brokerage passwords, step-by-step brokerage order cards, and automatic IRS wash-sale protection.**
 
-**Version:** `v3.14.0` (Schema `v3` | `IPS v1.4.8`) &nbsp;|&nbsp; **Test Suite:** `213` Core Tests + `12` Ingestion Tests (`225` total) &nbsp;|&nbsp; **AI Copilot:** Claude, Gemini, OpenAI &amp; Grok &nbsp;|&nbsp; **License:** Apache-2.0
+**Version:** `v3.14.1` (Schema `v3` | `IPS v1.4.8`) &nbsp;|&nbsp; **Test Suite:** `217` Core Tests + `12` Ingestion Tests (`229` total) &nbsp;|&nbsp; **AI Copilot:** Claude, Gemini, OpenAI &amp; Grok &nbsp;|&nbsp; **License:** Apache-2.0
 
 ---
 
@@ -98,7 +98,7 @@ flowchart TB
 │   ├── 04_RebalanceEngine.js               # Sec 8 Location Cascade, Zero-Tax Qualified Solver & 401(k) Counter-Tilt
 │   ├── 05_SpecializedPlanners.js           # FEAT-25 Eligibility, § 199A, Backdoor Roth, ACA/IRMAA, DAF, RMD & Stress Sim
 │   ├── 06_CustomMenu.js                    # Pruned AI-First Menu, Guided Routine, ⚡ Today, AI Workspace & Settings Modal
-│   ├── 07_TestHarness_T1_T14.js            # 213-Scenario Core Acceptance Suite (T1–T213)
+│   ├── 07_TestHarness_T1_T14.js            # 217-Scenario Core Acceptance Suite (T1–T217)
 │   ├── 08_IngestionEngine.js               # SimpleFIN + CSV Lot Engine, Paste-CSV Reconciler, T+1 & 1099-B Audit
 │   ├── 09_TestHarness_Ingestion_I1_I5.js   # 12-Scenario Ingestion, Satellite, Emergency & FIFO Guard Suite (I-1–I-12)
 │   ├── 10_StagedDeploymentEngine.js        # Generic DeploymentPlan Engine, Weekly Check-In & Milestone Email Engine

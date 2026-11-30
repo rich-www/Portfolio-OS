@@ -237,7 +237,11 @@ function runAllAcceptanceTests(headless) {
       _runIsolatedTest('T210', 'AI-COPILOT-07: Unified AI Settings & Household Profile (UX-ITER-01) Round-Trip', _testT210_AiSettingsAndHouseholdProfileRoundTrip),
       _runIsolatedTest('T211', 'AI-COPILOT-08: Public Template Key Wipe & Live MCP Hard-Secret Isolation', _testT211_PublicTemplateKeyWipeAndMcpSnapshot),
       _runIsolatedTest('T212', 'AI-COPILOT-09: Pruned AI-First Menu & Full Workspace / Settings Modal HTML', _testT212_PrunedMenuAndAiModalsHtmlAudit),
-      _runIsolatedTest('T213', 'v3.14.0 AI-First Architecture Release Gate (213 Core + 12 Ingestion = 225 Tests)', _testT213_V3140ReleaseGate)
+      _runIsolatedTest('T213', 'v3.14.0 AI-First Architecture Release Gate (213 Core + 12 Ingestion = 225 Tests)', _testT213_V3140ReleaseGate),
+      _runIsolatedTest('T214', 'LLM-01 (P0): Close GAIN/LOSS Write Path, Batch saleKeys[] & Missing-Basis Card', _testT214_Llm01CloseGainLossWriteBoundary),
+      _runIsolatedTest('T215', 'LLM-02 (P0): Chat-History <8000B Cap & Throwing Store Fault Isolation', _testT215_Llm02ChatHistoryByteBudgetAndFaultIsolation),
+      _runIsolatedTest('T216', 'LLM-03 (P1): Code-Rendered Policy/Household Confirm Diff & Range Guard', _testT216_Llm03CodeRenderedConfirmCardsAndValidation),
+      _runIsolatedTest('T217', 'v3.14.1 Hotfix Release Gate & 4-Provider Parity Verification (217 Core + 12 Ingestion)', _testT217_V3141HotfixReleaseGate)
     ];
   } finally {
     __POS_UNIT_TEST_ISOLATION__ = false;
@@ -8912,6 +8916,225 @@ function _testT213_V3140ReleaseGate() {
     passed,
     expected: 'VERSION>=3.14.0, Providers=4, Tools=18, All Copilot Fns Loaded, 64-hex Hash',
     actual: `v${CONFIG.VERSION}, Providers=${Object.keys(AI_PROVIDER_CATALOG).length}, Tools=${toolSpecs.length}, SHA=${hash.slice(0, 8)}`
+  };
+}
+
+function _testT214_Llm01CloseGainLossWriteBoundary() {
+  const realId = 'ACCT-TAX-01';
+  const accounts = [{ accountId: realId, accountName: 'Taxable Brokerage', custodian: 'Fidelity', taxBucket: 'Taxable', phase0Cleared: true }];
+  const holdings = [
+    { lotId: 'L_VTI', accountId: realId, taxBucket: 'Taxable', ticker: 'VTI', slotId: 'EQ_US_CORE', shares: 100, price: 240, marketValue: 24000, costBasis: 28000 } // $280/sh basis
+  ];
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const tSheet = _mkFullMockSheet([
+    ['Txn_ID', 'Date', 'Acct', 'Bucket', 'Type', 'Ticker', 'Group', 'Amt', 'Days', 'Win', 'DL', 'Shares', 'GL', 'Acq'],
+    ['H2'], ['H3'],
+    ['TX_LOSS_1', todayIso, realId, 'Taxable', 'SELL_UNRECONCILED', 'VTI', 'US_TOTAL', 2400, 1, true, '', 10, '', '2025-01-10'],
+    ['TX_NOBASIS_2', todayIso, realId, 'Taxable', 'SELL_UNRECONCILED', 'VXUS', 'INTL_TOTAL', 1200, 1, true, '', 20, '', '2025-01-10']
+  ]);
+  const govSheet = _mkFullMockSheet([['Log_ID', 'Date', 'Type', 'Summary', 'Val', 'Contrib', 'Who'], ['H2'], ['H3']]);
+  const txnsArr = [
+    { txnId: 'TX_LOSS_1', tradeDate: todayIso, accountId: realId, taxBucket: 'Taxable', type: 'SELL_UNRECONCILED', ticker: 'VTI', amount: 2400, shares: 10, daysSinceTrade: 1 },
+    { txnId: 'TX_NOBASIS_2', tradeDate: todayIso, accountId: realId, taxBucket: 'Taxable', type: 'SELL_UNRECONCILED', ticker: 'VXUS', amount: 1200, shares: 20, daysSinceTrade: 1 }
+  ];
+  const pending = getUnreconciledSales(tSheet, 30, accounts);
+  const lossKey = pending[0].saleKey;
+  const noBasisKey = pending[1].saleKey;
+
+  // 1. Missing saleKey/saleKeys (even with resolveAll:true) stages nothing and lists valid keys
+  const missingRes = executePortfolioOsCopilotTool('stage_resolve_taxable_sales', { resolveAll: true, outcome: 'GAIN' }, { accounts, holdings, txns: txnsArr });
+  const missingBlocked = !missingRes.staged && String(missingRes.error || '').includes(lossKey);
+
+  // 2. Model supplies outcome:'GAIN' and realizedGL:500 on a real -$400 loss sale -> ignored!
+  const lossStage = executePortfolioOsCopilotTool('stage_resolve_taxable_sales', {
+    saleKeys: [lossKey],
+    outcome: 'GAIN',
+    realizedGL: 500
+  }, { accounts, holdings, txns: txnsArr });
+  const lossAction = lossStage && lossStage.proposedAction;
+  const lossExec = executeConfirmedCopilotAction(lossAction, { txnsSheet: tSheet, govSheet, accounts, holdings, useScriptProps: false });
+  const lossLockedPreserved = Boolean(
+    lossStage.staged &&
+    lossAction.payload.sales[0].computedRealizedGL === -400 &&
+    lossAction.payload.sales[0].resultingTxnType === 'SELL_LOSS' &&
+    lossAction.confirmCardHtml.includes('-$400.00') &&
+    lossAction.confirmCardHtml.includes('KEEP 30d Wash Lock') &&
+    lossExec.ok &&
+    tSheet._arr[3][4] === 'SELL_LOSS' &&
+    tSheet._arr[3][12] === -400
+  );
+
+  // 3. Batch + missing basis sale: confirm card lists missing-basis sale & blocks without user G/L input, then succeeds with user G/L
+  const nbStage = executePortfolioOsCopilotTool('stage_resolve_taxable_sales', { saleKeys: [noBasisKey] }, { accounts, holdings, txns: txnsArr });
+  const nbAction = nbStage && nbStage.proposedAction;
+  const blockedWithoutUserGl = !executeConfirmedCopilotAction(nbAction, { txnsSheet: tSheet, govSheet, accounts, holdings, useScriptProps: false }).ok;
+  const appliedWithUserGl = executeConfirmedCopilotAction(nbAction, {
+    txnsSheet: tSheet, govSheet, accounts, holdings,
+    userSuppliedGlBySaleKey: { [noBasisKey]: -125 },
+    useScriptProps: false
+  });
+  const cardHasBoth = Boolean(
+    nbAction &&
+    nbAction.confirmCardHtml.includes('VXUS') &&
+    nbAction.confirmCardHtml.includes('Basis missing') &&
+    blockedWithoutUserGl &&
+    appliedWithUserGl.ok &&
+    tSheet._arr[4][4] === 'SELL_LOSS'
+  );
+
+  // 4. Quick prompt chip replacement check + tool schema stripped of outcome/realizedGL/resolveAll
+  const chips = getContextAwareQuickPrompts({ pendingSalesCount: 2, queue: { queueItems: [] } });
+  const hasExplainChip = chips.some(c => c.label === 'Explain my unreconciled sales' && c.question === 'Explain my unreconciled sales');
+  const stageSpec = getPortfolioOsCopilotToolSpecs().find(t => t.name === 'stage_resolve_taxable_sales');
+  const propsObj = (stageSpec && stageSpec.parameters && stageSpec.parameters.properties) || {};
+  const schemaClean = !propsObj.outcome && !propsObj.realizedGL && !propsObj.resolveAll && Boolean(propsObj.saleKeys);
+
+  const passed = missingBlocked && lossLockedPreserved && cardHasBoth && hasExplainChip && schemaClean;
+  return {
+    id: 'T214',
+    name: 'LLM-01 (P0): Close GAIN/LOSS Write Path, Batch saleKeys[] & Missing-Basis Card',
+    passed,
+    expected: 'MissingBlocked=true, LossIgnoredModelGain=true, MissingBasisUserInput=true, ChipUpdated=true, SchemaClean=true',
+    actual: `Missing=${missingBlocked}, LossLock=${lossLockedPreserved}, NoBasisCard=${cardHasBoth}, Chip=${hasExplainChip}, Schema=${schemaClean}`
+  };
+}
+
+function _testT215_Llm02ChatHistoryByteBudgetAndFaultIsolation() {
+  const propsStore = {};
+  const accounts = [{ accountId: 'ACCT-TAX-01', accountName: 'Taxable', custodian: 'Fidelity', taxBucket: 'Taxable', phase0Cleared: true }];
+  const holdings = [_mockHolding('ACCT-TAX-01', 'Taxable', 'VTI', 'EQ_US_CORE', 50000)];
+  const longText = 'Deterministic portfolio briefing line. '.repeat(160); // ~6,080 chars
+
+  let allOk = true;
+  let maxAnswerLen = 0;
+  for (let i = 0; i < 10; i++) {
+    const turn = runPortfolioOsAiCopilotTurn({
+      provider: 'ANTHROPIC',
+      apiKey: 'sk-' + 'ant-histTest123456',
+      userMessage: `Turn ${i + 1}: Explain status`,
+      accounts, holdings, txns: [], propsStore, persistHistory: true,
+      httpFetcher: () => ({
+        statusCode: 200,
+        bodyText: JSON.stringify({ content: [{ type: 'text', text: `[T${i + 1}] ` + longText.slice(0, 6000) }] })
+      })
+    });
+    if (!turn || !turn.ok) allOk = false;
+    if (turn && turn.answerText) maxAnswerLen = Math.max(maxAnswerLen, turn.answerText.length);
+  }
+  const storedJson = String(propsStore.AI_CHAT_HISTORY_JSON || '');
+  const storedBytes = _utf8ByteLength(storedJson);
+  const underBudget = storedBytes > 0 && storedBytes < 8000 && maxAnswerLen >= 6000;
+
+  // Throwing property store must still return ok:true with full answerText
+  const throwingStore = new Proxy({}, {
+    get: () => '',
+    set: () => { throw new Error('Simulated Apps Script property storage quota overflow'); }
+  });
+  const faultTurn = runPortfolioOsAiCopilotTurn({
+    provider: 'OPENAI',
+    apiKey: 'sk-' + 'proj-faultTest123456',
+    userMessage: 'Verify fault isolation',
+    accounts, holdings, txns: [], propsStore: throwingStore, persistHistory: true, useHistory: false,
+    httpFetcher: () => ({
+      statusCode: 200,
+      bodyText: JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'Paid response preserved cleanly.' } }] })
+    })
+  });
+  const faultOk = Boolean(faultTurn && faultTurn.ok && faultTurn.answerText === 'Paid response preserved cleanly.' && faultTurn.historyPersistWarning);
+
+  const passed = allOk && underBudget && faultOk;
+  return {
+    id: 'T215',
+    name: 'LLM-02 (P0): Chat-History <8000B Cap & Throwing Store Fault Isolation',
+    passed,
+    expected: 'All10TurnsOk=true, StoredBytes<8000, FullAnswer>=6000, ThrowingStoreReturnsAnswer=true',
+    actual: `AllOk=${allOk}, StoredBytes=${storedBytes}, MaxAnsLen=${maxAnswerLen}, FaultOk=${faultOk}`
+  };
+}
+
+function _testT216_Llm03CodeRenderedConfirmCardsAndValidation() {
+  const rc = {
+    accounts: CONFIG.DEFAULT_ACCOUNTS,
+    holdings: [_mockHolding('ACCT-TAX-01', 'Taxable', 'VTI', 'EQ_US_CORE', 50000)],
+    txns: [],
+    policyParams: { EMERGENCY_RESERVE_FLOOR: 150000, PHASE4_ACTIVE: false },
+    householdConfig: { filingStatus: 'mfj', stateOfResidence: 'FL' }
+  };
+
+  // Out-of-range / wrong-type updates must be refused at stage time
+  const badFloor = executePortfolioOsCopilotTool('stage_update_household_or_policy', {
+    policyUpdatesJson: JSON.stringify({ EMERGENCY_RESERVE_FLOOR: -500 })
+  }, rc);
+  const badBool = executePortfolioOsCopilotTool('stage_update_household_or_policy', {
+    policyUpdatesJson: JSON.stringify({ PHASE4_ACTIVE: 'yes' })
+  }, rc);
+  const badState = executePortfolioOsCopilotTool('stage_update_household_or_policy', {
+    householdUpdatesJson: JSON.stringify({ filingStatus: 'invalid_enum', stateOfResidence: 'ZZ' })
+  }, rc);
+  const refusedBad = !badFloor.staged && !badBool.staged && !badState.staged;
+
+  // Valid update renders code diff table (old -> new) + AI's note below
+  const goodStage = executePortfolioOsCopilotTool('stage_update_household_or_policy', {
+    policyUpdatesJson: JSON.stringify({ EMERGENCY_RESERVE_FLOOR: 165000, PHASE4_ACTIVE: true }),
+    householdUpdatesJson: JSON.stringify({ stateOfResidence: 'TX' }),
+    summary: 'Raised reserve buffer to match spending review.'
+  }, rc);
+  const act = goodStage && goodStage.proposedAction;
+  const html = (act && act.confirmCardHtml) || '';
+  const hasDiffAndNote = Boolean(
+    goodStage.staged &&
+    act.payload.diffRows.length === 3 &&
+    html.includes('150000') &&
+    html.includes('165000') &&
+    html.includes('false') &&
+    html.includes('true') &&
+    html.includes('FL') &&
+    html.includes('TX') &&
+    html.includes("AI's note:") &&
+    html.indexOf('165000') < html.indexOf("AI's note:")
+  );
+
+  const passed = refusedBad && hasDiffAndNote;
+  return {
+    id: 'T216',
+    name: 'LLM-03 (P1): Code-Rendered Policy/Household Confirm Diff & Range Guard',
+    passed,
+    expected: 'OutOfRangeRefused=true, CardHasOldAndNew+AIsNoteBelow=true',
+    actual: `Refused=${refusedBad}, DiffAndNote=${hasDiffAndNote}`
+  };
+}
+
+function _testT217_V3141HotfixReleaseGate() {
+  const hash = computeCanonicalConfigHash();
+  const providers = ['ANTHROPIC', 'GEMINI', 'OPENAI', 'OPENROUTER_COMPAT'];
+  const providerMatrixOk = providers.every(p => {
+    const req = buildProviderHttpRequest({
+      provider: p,
+      apiKey: p === 'ANTHROPIC' ? ('sk-' + 'ant-mock123') : (p === 'GEMINI' ? ('AIza' + 'mock123') : ('sk-' + 'proj-mock123')),
+      systemPrompt: 'System',
+      messages: p === 'GEMINI' ? [{ role: 'user', parts: [{ text: 'hi' }] }] : [{ role: 'user', content: 'hi' }],
+      tools: []
+    });
+    const sampleBody = p === 'ANTHROPIC'
+      ? JSON.stringify({ content: [{ type: 'text', text: 'ok' }] })
+      : (p === 'GEMINI'
+        ? JSON.stringify({ candidates: [{ content: { parts: [{ text: 'ok' }] } }] })
+        : JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'ok' } }] }));
+    const parsed = parseProviderHttpResponse(p, 200, sampleBody);
+    return req && req.url && parsed && parsed.ok && parsed.text === 'ok';
+  });
+  const passed = isSemverAtLeast(CONFIG.VERSION, '3.14.1') &&
+    providerMatrixOk &&
+    typeof computePendingSalesRealizedGlPreview === 'function' &&
+    typeof enforceChatHistoryByteBudget === 'function' &&
+    typeof validatePolicyAndHouseholdUpdates === 'function' &&
+    /^[0-9a-f]{64}$/.test(hash);
+  return {
+    id: 'T217',
+    name: 'v3.14.1 Hotfix Release Gate & 4-Provider Parity Verification (217 Core + 12 Ingestion)',
+    passed,
+    expected: 'VERSION>=3.14.1, 4ProviderMatrix=true, LLM-01..03 Helpers Loaded',
+    actual: `v${CONFIG.VERSION}, Providers=${providerMatrixOk}, SHA=${hash.slice(0, 8)}`
   };
 }
 

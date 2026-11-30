@@ -1246,8 +1246,12 @@ function buildActionCockpitHtml(params) {
         _proposedActionsCache = Array.isArray(res.proposedActions) ? res.proposedActions : [];
         if (actBox) {
           actBox.innerHTML = _proposedActionsCache.map(function(act, i) {
-            return '<div style="border:1px solid #f59e0b; background:#fffbeb; border-radius:4px; padding:6px; margin-bottom:4px; font-size:10.5px;">' +
-              '<div style="color:#92400e; margin-bottom:4px;">' + _escHtml(act.summary) + '</div>' +
+            var bodyHtml = act.confirmCardHtml
+              ? act.confirmCardHtml
+              : ('<div style="color:#92400e; margin-bottom:4px;">' + _escHtml(act.summary) + '</div>' +
+                 (act.modelNote ? ('<div style="font-size:10px; color:#475569; margin-bottom:4px;"><strong>AI\'s note:</strong> ' + _escHtml(act.modelNote) + '</div>') : ''));
+            return '<div id="aiCard_' + i + '" style="border:1px solid #f59e0b; background:#fffbeb; border-radius:4px; padding:6px; margin-bottom:4px; font-size:10.5px;">' +
+              bodyHtml +
               '<button type="button" onclick="confirmAiAction(' + i + ')" style="font-size:10.5px; font-weight:bold; padding:3px 8px; background:#15803d; color:#fff; border:none; border-radius:3px; cursor:pointer;">✓ ' + _escHtml(act.buttonLabel || 'Confirm & Apply') + '</button>' +
               '</div>';
           }).join('');
@@ -1279,6 +1283,21 @@ function buildActionCockpitHtml(params) {
         var act = _proposedActionsCache[idx];
         var stEl = document.getElementById('aiCopyStatus');
         if (!act) return;
+        var cardEl = document.getElementById('aiCard_' + idx);
+        var userGlByKey = {};
+        if (cardEl) {
+          var glInputs = cardEl.querySelectorAll('.pos-sale-gl-input');
+          for (var g = 0; g < glInputs.length; g++) {
+            var k = glInputs[g].getAttribute('data-sale-key') || '';
+            var rawVal = String(glInputs[g].value || '').trim();
+            if (!rawVal || isNaN(parseFloat(rawVal))) {
+              if (stEl) { stEl.style.color = '#b91c1c'; stEl.innerText = 'Enter your custodian Closed-Positions G/L ($) before confirming.'; }
+              glInputs[g].focus();
+              return;
+            }
+            if (k) userGlByKey[k] = parseFloat(rawVal);
+          }
+        }
         if (stEl) { stEl.style.color = '#475569'; stEl.innerText = 'Applying confirmed action to sheet...'; }
         google.script.run.withSuccessHandler(function(res){
           if (stEl) {
@@ -1288,7 +1307,7 @@ function buildActionCockpitHtml(params) {
           if (res && res.ok) {
             setTimeout(function(){ google.script.run.menuOpenActionCockpit(); }, 700);
           }
-        }).cockpitConfirmAiAction(JSON.stringify(act));
+        }).cockpitConfirmAiAction(JSON.stringify(act), JSON.stringify(userGlByKey));
       }
       function clearAiChat() {
         google.script.run.withSuccessHandler(function(){
@@ -1501,10 +1520,16 @@ function cockpitRunAiCopilotTurn(userMessage, privacyMode) {
   });
 }
 
-function cockpitConfirmAiAction(actionJson) {
+function cockpitConfirmAiAction(actionJson, userGlMapJson) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const spec = typeof actionJson === 'string' ? JSON.parse(actionJson) : (actionJson || {});
-  return executeConfirmedCopilotAction(spec, { ss });
+  let userSuppliedGlBySaleKey = {};
+  if (userGlMapJson) {
+    try {
+      userSuppliedGlBySaleKey = typeof userGlMapJson === 'string' ? JSON.parse(userGlMapJson) : (userGlMapJson || {});
+    } catch (e) { userSuppliedGlBySaleKey = {}; }
+  }
+  return executeConfirmedCopilotAction(spec, { ss, userSuppliedGlBySaleKey });
 }
 
 function cockpitClearAiHistory() {
@@ -1623,7 +1648,8 @@ function buildAiCopilotWorkspaceHtml(params) {
           }
           _wsActs = Array.isArray(res.proposedActions) ? res.proposedActions : [];
           document.getElementById('wsActions').innerHTML = _wsActs.map(function(a, idx){
-            return '<div style="border:1px solid #f59e0b;background:#fffbeb;padding:6px;border-radius:4px;margin-bottom:4px;font-size:11px;"><div>'+_wsEsc(a.summary)+'</div><button type="button" onclick="wsConfirm('+idx+')" style="margin-top:4px;padding:4px 9px;background:#15803d;color:#fff;border:none;border-radius:3px;cursor:pointer;font-weight:bold;">✓ '+_wsEsc(a.buttonLabel||'Confirm & Apply')+'</button></div>';
+            var bodyHtml = a.confirmCardHtml ? a.confirmCardHtml : ('<div>'+_wsEsc(a.summary)+'</div>' + (a.modelNote ? ('<div style="font-size:10px;color:#475569;margin-top:3px;"><strong>AI\'s note:</strong> '+_wsEsc(a.modelNote)+'</div>') : ''));
+            return '<div id="wsCard_'+idx+'" style="border:1px solid #f59e0b;background:#fffbeb;padding:6px;border-radius:4px;margin-bottom:4px;font-size:11px;">'+bodyHtml+'<button type="button" onclick="wsConfirm('+idx+')" style="margin-top:4px;padding:4px 9px;background:#15803d;color:#fff;border:none;border-radius:3px;cursor:pointer;font-weight:bold;">✓ '+_wsEsc(a.buttonLabel||'Confirm & Apply')+'</button></div>';
           }).join('');
           st.style.color='#15803d'; st.innerText='✓ '+res.model+' answered ('+(res.toolCallsExecuted?res.toolCallsExecuted.length:0)+' tool calls)';
           inp.value='';
@@ -1632,8 +1658,18 @@ function buildAiCopilotWorkspaceHtml(params) {
       function wsConfirm(idx){
         var act=_wsActs[idx], st=document.getElementById('wsStatus');
         if(!act) return;
+        var card=document.getElementById('wsCard_'+idx), userGl={};
+        if(card){
+          var glInps=card.querySelectorAll('.pos-sale-gl-input');
+          for(var g=0;g<glInps.length;g++){
+            var sk=glInps[g].getAttribute('data-sale-key')||'';
+            var rv=String(glInps[g].value||'').trim();
+            if(!rv||isNaN(parseFloat(rv))){ st.style.color='#b91c1c'; st.innerText='Enter custodian Closed-Positions G/L ($) before confirming.'; glInps[g].focus(); return; }
+            if(sk) userGl[sk]=parseFloat(rv);
+          }
+        }
         st.style.color='#475569'; st.innerText='Applying confirmed action...';
-        google.script.run.withSuccessHandler(function(r){ st.style.color=(r&&r.ok)?'#15803d':'#b91c1c'; st.innerText=(r&&(r.summary||r.error))||'Done'; }).cockpitConfirmAiAction(JSON.stringify(act));
+        google.script.run.withSuccessHandler(function(r){ st.style.color=(r&&r.ok)?'#15803d':'#b91c1c'; st.innerText=(r&&(r.summary||r.error))||'Done'; }).cockpitConfirmAiAction(JSON.stringify(act), JSON.stringify(userGl));
       }
       function wsClear(){ google.script.run.withSuccessHandler(function(){ document.getElementById('wsThread').innerHTML=''; document.getElementById('wsActions').innerHTML=''; }).cockpitClearAiHistory(); }
       function wsCopyBundle(){

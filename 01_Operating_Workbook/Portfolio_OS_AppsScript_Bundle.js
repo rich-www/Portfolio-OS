@@ -13,7 +13,7 @@
 var __POS_UNIT_TEST_ISOLATION__ = false;
 
 const CONFIG = {
-  VERSION: '3.14.0',
+  VERSION: '3.14.1',
   SCHEMA_VERSION: 3,
   POLICY_VERSION: '1.4.8',
   LAST_UPDATED: '2026-11-29',
@@ -78,7 +78,7 @@ const CONFIG = {
     TAXABLE_REBALANCE_SOLVER: 'Tax-budgeted taxable rebalance solver',
     SURVIVOR_AND_SS_OPTIMIZER: 'Survivor & Social Security optimizer',
     CONCENTRATED_UNWIND_PLANNER: 'Concentrated position multi-year unwind',
-    RUN_CORE_TESTS: 'Run core acceptance suite (T1-T213)',
+    RUN_CORE_TESTS: 'Run core acceptance suite (T1-T217)',
     RUN_INGESTION_TESTS: 'Run ingestion acceptance tests (I-1 to I-12)',
     BUILD_RESET_WORKBOOK: 'Build / reset workbook structure'
   },
@@ -17755,8 +17755,12 @@ function buildActionCockpitHtml(params) {
         _proposedActionsCache = Array.isArray(res.proposedActions) ? res.proposedActions : [];
         if (actBox) {
           actBox.innerHTML = _proposedActionsCache.map(function(act, i) {
-            return '<div style="border:1px solid #f59e0b; background:#fffbeb; border-radius:4px; padding:6px; margin-bottom:4px; font-size:10.5px;">' +
-              '<div style="color:#92400e; margin-bottom:4px;">' + _escHtml(act.summary) + '</div>' +
+            var bodyHtml = act.confirmCardHtml
+              ? act.confirmCardHtml
+              : ('<div style="color:#92400e; margin-bottom:4px;">' + _escHtml(act.summary) + '</div>' +
+                 (act.modelNote ? ('<div style="font-size:10px; color:#475569; margin-bottom:4px;"><strong>AI\'s note:</strong> ' + _escHtml(act.modelNote) + '</div>') : ''));
+            return '<div id="aiCard_' + i + '" style="border:1px solid #f59e0b; background:#fffbeb; border-radius:4px; padding:6px; margin-bottom:4px; font-size:10.5px;">' +
+              bodyHtml +
               '<button type="button" onclick="confirmAiAction(' + i + ')" style="font-size:10.5px; font-weight:bold; padding:3px 8px; background:#15803d; color:#fff; border:none; border-radius:3px; cursor:pointer;">✓ ' + _escHtml(act.buttonLabel || 'Confirm & Apply') + '</button>' +
               '</div>';
           }).join('');
@@ -17788,6 +17792,21 @@ function buildActionCockpitHtml(params) {
         var act = _proposedActionsCache[idx];
         var stEl = document.getElementById('aiCopyStatus');
         if (!act) return;
+        var cardEl = document.getElementById('aiCard_' + idx);
+        var userGlByKey = {};
+        if (cardEl) {
+          var glInputs = cardEl.querySelectorAll('.pos-sale-gl-input');
+          for (var g = 0; g < glInputs.length; g++) {
+            var k = glInputs[g].getAttribute('data-sale-key') || '';
+            var rawVal = String(glInputs[g].value || '').trim();
+            if (!rawVal || isNaN(parseFloat(rawVal))) {
+              if (stEl) { stEl.style.color = '#b91c1c'; stEl.innerText = 'Enter your custodian Closed-Positions G/L ($) before confirming.'; }
+              glInputs[g].focus();
+              return;
+            }
+            if (k) userGlByKey[k] = parseFloat(rawVal);
+          }
+        }
         if (stEl) { stEl.style.color = '#475569'; stEl.innerText = 'Applying confirmed action to sheet...'; }
         google.script.run.withSuccessHandler(function(res){
           if (stEl) {
@@ -17797,7 +17816,7 @@ function buildActionCockpitHtml(params) {
           if (res && res.ok) {
             setTimeout(function(){ google.script.run.menuOpenActionCockpit(); }, 700);
           }
-        }).cockpitConfirmAiAction(JSON.stringify(act));
+        }).cockpitConfirmAiAction(JSON.stringify(act), JSON.stringify(userGlByKey));
       }
       function clearAiChat() {
         google.script.run.withSuccessHandler(function(){
@@ -18010,10 +18029,16 @@ function cockpitRunAiCopilotTurn(userMessage, privacyMode) {
   });
 }
 
-function cockpitConfirmAiAction(actionJson) {
+function cockpitConfirmAiAction(actionJson, userGlMapJson) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const spec = typeof actionJson === 'string' ? JSON.parse(actionJson) : (actionJson || {});
-  return executeConfirmedCopilotAction(spec, { ss });
+  let userSuppliedGlBySaleKey = {};
+  if (userGlMapJson) {
+    try {
+      userSuppliedGlBySaleKey = typeof userGlMapJson === 'string' ? JSON.parse(userGlMapJson) : (userGlMapJson || {});
+    } catch (e) { userSuppliedGlBySaleKey = {}; }
+  }
+  return executeConfirmedCopilotAction(spec, { ss, userSuppliedGlBySaleKey });
 }
 
 function cockpitClearAiHistory() {
@@ -18132,7 +18157,8 @@ function buildAiCopilotWorkspaceHtml(params) {
           }
           _wsActs = Array.isArray(res.proposedActions) ? res.proposedActions : [];
           document.getElementById('wsActions').innerHTML = _wsActs.map(function(a, idx){
-            return '<div style="border:1px solid #f59e0b;background:#fffbeb;padding:6px;border-radius:4px;margin-bottom:4px;font-size:11px;"><div>'+_wsEsc(a.summary)+'</div><button type="button" onclick="wsConfirm('+idx+')" style="margin-top:4px;padding:4px 9px;background:#15803d;color:#fff;border:none;border-radius:3px;cursor:pointer;font-weight:bold;">✓ '+_wsEsc(a.buttonLabel||'Confirm & Apply')+'</button></div>';
+            var bodyHtml = a.confirmCardHtml ? a.confirmCardHtml : ('<div>'+_wsEsc(a.summary)+'</div>' + (a.modelNote ? ('<div style="font-size:10px;color:#475569;margin-top:3px;"><strong>AI\'s note:</strong> '+_wsEsc(a.modelNote)+'</div>') : ''));
+            return '<div id="wsCard_'+idx+'" style="border:1px solid #f59e0b;background:#fffbeb;padding:6px;border-radius:4px;margin-bottom:4px;font-size:11px;">'+bodyHtml+'<button type="button" onclick="wsConfirm('+idx+')" style="margin-top:4px;padding:4px 9px;background:#15803d;color:#fff;border:none;border-radius:3px;cursor:pointer;font-weight:bold;">✓ '+_wsEsc(a.buttonLabel||'Confirm & Apply')+'</button></div>';
           }).join('');
           st.style.color='#15803d'; st.innerText='✓ '+res.model+' answered ('+(res.toolCallsExecuted?res.toolCallsExecuted.length:0)+' tool calls)';
           inp.value='';
@@ -18141,8 +18167,18 @@ function buildAiCopilotWorkspaceHtml(params) {
       function wsConfirm(idx){
         var act=_wsActs[idx], st=document.getElementById('wsStatus');
         if(!act) return;
+        var card=document.getElementById('wsCard_'+idx), userGl={};
+        if(card){
+          var glInps=card.querySelectorAll('.pos-sale-gl-input');
+          for(var g=0;g<glInps.length;g++){
+            var sk=glInps[g].getAttribute('data-sale-key')||'';
+            var rv=String(glInps[g].value||'').trim();
+            if(!rv||isNaN(parseFloat(rv))){ st.style.color='#b91c1c'; st.innerText='Enter custodian Closed-Positions G/L ($) before confirming.'; glInps[g].focus(); return; }
+            if(sk) userGl[sk]=parseFloat(rv);
+          }
+        }
         st.style.color='#475569'; st.innerText='Applying confirmed action...';
-        google.script.run.withSuccessHandler(function(r){ st.style.color=(r&&r.ok)?'#15803d':'#b91c1c'; st.innerText=(r&&(r.summary||r.error))||'Done'; }).cockpitConfirmAiAction(JSON.stringify(act));
+        google.script.run.withSuccessHandler(function(r){ st.style.color=(r&&r.ok)?'#15803d':'#b91c1c'; st.innerText=(r&&(r.summary||r.error))||'Done'; }).cockpitConfirmAiAction(JSON.stringify(act), JSON.stringify(userGl));
       }
       function wsClear(){ google.script.run.withSuccessHandler(function(){ document.getElementById('wsThread').innerHTML=''; document.getElementById('wsActions').innerHTML=''; }).cockpitClearAiHistory(); }
       function wsCopyBundle(){
@@ -19250,7 +19286,11 @@ function runAllAcceptanceTests(headless) {
       _runIsolatedTest('T210', 'AI-COPILOT-07: Unified AI Settings & Household Profile (UX-ITER-01) Round-Trip', _testT210_AiSettingsAndHouseholdProfileRoundTrip),
       _runIsolatedTest('T211', 'AI-COPILOT-08: Public Template Key Wipe & Live MCP Hard-Secret Isolation', _testT211_PublicTemplateKeyWipeAndMcpSnapshot),
       _runIsolatedTest('T212', 'AI-COPILOT-09: Pruned AI-First Menu & Full Workspace / Settings Modal HTML', _testT212_PrunedMenuAndAiModalsHtmlAudit),
-      _runIsolatedTest('T213', 'v3.14.0 AI-First Architecture Release Gate (213 Core + 12 Ingestion = 225 Tests)', _testT213_V3140ReleaseGate)
+      _runIsolatedTest('T213', 'v3.14.0 AI-First Architecture Release Gate (213 Core + 12 Ingestion = 225 Tests)', _testT213_V3140ReleaseGate),
+      _runIsolatedTest('T214', 'LLM-01 (P0): Close GAIN/LOSS Write Path, Batch saleKeys[] & Missing-Basis Card', _testT214_Llm01CloseGainLossWriteBoundary),
+      _runIsolatedTest('T215', 'LLM-02 (P0): Chat-History <8000B Cap & Throwing Store Fault Isolation', _testT215_Llm02ChatHistoryByteBudgetAndFaultIsolation),
+      _runIsolatedTest('T216', 'LLM-03 (P1): Code-Rendered Policy/Household Confirm Diff & Range Guard', _testT216_Llm03CodeRenderedConfirmCardsAndValidation),
+      _runIsolatedTest('T217', 'v3.14.1 Hotfix Release Gate & 4-Provider Parity Verification (217 Core + 12 Ingestion)', _testT217_V3141HotfixReleaseGate)
     ];
   } finally {
     __POS_UNIT_TEST_ISOLATION__ = false;
@@ -27928,6 +27968,225 @@ function _testT213_V3140ReleaseGate() {
   };
 }
 
+function _testT214_Llm01CloseGainLossWriteBoundary() {
+  const realId = 'ACCT-TAX-01';
+  const accounts = [{ accountId: realId, accountName: 'Taxable Brokerage', custodian: 'Fidelity', taxBucket: 'Taxable', phase0Cleared: true }];
+  const holdings = [
+    { lotId: 'L_VTI', accountId: realId, taxBucket: 'Taxable', ticker: 'VTI', slotId: 'EQ_US_CORE', shares: 100, price: 240, marketValue: 24000, costBasis: 28000 } // $280/sh basis
+  ];
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const tSheet = _mkFullMockSheet([
+    ['Txn_ID', 'Date', 'Acct', 'Bucket', 'Type', 'Ticker', 'Group', 'Amt', 'Days', 'Win', 'DL', 'Shares', 'GL', 'Acq'],
+    ['H2'], ['H3'],
+    ['TX_LOSS_1', todayIso, realId, 'Taxable', 'SELL_UNRECONCILED', 'VTI', 'US_TOTAL', 2400, 1, true, '', 10, '', '2025-01-10'],
+    ['TX_NOBASIS_2', todayIso, realId, 'Taxable', 'SELL_UNRECONCILED', 'VXUS', 'INTL_TOTAL', 1200, 1, true, '', 20, '', '2025-01-10']
+  ]);
+  const govSheet = _mkFullMockSheet([['Log_ID', 'Date', 'Type', 'Summary', 'Val', 'Contrib', 'Who'], ['H2'], ['H3']]);
+  const txnsArr = [
+    { txnId: 'TX_LOSS_1', tradeDate: todayIso, accountId: realId, taxBucket: 'Taxable', type: 'SELL_UNRECONCILED', ticker: 'VTI', amount: 2400, shares: 10, daysSinceTrade: 1 },
+    { txnId: 'TX_NOBASIS_2', tradeDate: todayIso, accountId: realId, taxBucket: 'Taxable', type: 'SELL_UNRECONCILED', ticker: 'VXUS', amount: 1200, shares: 20, daysSinceTrade: 1 }
+  ];
+  const pending = getUnreconciledSales(tSheet, 30, accounts);
+  const lossKey = pending[0].saleKey;
+  const noBasisKey = pending[1].saleKey;
+
+  // 1. Missing saleKey/saleKeys (even with resolveAll:true) stages nothing and lists valid keys
+  const missingRes = executePortfolioOsCopilotTool('stage_resolve_taxable_sales', { resolveAll: true, outcome: 'GAIN' }, { accounts, holdings, txns: txnsArr });
+  const missingBlocked = !missingRes.staged && String(missingRes.error || '').includes(lossKey);
+
+  // 2. Model supplies outcome:'GAIN' and realizedGL:500 on a real -$400 loss sale -> ignored!
+  const lossStage = executePortfolioOsCopilotTool('stage_resolve_taxable_sales', {
+    saleKeys: [lossKey],
+    outcome: 'GAIN',
+    realizedGL: 500
+  }, { accounts, holdings, txns: txnsArr });
+  const lossAction = lossStage && lossStage.proposedAction;
+  const lossExec = executeConfirmedCopilotAction(lossAction, { txnsSheet: tSheet, govSheet, accounts, holdings, useScriptProps: false });
+  const lossLockedPreserved = Boolean(
+    lossStage.staged &&
+    lossAction.payload.sales[0].computedRealizedGL === -400 &&
+    lossAction.payload.sales[0].resultingTxnType === 'SELL_LOSS' &&
+    lossAction.confirmCardHtml.includes('-$400.00') &&
+    lossAction.confirmCardHtml.includes('KEEP 30d Wash Lock') &&
+    lossExec.ok &&
+    tSheet._arr[3][4] === 'SELL_LOSS' &&
+    tSheet._arr[3][12] === -400
+  );
+
+  // 3. Batch + missing basis sale: confirm card lists missing-basis sale & blocks without user G/L input, then succeeds with user G/L
+  const nbStage = executePortfolioOsCopilotTool('stage_resolve_taxable_sales', { saleKeys: [noBasisKey] }, { accounts, holdings, txns: txnsArr });
+  const nbAction = nbStage && nbStage.proposedAction;
+  const blockedWithoutUserGl = !executeConfirmedCopilotAction(nbAction, { txnsSheet: tSheet, govSheet, accounts, holdings, useScriptProps: false }).ok;
+  const appliedWithUserGl = executeConfirmedCopilotAction(nbAction, {
+    txnsSheet: tSheet, govSheet, accounts, holdings,
+    userSuppliedGlBySaleKey: { [noBasisKey]: -125 },
+    useScriptProps: false
+  });
+  const cardHasBoth = Boolean(
+    nbAction &&
+    nbAction.confirmCardHtml.includes('VXUS') &&
+    nbAction.confirmCardHtml.includes('Basis missing') &&
+    blockedWithoutUserGl &&
+    appliedWithUserGl.ok &&
+    tSheet._arr[4][4] === 'SELL_LOSS'
+  );
+
+  // 4. Quick prompt chip replacement check + tool schema stripped of outcome/realizedGL/resolveAll
+  const chips = getContextAwareQuickPrompts({ pendingSalesCount: 2, queue: { queueItems: [] } });
+  const hasExplainChip = chips.some(c => c.label === 'Explain my unreconciled sales' && c.question === 'Explain my unreconciled sales');
+  const stageSpec = getPortfolioOsCopilotToolSpecs().find(t => t.name === 'stage_resolve_taxable_sales');
+  const propsObj = (stageSpec && stageSpec.parameters && stageSpec.parameters.properties) || {};
+  const schemaClean = !propsObj.outcome && !propsObj.realizedGL && !propsObj.resolveAll && Boolean(propsObj.saleKeys);
+
+  const passed = missingBlocked && lossLockedPreserved && cardHasBoth && hasExplainChip && schemaClean;
+  return {
+    id: 'T214',
+    name: 'LLM-01 (P0): Close GAIN/LOSS Write Path, Batch saleKeys[] & Missing-Basis Card',
+    passed,
+    expected: 'MissingBlocked=true, LossIgnoredModelGain=true, MissingBasisUserInput=true, ChipUpdated=true, SchemaClean=true',
+    actual: `Missing=${missingBlocked}, LossLock=${lossLockedPreserved}, NoBasisCard=${cardHasBoth}, Chip=${hasExplainChip}, Schema=${schemaClean}`
+  };
+}
+
+function _testT215_Llm02ChatHistoryByteBudgetAndFaultIsolation() {
+  const propsStore = {};
+  const accounts = [{ accountId: 'ACCT-TAX-01', accountName: 'Taxable', custodian: 'Fidelity', taxBucket: 'Taxable', phase0Cleared: true }];
+  const holdings = [_mockHolding('ACCT-TAX-01', 'Taxable', 'VTI', 'EQ_US_CORE', 50000)];
+  const longText = 'Deterministic portfolio briefing line. '.repeat(160); // ~6,080 chars
+
+  let allOk = true;
+  let maxAnswerLen = 0;
+  for (let i = 0; i < 10; i++) {
+    const turn = runPortfolioOsAiCopilotTurn({
+      provider: 'ANTHROPIC',
+      apiKey: 'sk-' + 'ant-histTest123456',
+      userMessage: `Turn ${i + 1}: Explain status`,
+      accounts, holdings, txns: [], propsStore, persistHistory: true,
+      httpFetcher: () => ({
+        statusCode: 200,
+        bodyText: JSON.stringify({ content: [{ type: 'text', text: `[T${i + 1}] ` + longText.slice(0, 6000) }] })
+      })
+    });
+    if (!turn || !turn.ok) allOk = false;
+    if (turn && turn.answerText) maxAnswerLen = Math.max(maxAnswerLen, turn.answerText.length);
+  }
+  const storedJson = String(propsStore.AI_CHAT_HISTORY_JSON || '');
+  const storedBytes = _utf8ByteLength(storedJson);
+  const underBudget = storedBytes > 0 && storedBytes < 8000 && maxAnswerLen >= 6000;
+
+  // Throwing property store must still return ok:true with full answerText
+  const throwingStore = new Proxy({}, {
+    get: () => '',
+    set: () => { throw new Error('Simulated Apps Script property storage quota overflow'); }
+  });
+  const faultTurn = runPortfolioOsAiCopilotTurn({
+    provider: 'OPENAI',
+    apiKey: 'sk-' + 'proj-faultTest123456',
+    userMessage: 'Verify fault isolation',
+    accounts, holdings, txns: [], propsStore: throwingStore, persistHistory: true, useHistory: false,
+    httpFetcher: () => ({
+      statusCode: 200,
+      bodyText: JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'Paid response preserved cleanly.' } }] })
+    })
+  });
+  const faultOk = Boolean(faultTurn && faultTurn.ok && faultTurn.answerText === 'Paid response preserved cleanly.' && faultTurn.historyPersistWarning);
+
+  const passed = allOk && underBudget && faultOk;
+  return {
+    id: 'T215',
+    name: 'LLM-02 (P0): Chat-History <8000B Cap & Throwing Store Fault Isolation',
+    passed,
+    expected: 'All10TurnsOk=true, StoredBytes<8000, FullAnswer>=6000, ThrowingStoreReturnsAnswer=true',
+    actual: `AllOk=${allOk}, StoredBytes=${storedBytes}, MaxAnsLen=${maxAnswerLen}, FaultOk=${faultOk}`
+  };
+}
+
+function _testT216_Llm03CodeRenderedConfirmCardsAndValidation() {
+  const rc = {
+    accounts: CONFIG.DEFAULT_ACCOUNTS,
+    holdings: [_mockHolding('ACCT-TAX-01', 'Taxable', 'VTI', 'EQ_US_CORE', 50000)],
+    txns: [],
+    policyParams: { EMERGENCY_RESERVE_FLOOR: 150000, PHASE4_ACTIVE: false },
+    householdConfig: { filingStatus: 'mfj', stateOfResidence: 'FL' }
+  };
+
+  // Out-of-range / wrong-type updates must be refused at stage time
+  const badFloor = executePortfolioOsCopilotTool('stage_update_household_or_policy', {
+    policyUpdatesJson: JSON.stringify({ EMERGENCY_RESERVE_FLOOR: -500 })
+  }, rc);
+  const badBool = executePortfolioOsCopilotTool('stage_update_household_or_policy', {
+    policyUpdatesJson: JSON.stringify({ PHASE4_ACTIVE: 'yes' })
+  }, rc);
+  const badState = executePortfolioOsCopilotTool('stage_update_household_or_policy', {
+    householdUpdatesJson: JSON.stringify({ filingStatus: 'invalid_enum', stateOfResidence: 'ZZ' })
+  }, rc);
+  const refusedBad = !badFloor.staged && !badBool.staged && !badState.staged;
+
+  // Valid update renders code diff table (old -> new) + AI's note below
+  const goodStage = executePortfolioOsCopilotTool('stage_update_household_or_policy', {
+    policyUpdatesJson: JSON.stringify({ EMERGENCY_RESERVE_FLOOR: 165000, PHASE4_ACTIVE: true }),
+    householdUpdatesJson: JSON.stringify({ stateOfResidence: 'TX' }),
+    summary: 'Raised reserve buffer to match spending review.'
+  }, rc);
+  const act = goodStage && goodStage.proposedAction;
+  const html = (act && act.confirmCardHtml) || '';
+  const hasDiffAndNote = Boolean(
+    goodStage.staged &&
+    act.payload.diffRows.length === 3 &&
+    html.includes('150000') &&
+    html.includes('165000') &&
+    html.includes('false') &&
+    html.includes('true') &&
+    html.includes('FL') &&
+    html.includes('TX') &&
+    html.includes("AI's note:") &&
+    html.indexOf('165000') < html.indexOf("AI's note:")
+  );
+
+  const passed = refusedBad && hasDiffAndNote;
+  return {
+    id: 'T216',
+    name: 'LLM-03 (P1): Code-Rendered Policy/Household Confirm Diff & Range Guard',
+    passed,
+    expected: 'OutOfRangeRefused=true, CardHasOldAndNew+AIsNoteBelow=true',
+    actual: `Refused=${refusedBad}, DiffAndNote=${hasDiffAndNote}`
+  };
+}
+
+function _testT217_V3141HotfixReleaseGate() {
+  const hash = computeCanonicalConfigHash();
+  const providers = ['ANTHROPIC', 'GEMINI', 'OPENAI', 'OPENROUTER_COMPAT'];
+  const providerMatrixOk = providers.every(p => {
+    const req = buildProviderHttpRequest({
+      provider: p,
+      apiKey: p === 'ANTHROPIC' ? ('sk-' + 'ant-mock123') : (p === 'GEMINI' ? ('AIza' + 'mock123') : ('sk-' + 'proj-mock123')),
+      systemPrompt: 'System',
+      messages: p === 'GEMINI' ? [{ role: 'user', parts: [{ text: 'hi' }] }] : [{ role: 'user', content: 'hi' }],
+      tools: []
+    });
+    const sampleBody = p === 'ANTHROPIC'
+      ? JSON.stringify({ content: [{ type: 'text', text: 'ok' }] })
+      : (p === 'GEMINI'
+        ? JSON.stringify({ candidates: [{ content: { parts: [{ text: 'ok' }] } }] })
+        : JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'ok' } }] }));
+    const parsed = parseProviderHttpResponse(p, 200, sampleBody);
+    return req && req.url && parsed && parsed.ok && parsed.text === 'ok';
+  });
+  const passed = isSemverAtLeast(CONFIG.VERSION, '3.14.1') &&
+    providerMatrixOk &&
+    typeof computePendingSalesRealizedGlPreview === 'function' &&
+    typeof enforceChatHistoryByteBudget === 'function' &&
+    typeof validatePolicyAndHouseholdUpdates === 'function' &&
+    /^[0-9a-f]{64}$/.test(hash);
+  return {
+    id: 'T217',
+    name: 'v3.14.1 Hotfix Release Gate & 4-Provider Parity Verification (217 Core + 12 Ingestion)',
+    passed,
+    expected: 'VERSION>=3.14.1, 4ProviderMatrix=true, LLM-01..03 Helpers Loaded',
+    actual: `v${CONFIG.VERSION}, Providers=${providerMatrixOk}, SHA=${hash.slice(0, 8)}`
+  };
+}
+
 function _displayTestResultsModal(results) {
   const ui = SpreadsheetApp.getUi();
   const allPassed = results.every(r => r.passed);
@@ -30212,6 +30471,225 @@ function reconcileTransactionSaleGainLoss(params) {
     shares: updShares > 0 ? updShares : 0,
     acquisitionDate: updAcq || '',
     isLongTerm
+  };
+}
+
+/**
+ * LLM-01 (P0): Deterministically computes realized G/L preview and resulting wash-sale lock state
+ * for every pending Taxable SELL_UNRECONCILED row using lots and transactions in code.
+ * Never accepts model-supplied GAIN/LOSS outcome or realizedGL.
+ */
+function computePendingSalesRealizedGlPreview(params) {
+  const p = params || {};
+  const ss = p.ss || (!__POS_UNIT_TEST_ISOLATION__ && typeof SpreadsheetApp !== 'undefined' && SpreadsheetApp.getActiveSpreadsheet ? SpreadsheetApp.getActiveSpreadsheet() : null);
+  const txnsSource = p.txnsSheet || (ss ? ss.getSheetByName(CONFIG.TABS.TRANSACTIONS_61D) : null) || (Array.isArray(p.txns) ? p.txns : []);
+  let accounts = Array.isArray(p.accounts) ? p.accounts : [];
+  if (!accounts.length && ss && typeof _getRegisteredAccounts === 'function') {
+    try {
+      const aSh = ss.getSheetByName(CONFIG.TABS.ACCOUNTS_MASTER);
+      if (aSh) accounts = _getRegisteredAccounts(aSh);
+    } catch (e) { }
+  }
+  let holdings = Array.isArray(p.holdings) ? p.holdings : [];
+  const hSh = p.holdingsSheet || (ss ? ss.getSheetByName(CONFIG.TABS.HOLDINGS_LOTS) : null);
+  if (!holdings.length && hSh && typeof _getLiveHoldings === 'function') {
+    try { holdings = _getLiveHoldings(hSh); } catch (e) { }
+  }
+  const maxDays = p.maxDays !== undefined ? p.maxDays : 30;
+  const pending = getUnreconciledSales(txnsSource, maxDays, accounts);
+  const rawTxnsById = {};
+  if (Array.isArray(p.txns)) {
+    for (const t of p.txns) {
+      if (t && t.txnId) rawTxnsById[String(t.txnId).trim()] = t;
+    }
+  }
+
+  const items = pending.map((item) => {
+    const acctU = String(item.accountId || '').trim().toUpperCase();
+    const tkrU = String(item.ticker || '').trim().toUpperCase();
+    const shares = parseFloat(item.shares) || 0;
+    const grossProceeds = Math.abs(parseFloat(item.grossProceeds) || 0);
+    const rawTxn = rawTxnsById[String(item.txnId || '').trim()] || null;
+    const txnExplicitGl = (item.realizedGL !== '' && item.realizedGL !== null && item.realizedGL !== undefined && !isNaN(parseFloat(item.realizedGL)))
+      ? parseFloat(item.realizedGL)
+      : null;
+    const txnExplicitCostBasis = (rawTxn && rawTxn.costBasis !== undefined && rawTxn.costBasis !== '' && !isNaN(parseFloat(rawTxn.costBasis)) && parseFloat(rawTxn.costBasis) > 0)
+      ? parseFloat(rawTxn.costBasis)
+      : null;
+
+    let computedRealizedGL = null;
+    let basisStatus = 'MISSING_BASIS';
+    let basisNote = 'Lot cost basis missing or ambiguous — enter custodian Closed-Positions G/L ($).';
+
+    if (txnExplicitGl !== null) {
+      computedRealizedGL = fromCents(toCents(txnExplicitGl));
+      basisStatus = 'COMPUTED_FROM_TXN';
+      basisNote = 'Pre-recorded closed-lot realized G/L on transaction row.';
+    } else if (txnExplicitCostBasis !== null && grossProceeds > 0) {
+      computedRealizedGL = fromCents(toCents(grossProceeds - txnExplicitCostBasis));
+      basisStatus = 'COMPUTED_EXACT';
+      basisNote = 'Computed from recorded closed-lot cost basis.';
+    } else if (shares > 0 && grossProceeds > 0) {
+      const unitSalePrice = grossProceeds / shares;
+      const matchingLots = (holdings || []).filter(h =>
+        h &&
+        String(h.accountId || '').trim().toUpperCase() === acctU &&
+        String(h.ticker || '').trim().toUpperCase() === tkrU &&
+        (parseFloat(h.shares) || 0) > 0 &&
+        (parseFloat(h.costBasis) || 0) > 0
+      );
+      if (matchingLots.length > 0) {
+        const unitCosts = matchingLots.map(h => parseFloat(h.costBasis) / parseFloat(h.shares)).filter(v => isFinite(v) && v > 0);
+        if (unitCosts.length > 0) {
+          const minUc = Math.min(...unitCosts);
+          const maxUc = Math.max(...unitCosts);
+          if (Math.abs(maxUc - minUc) <= 0.01) {
+            computedRealizedGL = fromCents(toCents((unitSalePrice - minUc) * shares));
+            basisStatus = 'COMPUTED_EXACT';
+            basisNote = `Computed from uniform ${tkrU} lot basis ($${minUc.toFixed(2)}/sh vs $${unitSalePrice.toFixed(2)}/sh sale).`;
+          } else if (unitSalePrice < minUc - 0.005) {
+            computedRealizedGL = fromCents(toCents((unitSalePrice - minUc) * shares));
+            basisStatus = 'COMPUTED_ALL_LOTS_LOSS';
+            basisNote = `Every matching ${tkrU} lot has basis >= $${minUc.toFixed(2)}/sh > $${unitSalePrice.toFixed(2)}/sh sale (confirmed LOSS).`;
+          } else if (unitSalePrice > maxUc + 0.005) {
+            computedRealizedGL = fromCents(toCents((unitSalePrice - maxUc) * shares));
+            basisStatus = 'COMPUTED_ALL_LOTS_GAIN';
+            basisNote = `Every matching ${tkrU} lot has basis <= $${maxUc.toFixed(2)}/sh < $${unitSalePrice.toFixed(2)}/sh sale (confirmed GAIN).`;
+          } else {
+            basisStatus = 'MISSING_BASIS';
+            basisNote = `Lots for ${tkrU} straddle $${unitSalePrice.toFixed(2)}/sh — enter exact SpecID closed-lot G/L from custodian.`;
+          }
+        }
+      }
+    }
+
+    const resultingTxnType = computedRealizedGL === null
+      ? 'REQUIRES_USER_GL_INPUT'
+      : (computedRealizedGL < -0.005 ? 'SELL_LOSS' : 'SELL_GAIN');
+    const resultingLock = computedRealizedGL === null
+      ? 'PENDING_USER_GL_INPUT'
+      : (resultingTxnType === 'SELL_LOSS' ? 'KEEP_30D_WASH_LOCK' : 'CLEAR_FALSE_WASH_LOCK');
+
+    return Object.assign({}, item, {
+      computedRealizedGL,
+      basisStatus,
+      basisNote,
+      resultingTxnType,
+      resultingLock
+    });
+  });
+
+  return {
+    items,
+    validSaleKeys: items.map(x => x.saleKey),
+    requiresUserGlInput: items.some(x => x.basisStatus === 'MISSING_BASIS')
+  };
+}
+
+/**
+ * LLM-01: Applies human-confirmed taxable sale resolutions where realized G/L comes strictly from
+ * deterministic engine computation or explicit user-typed custodian G/L input (never model output).
+ */
+function executeResolvedTaxableSalesItems(params) {
+  const p = params || {};
+  const ss = p.ss || (!__POS_UNIT_TEST_ISOLATION__ && typeof SpreadsheetApp !== 'undefined' && SpreadsheetApp.getActiveSpreadsheet ? SpreadsheetApp.getActiveSpreadsheet() : null);
+  const txnsSheet = p.txnsSheet || (ss ? ss.getSheetByName(CONFIG.TABS.TRANSACTIONS_61D) : null);
+  const holdingsSheet = p.holdingsSheet || (ss ? ss.getSheetByName(CONFIG.TABS.HOLDINGS_LOTS) : null);
+  const govSheet = p.govSheet || (ss ? ss.getSheetByName(CONFIG.TABS.GOVERNANCE_DECISION_LOG) : null);
+  let accounts = Array.isArray(p.accounts) ? p.accounts : [];
+  if (!accounts.length && ss && typeof _getRegisteredAccounts === 'function') {
+    try {
+      const aSh = ss.getSheetByName(CONFIG.TABS.ACCOUNTS_MASTER);
+      if (aSh) accounts = _getRegisteredAccounts(aSh);
+    } catch (e) { }
+  }
+  if (!txnsSheet) {
+    return { ok: false, resolvedCount: 0, healedCount: 0, error: '04_Transactions_61d sheet not found.' };
+  }
+
+  const healRes = healNonTaxableUnreconciledSales(txnsSheet, accounts);
+  const requestedItems = Array.isArray(p.sales) ? p.sales : [];
+  const requestedKeys = Array.from(new Set(requestedItems.map(x => String(x && x.saleKey ? x.saleKey : x || '').trim()).filter(Boolean)));
+  if (!requestedKeys.length) {
+    return { ok: false, resolvedCount: 0, healedCount: healRes.healedCount, error: 'No explicit saleKeys selected to resolve.' };
+  }
+
+  const preview = computePendingSalesRealizedGlPreview({
+    ss,
+    txnsSheet,
+    holdingsSheet,
+    holdings: p.holdings,
+    accounts,
+    maxDays: p.maxDays !== undefined ? p.maxDays : 30
+  });
+  const byKey = {};
+  for (const item of preview.items) byKey[item.saleKey] = item;
+  const userGlMap = p.userSuppliedGlBySaleKey && typeof p.userSuppliedGlBySaleKey === 'object' ? p.userSuppliedGlBySaleKey : {};
+
+  // Pre-validate every requested item before writing any cell
+  const resolvedPlan = [];
+  const missingGlKeys = [];
+  for (const sk of requestedKeys) {
+    const liveItem = byKey[sk];
+    if (!liveItem) continue;
+    let glToWrite = liveItem.computedRealizedGL;
+    if (glToWrite === null || glToWrite === undefined) {
+      const rawUserGl = userGlMap[sk];
+      const parsed = (rawUserGl !== undefined && rawUserGl !== null && String(rawUserGl).trim() !== '')
+        ? parseFloat(String(rawUserGl).replace(/[$,\s]/g, ''))
+        : NaN;
+      if (isNaN(parsed)) {
+        missingGlKeys.push(`${liveItem.ticker} (${liveItem.tradeDate}, ${sk})`);
+        continue;
+      }
+      glToWrite = fromCents(toCents(parsed));
+    }
+    resolvedPlan.push({ liveItem, glToWrite });
+  }
+
+  if (missingGlKeys.length > 0) {
+    return {
+      ok: false,
+      resolvedCount: 0,
+      healedCount: healRes.healedCount,
+      error: `Missing custodian realized G/L input for: ${missingGlKeys.join(', ')}. Enter the Closed-Positions G/L before confirming.`
+    };
+  }
+
+  let resolvedCount = 0;
+  const details = [];
+  for (const entry of resolvedPlan) {
+    const res = reconcileTransactionSaleGainLoss({
+      ss,
+      txnsSheet,
+      govSheet,
+      txnId: entry.liveItem.txnId,
+      realizedGL: entry.glToWrite,
+      notes: 'Confirmed via AI Copilot (Deterministic G/L)',
+      useScriptProps: p.useScriptProps
+    });
+    if (res && res.ok) {
+      resolvedCount++;
+      details.push(`${res.ticker} ${res.tradeDate}: ${res.newType} ($${res.realizedGL.toFixed(2)})`);
+    }
+  }
+
+  if (!__POS_UNIT_TEST_ISOLATION__ && ss && (resolvedCount > 0 || healRes.healedCount > 0) && typeof runWashSaleScan === 'function') {
+    try { runWashSaleScan(); } catch (e) { }
+  }
+
+  const rawSummary = resolvedCount > 0
+    ? `[RESOLVED] Reconciled ${resolvedCount} Taxable sale(s): ${details.join('; ')}${healRes.healedCount > 0 ? ` (auto-cleared ${healRes.healedCount} tax-exempt sale(s))` : ''}.`
+    : (healRes.healedCount > 0
+      ? `[RESOLVED] Auto-cleared ${healRes.healedCount} tax-exempt Qualified sale(s) (0 matching pending Taxable sales).`
+      : 'No matching unreconciled Taxable sales found.');
+  const summary = typeof scrubRawAccountNumbersInText === 'function' ? scrubRawAccountNumbersInText(rawSummary) : rawSummary;
+
+  return {
+    ok: resolvedCount > 0 || healRes.healedCount > 0,
+    resolvedCount,
+    healedCount: healRes.healedCount,
+    summary
   };
 }
 
@@ -40375,16 +40853,20 @@ function getPortfolioOsCopilotToolSpecs() {
     },
     {
       name: 'stage_resolve_taxable_sales',
-      description: 'Stage a human-confirmed action button to mark an unreconciled Taxable sale (or all pending Taxable sales) as GAIN or LOSS so false wash locks clear or 30d shield activates.',
+      description: 'Stage a human-confirmed action card for specific unreconciled Taxable saleKey(s) returned by getUnreconciledSales in this turn. The engine computes realized G/L from lots/transactions (never supplied by the AI) and locks or clears 30d wash rules accordingly.',
       parameters: {
         type: 'object',
         properties: {
-          saleKey: { type: 'string', description: 'Specific SK_... key (or omit when resolveAll=true)' },
-          resolveAll: { type: 'boolean', description: 'Set true to resolve all pending Taxable sales with the same outcome' },
-          outcome: { type: 'string', description: 'GAIN or LOSS' },
-          realizedGL: { type: 'number', description: 'Optional exact dollar gain/loss (+ or -)' }
-        },
-        required: ['outcome']
+          saleKeys: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Explicit list of pending SK_... saleKey values returned by getUnreconciledSales in this turn (no resolveAll wildcard)'
+          },
+          saleKey: {
+            type: 'string',
+            description: 'Optional single SK_... saleKey returned by getUnreconciledSales (use saleKeys for multiple sales)'
+          }
+        }
       }
     },
     {
@@ -40413,6 +40895,245 @@ function getPortfolioOsCopilotToolSpecs() {
       }
     }
   ];
+}
+
+const COPILOT_ALLOWED_STATE_CODES = new Set([
+  'AL', 'AK', 'AZ', 'AR', 'CA', 'CO', 'CT', 'DE', 'FL', 'GA',
+  'HI', 'ID', 'IL', 'IN', 'IA', 'KS', 'KY', 'LA', 'ME', 'MD',
+  'MA', 'MI', 'MN', 'MS', 'MO', 'MT', 'NE', 'NV', 'NH', 'NJ',
+  'NM', 'NY', 'NC', 'ND', 'OH', 'OK', 'OR', 'PA', 'RI', 'SC',
+  'SD', 'TN', 'TX', 'UT', 'VT', 'VA', 'WA', 'WV', 'WI', 'WY', 'DC'
+]);
+
+/**
+ * LLM-03: Strict type, enum, and range validation for every allowlisted 01_Policy_Config
+ * and LOCAL_HOUSEHOLD_JSON.householdConfig key before staging or applying writes.
+ */
+function validatePolicyAndHouseholdUpdates(polUpdates, hhUpdates) {
+  const pol = polUpdates && typeof polUpdates === 'object' ? polUpdates : {};
+  const hh = hhUpdates && typeof hhUpdates === 'object' ? hhUpdates : {};
+  const cleanPol = {};
+  const cleanHh = {};
+  const errors = [];
+
+  const POLICY_RULES = {
+    HSA_COVERAGE_TYPE: v => {
+      const s = String(v || '').trim().toUpperCase();
+      return ['QUALIFIED_SELF', 'QUALIFIED_FAMILY', 'NOT_ELIGIBLE', 'UNKNOWN'].includes(s)
+        ? { ok: true, value: s }
+        : { ok: false, error: 'HSA_COVERAGE_TYPE must be QUALIFIED_SELF, QUALIFIED_FAMILY, NOT_ELIGIBLE, or UNKNOWN.' };
+    },
+    HSA_ESTABLISHED_DATE: v => {
+      const s = String(v === undefined || v === null ? '' : v).trim();
+      return (s === '' || /^\d{4}-\d{2}-\d{2}$/.test(s))
+        ? { ok: true, value: s }
+        : { ok: false, error: 'HSA_ESTABLISHED_DATE must be YYYY-MM-DD or empty string.' };
+    },
+    PHASE4_ACTIVE: v => typeof v === 'boolean' ? { ok: true, value: v } : { ok: false, error: 'PHASE4_ACTIVE must be a strict boolean.' },
+    WEEKLY_CHECKIN_EMAIL_ENABLED: v => typeof v === 'boolean' ? { ok: true, value: v } : { ok: false, error: 'WEEKLY_CHECKIN_EMAIL_ENABLED must be a strict boolean.' },
+    WAVE_EMAIL_REMINDERS: v => typeof v === 'boolean' ? { ok: true, value: v } : { ok: false, error: 'WAVE_EMAIL_REMINDERS must be a strict boolean.' },
+    AUTO_OPEN_COCKPIT_ON_LOAD: v => typeof v === 'boolean' ? { ok: true, value: v } : { ok: false, error: 'AUTO_OPEN_COCKPIT_ON_LOAD must be a strict boolean.' },
+    UI_MODE: v => {
+      const s = String(v || '').trim().toUpperCase();
+      return ['SIMPLE', 'EXPERT'].includes(s) ? { ok: true, value: s } : { ok: false, error: 'UI_MODE must be SIMPLE or EXPERT.' };
+    },
+    INCOME_YEAR_TYPE: v => {
+      const s = String(v || '').trim().toUpperCase();
+      return ['HIGH_INCOME', 'NORMAL', 'LOW_RETIREMENT'].includes(s)
+        ? { ok: true, value: s }
+        : { ok: false, error: 'INCOME_YEAR_TYPE must be HIGH_INCOME, NORMAL, or LOW_RETIREMENT.' };
+    },
+    LTCG_ANNUAL_BUDGET: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100000000) ? { ok: true, value: v } : { ok: false, error: 'LTCG_ANNUAL_BUDGET must be a finite number >= 0.' },
+    PRIOR_YEAR_TOTAL_TAX: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100000000) ? { ok: true, value: v } : { ok: false, error: 'PRIOR_YEAR_TOTAL_TAX must be a finite number >= 0.' },
+    PRIOR_YEAR_AGI: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100000000) ? { ok: true, value: v } : { ok: false, error: 'PRIOR_YEAR_AGI must be a finite number >= 0.' },
+    FED_WITHHOLDING_YTD: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100000000) ? { ok: true, value: v } : { ok: false, error: 'FED_WITHHOLDING_YTD must be a finite number >= 0.' },
+    SE_NET_EARNINGS_YTD: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100000000) ? { ok: true, value: v } : { ok: false, error: 'SE_NET_EARNINGS_YTD must be a finite number >= 0.' },
+    EMERGENCY_RESERVE_FLOOR: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100000000) ? { ok: true, value: v } : { ok: false, error: 'EMERGENCY_RESERVE_FLOOR must be a finite number >= 0.' }
+  };
+
+  const HH_RULES = {
+    filingStatus: v => {
+      const s = String(v || '').trim().toLowerCase();
+      return ['mfj', 'single', 'mfs', 'hoh'].includes(s)
+        ? { ok: true, value: s }
+        : { ok: false, error: 'filingStatus must be mfj, single, mfs, or hoh.' };
+    },
+    stateOfResidence: v => {
+      const s = String(v || '').trim().toUpperCase();
+      return COPILOT_ALLOWED_STATE_CODES.has(s)
+        ? { ok: true, value: s }
+        : { ok: false, error: 'stateOfResidence must be a valid 2-letter US state or DC code.' };
+    },
+    taxYear: v => (typeof v === 'number' && Number.isInteger(v) && v >= 2024 && v <= 2035)
+      ? { ok: true, value: v }
+      : { ok: false, error: 'taxYear must be an integer between 2024 and 2035.' },
+    employmentRegime: v => {
+      const s = String(v || '').trim().toUpperCase();
+      return ['W2_FULL_TIME', 'SELF_EMPLOYED', 'MIXED_W2_SE', 'RETIRED'].includes(s)
+        ? { ok: true, value: s }
+        : { ok: false, error: 'employmentRegime must be W2_FULL_TIME, SELF_EMPLOYED, MIXED_W2_SE, or RETIRED.' };
+    },
+    hsaCoverageType: v => {
+      const s = String(v || '').trim().toUpperCase();
+      return ['QUALIFIED_SELF', 'QUALIFIED_FAMILY', 'NOT_ELIGIBLE', 'UNKNOWN'].includes(s)
+        ? { ok: true, value: s }
+        : { ok: false, error: 'hsaCoverageType must be QUALIFIED_SELF, QUALIFIED_FAMILY, NOT_ELIGIBLE, or UNKNOWN.' };
+    },
+    projectedMagi: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100000000) ? { ok: true, value: v } : { ok: false, error: 'projectedMagi must be a finite number >= 0.' },
+    projectedTaxableIncome: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100000000) ? { ok: true, value: v } : { ok: false, error: 'projectedTaxableIncome must be a finite number >= 0.' },
+    earnedIncomeUsd: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100000000) ? { ok: true, value: v } : { ok: false, error: 'earnedIncomeUsd must be a finite number >= 0.' },
+    annualSpendingNeedUsd: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100000000) ? { ok: true, value: v } : { ok: false, error: 'annualSpendingNeedUsd must be a finite number >= 0.' }
+  };
+
+  for (const [k, rawVal] of Object.entries(pol)) {
+    if (!POLICY_RULES[k]) {
+      errors.push(`Policy key "${k}" is not allowlisted.`);
+      continue;
+    }
+    const r = POLICY_RULES[k](rawVal);
+    if (!r.ok) errors.push(r.error);
+    else cleanPol[k] = r.value;
+  }
+
+  for (const [k, rawVal] of Object.entries(hh)) {
+    if (!HH_RULES[k]) {
+      errors.push(`Household key "${k}" is not allowlisted.`);
+      continue;
+    }
+    const r = HH_RULES[k](rawVal);
+    if (!r.ok) errors.push(r.error);
+    else cleanHh[k] = r.value;
+  }
+
+  if (errors.length > 0) {
+    return { ok: false, errors, policyUpdates: {}, householdUpdates: {} };
+  }
+  if (Object.keys(cleanPol).length === 0 && Object.keys(cleanHh).length === 0) {
+    return { ok: false, errors: ['No allowlisted policy or household updates supplied.'], policyUpdates: {}, householdUpdates: {} };
+  }
+  return { ok: true, errors: [], policyUpdates: cleanPol, householdUpdates: cleanHh };
+}
+
+function _escCopilotHtml(v) {
+  return String(v === undefined || v === null ? '' : v)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+/**
+ * LLM-01 & LLM-03: Renders deterministic confirm-card HTML directly from engine payloads.
+ * Shows affected rows / old-to-new diffs first, and any model note below labelled "AI's note".
+ */
+function renderCopilotConfirmCardHtml(actionObj) {
+  const act = actionObj && typeof actionObj === 'object' ? actionObj : {};
+  const payload = act.payload && typeof act.payload === 'object' ? act.payload : {};
+  const type = String(act.actionType || '').toUpperCase();
+  const modelNote = String(act.modelNote || '').trim();
+  const parts = [];
+
+  if (type === 'RESOLVE_TAXABLE_SALES') {
+    const sales = Array.isArray(payload.sales) ? payload.sales : [];
+    parts.push('<div style="font-weight:bold; color:#0f172a; margin-bottom:4px;">Affected Taxable Sale(s) (Code-Computed):</div>');
+    parts.push('<table style="width:100%; border-collapse:collapse; font-size:10px; background:#fff; margin-bottom:5px;">');
+    parts.push('<thead><tr style="background:#f1f5f9; text-align:left;"><th style="padding:3px 4px;">Date</th><th style="padding:3px 4px;">Account</th><th style="padding:3px 4px;">Ticker</th><th style="padding:3px 4px;">Shares</th><th style="padding:3px 4px;">Computed G/L ($)</th><th style="padding:3px 4px;">Resulting Lock</th></tr></thead><tbody>');
+    for (const s of sales) {
+      const sk = _escCopilotHtml(s.saleKey || '');
+      const glCell = (s.computedRealizedGL !== null && s.computedRealizedGL !== undefined && s.basisStatus !== 'MISSING_BASIS')
+        ? `<strong>${s.computedRealizedGL >= 0 ? '+$' : '-$'}${Math.abs(Number(s.computedRealizedGL)).toFixed(2)}</strong>`
+        : `<span style="color:#b91c1c; display:block; margin-bottom:2px;">Basis missing — enter custodian Closed-Positions G/L ($):</span><input type="number" step="0.01" class="pos-sale-gl-input" data-sale-key="${sk}" placeholder="e.g. -420.50 or 1250.00" style="width:120px; padding:2px 4px; font-size:10px; border:1px solid #cbd5e1; border-radius:3px;">`;
+      const lockLabel = s.resultingTxnType === 'SELL_LOSS'
+        ? 'KEEP 30d Wash Lock (SELL_LOSS)'
+        : (s.resultingTxnType === 'SELL_GAIN' ? 'Clear False Lock (SELL_GAIN)' : 'Set from entered G/L');
+      parts.push(
+        `<tr style="border-top:1px solid #e2e8f0;">` +
+        `<td style="padding:3px 4px;">${_escCopilotHtml(s.tradeDate || '')}</td>` +
+        `<td style="padding:3px 4px;">${_escCopilotHtml(s.accountId || '')}</td>` +
+        `<td style="padding:3px 4px;">${_escCopilotHtml(s.ticker || '')}</td>` +
+        `<td style="padding:3px 4px;">${_escCopilotHtml(s.shares || 0)}</td>` +
+        `<td style="padding:3px 4px;">${glCell}</td>` +
+        `<td style="padding:3px 4px;">${_escCopilotHtml(lockLabel)}</td>` +
+        `</tr>`
+      );
+    }
+    parts.push('</tbody></table>');
+  } else if (type === 'UPDATE_HOUSEHOLD_OR_POLICY') {
+    const diffs = Array.isArray(payload.diffRows) ? payload.diffRows : [];
+    parts.push('<div style="font-weight:bold; color:#0f172a; margin-bottom:4px;">Validated Setting Change(s) (Code-Rendered):</div>');
+    parts.push('<table style="width:100%; border-collapse:collapse; font-size:10px; background:#fff; margin-bottom:5px;">');
+    parts.push('<thead><tr style="background:#f1f5f9; text-align:left;"><th style="padding:3px 4px;">Scope</th><th style="padding:3px 4px;">Setting</th><th style="padding:3px 4px;">Old Value</th><th style="padding:3px 4px;">New Value</th></tr></thead><tbody>');
+    for (const d of diffs) {
+      parts.push(
+        `<tr style="border-top:1px solid #e2e8f0;">` +
+        `<td style="padding:3px 4px;">${_escCopilotHtml(d.scope || '')}</td>` +
+        `<td style="padding:3px 4px;"><code>${_escCopilotHtml(d.key || '')}</code></td>` +
+        `<td style="padding:3px 4px; color:#64748b;">${_escCopilotHtml(d.oldValue === undefined || d.oldValue === '' ? '(unset)' : String(d.oldValue))}</td>` +
+        `<td style="padding:3px 4px; font-weight:bold; color:#0f172a;">${_escCopilotHtml(String(d.newValue))}</td>` +
+        `</tr>`
+      );
+    }
+    parts.push('</tbody></table>');
+  } else {
+    parts.push(`<div style="color:#92400e; margin-bottom:4px;">${_escCopilotHtml(act.summary || '')}</div>`);
+  }
+
+  if (modelNote) {
+    parts.push(`<div style="font-size:10px; color:#475569; margin-top:4px; margin-bottom:4px;"><strong>AI's note:</strong> ${_escCopilotHtml(modelNote)}</div>`);
+  }
+  return parts.join('');
+}
+
+function _utf8ByteLength(str) {
+  const s = String(str === undefined || str === null ? '' : str);
+  if (typeof Buffer !== 'undefined' && typeof Buffer.byteLength === 'function') {
+    return Buffer.byteLength(s, 'utf8');
+  }
+  if (typeof Utilities !== 'undefined' && typeof Utilities.newBlob === 'function') {
+    try { return Utilities.newBlob(s).getBytes().length; } catch (e) { }
+  }
+  try { return encodeURIComponent(s).replace(/%[0-9A-F]{2}/gi, 'x').length; } catch (e) { return s.length * 3; }
+}
+
+/**
+ * LLM-02 (P0): Enforces a strict < 8,000-byte UTF-8 cap on AI_CHAT_HISTORY_JSON before ScriptProperties write.
+ * Drops oldest turns first, then truncates stored assistant text cleanly without affecting the live reply.
+ */
+function enforceChatHistoryByteBudget(turns, maxBytes) {
+  const cap = (typeof maxBytes === 'number' && maxBytes > 256) ? maxBytes : 8000;
+  const list = Array.isArray(turns) ? turns.slice(-10).map(t => Object.assign({}, t)) : [];
+  if (!list.length) return [];
+
+  while (list.length > 1 && _utf8ByteLength(JSON.stringify(list)) >= cap) {
+    list.shift();
+  }
+  if (_utf8ByteLength(JSON.stringify(list)) < cap) {
+    return list;
+  }
+
+  const latest = list[0];
+  const suffix = '… [truncated]';
+  let lo = 0;
+  let hi = String(latest.assistant || '').length;
+  const origAssistant = String(latest.assistant || '');
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    latest.assistant = mid >= origAssistant.length ? origAssistant : (origAssistant.slice(0, mid) + suffix);
+    if (_utf8ByteLength(JSON.stringify(list)) < cap) lo = mid;
+    else hi = mid - 1;
+  }
+  latest.assistant = lo >= origAssistant.length ? origAssistant : (origAssistant.slice(0, lo) + suffix);
+
+  if (_utf8ByteLength(JSON.stringify(list)) >= cap && latest.user) {
+    const origUser = String(latest.user || '');
+    let uHi = Math.min(origUser.length, 400);
+    while (uHi >= 0 && _utf8ByteLength(JSON.stringify(list)) >= cap) {
+      latest.user = origUser.slice(0, uHi) + suffix;
+      uHi = Math.floor(uHi / 2) - 1;
+    }
+    if (_utf8ByteLength(JSON.stringify(list)) >= cap) {
+      latest.user = '';
+      latest.assistant = suffix;
+    }
+  }
+  return list;
 }
 
 function _buildCopilotRuntimeContext(ctx) {
@@ -40743,7 +41464,10 @@ function executePortfolioOsCopilotTool(toolName, rawArgs, ctx) {
     const fillAttribution = typeof evaluateTicketToFillAttribution === 'function'
       ? evaluateTicketToFillAttribution({ accounts: rc.accounts, txns: rc.txns, policyParams: rc.policyParams, asOfDate })
       : null;
-    return { lotCount: lots.length, lots, transactionCount: transactions.length, transactions, dividendRadar, fillAttribution };
+    const unreconciledSales = typeof computePendingSalesRealizedGlPreview === 'function'
+      ? computePendingSalesRealizedGlPreview({ ss: rc.ss, holdings: rc.holdings, txns: rc.txns, accounts: rc.accounts, maxDays: 30 })
+      : { items: [], validSaleKeys: [], requiresUserGlInput: false };
+    return { lotCount: lots.length, lots, transactionCount: transactions.length, transactions, unreconciledSales, dividendRadar, fillAttribution };
   }
 
   if (toolName === 'preview_custodian_lot_csv_or_1099b') {
@@ -40810,24 +41534,77 @@ function executePortfolioOsCopilotTool(toolName, rawArgs, ctx) {
   }
 
   if (toolName === 'stage_resolve_taxable_sales') {
-    const outcome = String(args.outcome || 'GAIN').toUpperCase() === 'LOSS' ? 'LOSS' : 'GAIN';
-    const resolveAll = Boolean(args.resolveAll || !args.saleKey);
-    const saleKey = String(args.saleKey || '').trim();
-    const pending = typeof getUnreconciledSales === 'function' ? getUnreconciledSales(rc.txns, 30, rc.accounts) : [];
-    const targetCount = resolveAll ? pending.length : pending.filter(s => s && s.saleKey === saleKey).length;
-    return {
-      staged: true,
-      requiresUserConfirmation: true,
-      proposedAction: {
-        actionId: 'ACT_SALE_' + (saleKey || 'ALL') + '_' + outcome,
-        actionType: 'RESOLVE_TAXABLE_SALES',
-        buttonLabel: `Confirm: Mark ${resolveAll ? `${targetCount || 'All'} Sale(s)` : saleKey} as ${outcome}`,
-        summary: outcome === 'GAIN'
-          ? `Marks Taxable sale(s) as SELL_GAIN (clears false 30d wash-sale locks).`
-          : `Marks Taxable sale(s) as SELL_LOSS (activates 30-day IRS wash-sale shield).`,
-        payload: { saleKey, resolveAll, outcome, realizedGL: args.realizedGL !== undefined ? parseFloat(args.realizedGL) : undefined }
+    // Strictly ignore any model-supplied outcome, realizedGL, or resolveAll.
+    const preview = typeof computePendingSalesRealizedGlPreview === 'function'
+      ? computePendingSalesRealizedGlPreview({ ss: rc.ss, holdings: rc.holdings, txns: rc.txns, accounts: rc.accounts, maxDays: 30 })
+      : { items: [], validSaleKeys: [], requiresUserGlInput: false };
+    rc._turnUnreconciledPreview = preview;
+    const validKeys = preview.validSaleKeys || [];
+    const byKey = {};
+    for (const item of (preview.items || [])) byKey[item.saleKey] = item;
+
+    const requestedList = [];
+    if (Array.isArray(args.saleKeys)) {
+      for (const k of args.saleKeys) {
+        const s = String(k || '').trim();
+        if (s && !requestedList.includes(s)) requestedList.push(s);
       }
+    }
+    if (args.saleKey) {
+      const s = String(args.saleKey || '').trim();
+      if (s && !requestedList.includes(s)) requestedList.push(s);
+    }
+
+    if (!requestedList.length) {
+      return {
+        staged: false,
+        error: `saleKeys (or saleKey) is required; resolveAll is disabled. Valid saleKey(s) from getUnreconciledSales: ${validKeys.length ? validKeys.join(', ') : '(none pending)'}`,
+        validSaleKeys: validKeys
+      };
+    }
+
+    const unknownKeys = requestedList.filter(k => !byKey[k]);
+    if (unknownKeys.length > 0) {
+      return {
+        staged: false,
+        error: `Invalid saleKey(s): ${unknownKeys.join(', ')}. Allowed saleKey(s) returned by getUnreconciledSales in this turn: ${validKeys.length ? validKeys.join(', ') : '(none pending)'}`,
+        validSaleKeys: validKeys
+      };
+    }
+
+    const sales = requestedList.map(k => {
+      const item = byKey[k];
+      return {
+        saleKey: item.saleKey,
+        txnId: item.txnId,
+        tradeDate: item.tradeDate,
+        accountId: item.accountId,
+        ticker: item.ticker,
+        shares: item.shares,
+        grossProceeds: item.grossProceeds,
+        basisStatus: item.basisStatus,
+        basisNote: item.basisNote,
+        computedRealizedGL: item.computedRealizedGL,
+        resultingTxnType: item.resultingTxnType,
+        resultingLock: item.resultingLock
+      };
+    });
+    const requiresUserGlInput = sales.some(s => s.basisStatus === 'MISSING_BASIS');
+    const summaryLine = sales.map(s =>
+      `${s.tradeDate} ${s.accountId} ${s.ticker} (${s.shares} sh): ` +
+      (s.computedRealizedGL !== null
+        ? `${s.computedRealizedGL >= 0 ? '+$' : '-$'}${Math.abs(s.computedRealizedGL).toFixed(2)} -> ${s.resultingTxnType}`
+        : 'Basis missing — user custodian G/L input required')
+    ).join('; ');
+    const act = {
+      actionId: 'ACT_SALE_' + requestedList.join('_').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 48),
+      actionType: 'RESOLVE_TAXABLE_SALES',
+      buttonLabel: `Confirm & Reconcile ${sales.length} Sale(s)`,
+      summary: summaryLine,
+      payload: { sales, requiresUserGlInput }
     };
+    act.confirmCardHtml = renderCopilotConfirmCardHtml(act);
+    return { staged: true, requiresUserConfirmation: true, proposedAction: act };
   }
 
   if (toolName === 'stage_apply_custodian_lot_csv') {
@@ -40875,41 +41652,36 @@ function executePortfolioOsCopilotTool(toolName, rawArgs, ctx) {
     } catch (e) {
       return { staged: false, error: 'Invalid householdUpdatesJson JSON.' };
     }
-    const ALLOWED_POLICY = new Set([
-      'HSA_COVERAGE_TYPE', 'HSA_ESTABLISHED_DATE', 'PHASE4_ACTIVE', 'UI_MODE',
-      'INCOME_YEAR_TYPE', 'LTCG_ANNUAL_BUDGET', 'PRIOR_YEAR_TOTAL_TAX', 'PRIOR_YEAR_AGI',
-      'FED_WITHHOLDING_YTD', 'SE_NET_EARNINGS_YTD', 'EMERGENCY_RESERVE_FLOOR',
-      'WEEKLY_CHECKIN_EMAIL_ENABLED', 'WAVE_EMAIL_REMINDERS', 'AUTO_OPEN_COCKPIT_ON_LOAD'
-    ]);
-    const cleanPol = {};
-    for (const [k, v] of Object.entries(polUpdates)) {
-      if (ALLOWED_POLICY.has(String(k))) cleanPol[k] = v;
+    const validation = validatePolicyAndHouseholdUpdates(polUpdates, hhUpdates);
+    if (!validation.ok) {
+      return { staged: false, error: validation.errors.join(' '), validationErrors: validation.errors };
     }
-    const cleanHh = {};
-    const ALLOWED_HH = new Set([
-      'filingStatus', 'stateOfResidence', 'taxYear', 'employmentRegime',
-      'projectedMagi', 'projectedTaxableIncome', 'earnedIncomeUsd', 'annualSpendingNeedUsd', 'hsaCoverageType'
-    ]);
-    for (const [k, v] of Object.entries(hhUpdates)) {
-      if (ALLOWED_HH.has(String(k))) cleanHh[k] = v;
+    const cleanPol = validation.policyUpdates;
+    const cleanHh = validation.householdUpdates;
+    const diffRows = [];
+    for (const [k, v] of Object.entries(cleanPol)) {
+      const oldVal = (rc.policyParams && rc.policyParams[k] !== undefined) ? rc.policyParams[k] : '';
+      diffRows.push({ scope: 'Policy', key: k, oldValue: oldVal, newValue: v });
     }
-    if (Object.keys(cleanPol).length === 0 && Object.keys(cleanHh).length === 0) {
-      return { staged: false, error: 'No allowlisted policy or household updates supplied.' };
+    for (const [k, v] of Object.entries(cleanHh)) {
+      const oldVal = (rc.householdConfig && rc.householdConfig[k] !== undefined) ? rc.householdConfig[k] : '';
+      diffRows.push({ scope: 'Household', key: k, oldValue: oldVal, newValue: v });
     }
-    const changeDesc = [
-      ...Object.entries(cleanPol).map(([k, v]) => `${k}=${v}`),
-      ...Object.entries(cleanHh).map(([k, v]) => `profile.${k}=${v}`)
-    ].join(', ');
+    const changeDesc = diffRows.map(d => `${d.scope === 'Household' ? 'profile.' + d.key : d.key}: ${d.oldValue === '' ? '(unset)' : d.oldValue} -> ${d.newValue}`).join(', ');
+    const modelNote = args.summary ? String(args.summary).trim() : '';
+    const act = {
+      actionId: 'ACT_CFG_' + String(Date.now()),
+      actionType: 'UPDATE_HOUSEHOLD_OR_POLICY',
+      buttonLabel: `Confirm Update: ${diffRows.map(d => d.key).join(', ').slice(0, 44)}`,
+      summary: changeDesc,
+      modelNote,
+      payload: { policyUpdates: cleanPol, householdUpdates: cleanHh, diffRows }
+    };
+    act.confirmCardHtml = renderCopilotConfirmCardHtml(act);
     return {
       staged: true,
       requiresUserConfirmation: true,
-      proposedAction: {
-        actionId: 'ACT_CFG_' + String(Date.now()),
-        actionType: 'UPDATE_HOUSEHOLD_OR_POLICY',
-        buttonLabel: `Confirm Update: ${changeDesc.slice(0, 48)}`,
-        summary: args.summary ? `${String(args.summary)} (${changeDesc})` : `Update configuration: ${changeDesc}`,
-        payload: { policyUpdates: cleanPol, householdUpdates: cleanHh }
-      }
+      proposedAction: act
     };
   }
 
@@ -40964,18 +41736,20 @@ function executeConfirmedCopilotAction(actionSpec, ctx) {
     });
     result = { ok: true, summary: `Marked PLACED for 48h: ${rec.accountId} ${rec.ticker} ($${Number(rec.estDollars || 0).toFixed(2)}).`, record: rec };
   } else if (actionType === 'RESOLVE_TAXABLE_SALES') {
-    result = quickResolveUnreconciledSalesBatch({
-      ss,
-      txnsSheet: c.txnsSheet,
-      govSheet: c.govSheet,
-      accounts: c.accounts,
-      saleKey: payload.saleKey || '',
-      resolveAll: Boolean(payload.resolveAll),
-      outcome: payload.outcome || 'GAIN',
-      realizedGL: payload.realizedGL,
-      maxDays: 30,
-      useScriptProps: c.useScriptProps !== undefined ? c.useScriptProps : !c.propsStore
-    });
+    result = typeof executeResolvedTaxableSalesItems === 'function'
+      ? executeResolvedTaxableSalesItems({
+        ss,
+        txnsSheet: c.txnsSheet,
+        holdingsSheet: c.holdingsSheet,
+        govSheet: c.govSheet,
+        accounts: c.accounts,
+        holdings: c.holdings,
+        sales: Array.isArray(payload.sales) ? payload.sales : (payload.saleKey ? [{ saleKey: payload.saleKey }] : []),
+        userSuppliedGlBySaleKey: c.userSuppliedGlBySaleKey || payload.userSuppliedGlBySaleKey || {},
+        maxDays: 30,
+        useScriptProps: c.useScriptProps !== undefined ? c.useScriptProps : !c.propsStore
+      })
+      : { ok: false, error: 'executeResolvedTaxableSalesItems unavailable.' };
   } else if (actionType === 'APPLY_CUSTODIAN_LOT_CSV') {
     result = previewAndApplyPastedCustodianLotCsv({
       ss,
@@ -40988,8 +41762,12 @@ function executeConfirmedCopilotAction(actionSpec, ctx) {
       dryRun: false
     });
   } else if (actionType === 'UPDATE_HOUSEHOLD_OR_POLICY') {
-    const polUpdates = payload.policyUpdates || {};
-    const hhUpdates = payload.householdUpdates || {};
+    const validation = validatePolicyAndHouseholdUpdates(payload.policyUpdates || {}, payload.householdUpdates || {});
+    if (!validation.ok) {
+      return { ok: false, actionType, error: validation.errors.join(' ') };
+    }
+    const polUpdates = validation.policyUpdates;
+    const hhUpdates = validation.householdUpdates;
     const appliedKeys = [];
 
     if (ss && Object.keys(polUpdates).length > 0) {
@@ -41278,7 +42056,7 @@ function getContextAwareQuickPrompts(params) {
     });
   }
   if (pendingSalesCount > 0) {
-    prompts.push({ label: 'Check unreconciled sales', question: 'Review my unreconciled sales and tell me whether marking Gain or Loss is right.' });
+    prompts.push({ label: 'Explain my unreconciled sales', question: 'Explain my unreconciled sales' });
   }
   prompts.push(
     { label: 'Route $3,500 savings', question: 'Where should $3,500 of new monthly savings go first across Emergency Reserve, HSA, Retirement, and Taxable?' },
@@ -41451,9 +42229,10 @@ function runPortfolioOsAiCopilotTurn(params) {
     ? maskUnredactedOperationalText(finalText || 'Completed deterministic checks above.')
     : (finalText || 'Completed deterministic checks above.');
 
-  let nextHistory = priorHistory.slice(-9);
+  let nextHistory = enforceChatHistoryByteBudget(priorHistory, 8000);
+  let historyPersistWarning = '';
   if (p.persistHistory !== false) {
-    nextHistory = [
+    const candidateHistory = [
       ...priorHistory,
       {
         ts: new Date().toISOString(),
@@ -41464,11 +42243,16 @@ function runPortfolioOsAiCopilotTurn(params) {
         toolsUsed: toolCallsExecuted.map(t => t.name)
       }
     ].slice(-10);
+    nextHistory = enforceChatHistoryByteBudget(candidateHistory, 8000);
     const histKey = (CONFIG.INGESTION && CONFIG.INGESTION.SCRIPT_PROPS && CONFIG.INGESTION.SCRIPT_PROPS.AI_CHAT_HISTORY_JSON) || 'AI_CHAT_HISTORY_JSON';
-    _writeAiPropsStore({ [histKey]: JSON.stringify(nextHistory) }, [], { propsStore: p.propsStore });
+    try {
+      _writeAiPropsStore({ [histKey]: JSON.stringify(nextHistory) }, [], { propsStore: p.propsStore });
+    } catch (histErr) {
+      historyPersistWarning = histErr && histErr.message ? histErr.message : String(histErr);
+    }
   }
 
-  return {
+  const resOut = {
     ok: true,
     provider: settings.provider,
     providerLabel: settings.providerLabel,
@@ -41479,6 +42263,8 @@ function runPortfolioOsAiCopilotTurn(params) {
     proposedActions,
     history: nextHistory
   };
+  if (historyPersistWarning) resOut.historyPersistWarning = historyPersistWarning;
+  return resOut;
 }
 
 /**

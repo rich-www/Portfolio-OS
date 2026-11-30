@@ -397,16 +397,20 @@ function getPortfolioOsCopilotToolSpecs() {
     },
     {
       name: 'stage_resolve_taxable_sales',
-      description: 'Stage a human-confirmed action button to mark an unreconciled Taxable sale (or all pending Taxable sales) as GAIN or LOSS so false wash locks clear or 30d shield activates.',
+      description: 'Stage a human-confirmed action card for specific unreconciled Taxable saleKey(s) returned by getUnreconciledSales in this turn. The engine computes realized G/L from lots/transactions (never supplied by the AI) and locks or clears 30d wash rules accordingly.',
       parameters: {
         type: 'object',
         properties: {
-          saleKey: { type: 'string', description: 'Specific SK_... key (or omit when resolveAll=true)' },
-          resolveAll: { type: 'boolean', description: 'Set true to resolve all pending Taxable sales with the same outcome' },
-          outcome: { type: 'string', description: 'GAIN or LOSS' },
-          realizedGL: { type: 'number', description: 'Optional exact dollar gain/loss (+ or -)' }
-        },
-        required: ['outcome']
+          saleKeys: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Explicit list of pending SK_... saleKey values returned by getUnreconciledSales in this turn (no resolveAll wildcard)'
+          },
+          saleKey: {
+            type: 'string',
+            description: 'Optional single SK_... saleKey returned by getUnreconciledSales (use saleKeys for multiple sales)'
+          }
+        }
       }
     },
     {
@@ -435,6 +439,245 @@ function getPortfolioOsCopilotToolSpecs() {
       }
     }
   ];
+}
+
+const COPILOT_ALLOWED_STATE_CODES = new Set([
+  'AL', 'AK', 'AZ', 'AR', 'CA', 'CO', 'CT', 'DE', 'FL', 'GA',
+  'HI', 'ID', 'IL', 'IN', 'IA', 'KS', 'KY', 'LA', 'ME', 'MD',
+  'MA', 'MI', 'MN', 'MS', 'MO', 'MT', 'NE', 'NV', 'NH', 'NJ',
+  'NM', 'NY', 'NC', 'ND', 'OH', 'OK', 'OR', 'PA', 'RI', 'SC',
+  'SD', 'TN', 'TX', 'UT', 'VT', 'VA', 'WA', 'WV', 'WI', 'WY', 'DC'
+]);
+
+/**
+ * LLM-03: Strict type, enum, and range validation for every allowlisted 01_Policy_Config
+ * and LOCAL_HOUSEHOLD_JSON.householdConfig key before staging or applying writes.
+ */
+function validatePolicyAndHouseholdUpdates(polUpdates, hhUpdates) {
+  const pol = polUpdates && typeof polUpdates === 'object' ? polUpdates : {};
+  const hh = hhUpdates && typeof hhUpdates === 'object' ? hhUpdates : {};
+  const cleanPol = {};
+  const cleanHh = {};
+  const errors = [];
+
+  const POLICY_RULES = {
+    HSA_COVERAGE_TYPE: v => {
+      const s = String(v || '').trim().toUpperCase();
+      return ['QUALIFIED_SELF', 'QUALIFIED_FAMILY', 'NOT_ELIGIBLE', 'UNKNOWN'].includes(s)
+        ? { ok: true, value: s }
+        : { ok: false, error: 'HSA_COVERAGE_TYPE must be QUALIFIED_SELF, QUALIFIED_FAMILY, NOT_ELIGIBLE, or UNKNOWN.' };
+    },
+    HSA_ESTABLISHED_DATE: v => {
+      const s = String(v === undefined || v === null ? '' : v).trim();
+      return (s === '' || /^\d{4}-\d{2}-\d{2}$/.test(s))
+        ? { ok: true, value: s }
+        : { ok: false, error: 'HSA_ESTABLISHED_DATE must be YYYY-MM-DD or empty string.' };
+    },
+    PHASE4_ACTIVE: v => typeof v === 'boolean' ? { ok: true, value: v } : { ok: false, error: 'PHASE4_ACTIVE must be a strict boolean.' },
+    WEEKLY_CHECKIN_EMAIL_ENABLED: v => typeof v === 'boolean' ? { ok: true, value: v } : { ok: false, error: 'WEEKLY_CHECKIN_EMAIL_ENABLED must be a strict boolean.' },
+    WAVE_EMAIL_REMINDERS: v => typeof v === 'boolean' ? { ok: true, value: v } : { ok: false, error: 'WAVE_EMAIL_REMINDERS must be a strict boolean.' },
+    AUTO_OPEN_COCKPIT_ON_LOAD: v => typeof v === 'boolean' ? { ok: true, value: v } : { ok: false, error: 'AUTO_OPEN_COCKPIT_ON_LOAD must be a strict boolean.' },
+    UI_MODE: v => {
+      const s = String(v || '').trim().toUpperCase();
+      return ['SIMPLE', 'EXPERT'].includes(s) ? { ok: true, value: s } : { ok: false, error: 'UI_MODE must be SIMPLE or EXPERT.' };
+    },
+    INCOME_YEAR_TYPE: v => {
+      const s = String(v || '').trim().toUpperCase();
+      return ['HIGH_INCOME', 'NORMAL', 'LOW_RETIREMENT'].includes(s)
+        ? { ok: true, value: s }
+        : { ok: false, error: 'INCOME_YEAR_TYPE must be HIGH_INCOME, NORMAL, or LOW_RETIREMENT.' };
+    },
+    LTCG_ANNUAL_BUDGET: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100000000) ? { ok: true, value: v } : { ok: false, error: 'LTCG_ANNUAL_BUDGET must be a finite number >= 0.' },
+    PRIOR_YEAR_TOTAL_TAX: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100000000) ? { ok: true, value: v } : { ok: false, error: 'PRIOR_YEAR_TOTAL_TAX must be a finite number >= 0.' },
+    PRIOR_YEAR_AGI: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100000000) ? { ok: true, value: v } : { ok: false, error: 'PRIOR_YEAR_AGI must be a finite number >= 0.' },
+    FED_WITHHOLDING_YTD: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100000000) ? { ok: true, value: v } : { ok: false, error: 'FED_WITHHOLDING_YTD must be a finite number >= 0.' },
+    SE_NET_EARNINGS_YTD: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100000000) ? { ok: true, value: v } : { ok: false, error: 'SE_NET_EARNINGS_YTD must be a finite number >= 0.' },
+    EMERGENCY_RESERVE_FLOOR: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100000000) ? { ok: true, value: v } : { ok: false, error: 'EMERGENCY_RESERVE_FLOOR must be a finite number >= 0.' }
+  };
+
+  const HH_RULES = {
+    filingStatus: v => {
+      const s = String(v || '').trim().toLowerCase();
+      return ['mfj', 'single', 'mfs', 'hoh'].includes(s)
+        ? { ok: true, value: s }
+        : { ok: false, error: 'filingStatus must be mfj, single, mfs, or hoh.' };
+    },
+    stateOfResidence: v => {
+      const s = String(v || '').trim().toUpperCase();
+      return COPILOT_ALLOWED_STATE_CODES.has(s)
+        ? { ok: true, value: s }
+        : { ok: false, error: 'stateOfResidence must be a valid 2-letter US state or DC code.' };
+    },
+    taxYear: v => (typeof v === 'number' && Number.isInteger(v) && v >= 2024 && v <= 2035)
+      ? { ok: true, value: v }
+      : { ok: false, error: 'taxYear must be an integer between 2024 and 2035.' },
+    employmentRegime: v => {
+      const s = String(v || '').trim().toUpperCase();
+      return ['W2_FULL_TIME', 'SELF_EMPLOYED', 'MIXED_W2_SE', 'RETIRED'].includes(s)
+        ? { ok: true, value: s }
+        : { ok: false, error: 'employmentRegime must be W2_FULL_TIME, SELF_EMPLOYED, MIXED_W2_SE, or RETIRED.' };
+    },
+    hsaCoverageType: v => {
+      const s = String(v || '').trim().toUpperCase();
+      return ['QUALIFIED_SELF', 'QUALIFIED_FAMILY', 'NOT_ELIGIBLE', 'UNKNOWN'].includes(s)
+        ? { ok: true, value: s }
+        : { ok: false, error: 'hsaCoverageType must be QUALIFIED_SELF, QUALIFIED_FAMILY, NOT_ELIGIBLE, or UNKNOWN.' };
+    },
+    projectedMagi: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100000000) ? { ok: true, value: v } : { ok: false, error: 'projectedMagi must be a finite number >= 0.' },
+    projectedTaxableIncome: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100000000) ? { ok: true, value: v } : { ok: false, error: 'projectedTaxableIncome must be a finite number >= 0.' },
+    earnedIncomeUsd: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100000000) ? { ok: true, value: v } : { ok: false, error: 'earnedIncomeUsd must be a finite number >= 0.' },
+    annualSpendingNeedUsd: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 100000000) ? { ok: true, value: v } : { ok: false, error: 'annualSpendingNeedUsd must be a finite number >= 0.' }
+  };
+
+  for (const [k, rawVal] of Object.entries(pol)) {
+    if (!POLICY_RULES[k]) {
+      errors.push(`Policy key "${k}" is not allowlisted.`);
+      continue;
+    }
+    const r = POLICY_RULES[k](rawVal);
+    if (!r.ok) errors.push(r.error);
+    else cleanPol[k] = r.value;
+  }
+
+  for (const [k, rawVal] of Object.entries(hh)) {
+    if (!HH_RULES[k]) {
+      errors.push(`Household key "${k}" is not allowlisted.`);
+      continue;
+    }
+    const r = HH_RULES[k](rawVal);
+    if (!r.ok) errors.push(r.error);
+    else cleanHh[k] = r.value;
+  }
+
+  if (errors.length > 0) {
+    return { ok: false, errors, policyUpdates: {}, householdUpdates: {} };
+  }
+  if (Object.keys(cleanPol).length === 0 && Object.keys(cleanHh).length === 0) {
+    return { ok: false, errors: ['No allowlisted policy or household updates supplied.'], policyUpdates: {}, householdUpdates: {} };
+  }
+  return { ok: true, errors: [], policyUpdates: cleanPol, householdUpdates: cleanHh };
+}
+
+function _escCopilotHtml(v) {
+  return String(v === undefined || v === null ? '' : v)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+/**
+ * LLM-01 & LLM-03: Renders deterministic confirm-card HTML directly from engine payloads.
+ * Shows affected rows / old-to-new diffs first, and any model note below labelled "AI's note".
+ */
+function renderCopilotConfirmCardHtml(actionObj) {
+  const act = actionObj && typeof actionObj === 'object' ? actionObj : {};
+  const payload = act.payload && typeof act.payload === 'object' ? act.payload : {};
+  const type = String(act.actionType || '').toUpperCase();
+  const modelNote = String(act.modelNote || '').trim();
+  const parts = [];
+
+  if (type === 'RESOLVE_TAXABLE_SALES') {
+    const sales = Array.isArray(payload.sales) ? payload.sales : [];
+    parts.push('<div style="font-weight:bold; color:#0f172a; margin-bottom:4px;">Affected Taxable Sale(s) (Code-Computed):</div>');
+    parts.push('<table style="width:100%; border-collapse:collapse; font-size:10px; background:#fff; margin-bottom:5px;">');
+    parts.push('<thead><tr style="background:#f1f5f9; text-align:left;"><th style="padding:3px 4px;">Date</th><th style="padding:3px 4px;">Account</th><th style="padding:3px 4px;">Ticker</th><th style="padding:3px 4px;">Shares</th><th style="padding:3px 4px;">Computed G/L ($)</th><th style="padding:3px 4px;">Resulting Lock</th></tr></thead><tbody>');
+    for (const s of sales) {
+      const sk = _escCopilotHtml(s.saleKey || '');
+      const glCell = (s.computedRealizedGL !== null && s.computedRealizedGL !== undefined && s.basisStatus !== 'MISSING_BASIS')
+        ? `<strong>${s.computedRealizedGL >= 0 ? '+$' : '-$'}${Math.abs(Number(s.computedRealizedGL)).toFixed(2)}</strong>`
+        : `<span style="color:#b91c1c; display:block; margin-bottom:2px;">Basis missing — enter custodian Closed-Positions G/L ($):</span><input type="number" step="0.01" class="pos-sale-gl-input" data-sale-key="${sk}" placeholder="e.g. -420.50 or 1250.00" style="width:120px; padding:2px 4px; font-size:10px; border:1px solid #cbd5e1; border-radius:3px;">`;
+      const lockLabel = s.resultingTxnType === 'SELL_LOSS'
+        ? 'KEEP 30d Wash Lock (SELL_LOSS)'
+        : (s.resultingTxnType === 'SELL_GAIN' ? 'Clear False Lock (SELL_GAIN)' : 'Set from entered G/L');
+      parts.push(
+        `<tr style="border-top:1px solid #e2e8f0;">` +
+        `<td style="padding:3px 4px;">${_escCopilotHtml(s.tradeDate || '')}</td>` +
+        `<td style="padding:3px 4px;">${_escCopilotHtml(s.accountId || '')}</td>` +
+        `<td style="padding:3px 4px;">${_escCopilotHtml(s.ticker || '')}</td>` +
+        `<td style="padding:3px 4px;">${_escCopilotHtml(s.shares || 0)}</td>` +
+        `<td style="padding:3px 4px;">${glCell}</td>` +
+        `<td style="padding:3px 4px;">${_escCopilotHtml(lockLabel)}</td>` +
+        `</tr>`
+      );
+    }
+    parts.push('</tbody></table>');
+  } else if (type === 'UPDATE_HOUSEHOLD_OR_POLICY') {
+    const diffs = Array.isArray(payload.diffRows) ? payload.diffRows : [];
+    parts.push('<div style="font-weight:bold; color:#0f172a; margin-bottom:4px;">Validated Setting Change(s) (Code-Rendered):</div>');
+    parts.push('<table style="width:100%; border-collapse:collapse; font-size:10px; background:#fff; margin-bottom:5px;">');
+    parts.push('<thead><tr style="background:#f1f5f9; text-align:left;"><th style="padding:3px 4px;">Scope</th><th style="padding:3px 4px;">Setting</th><th style="padding:3px 4px;">Old Value</th><th style="padding:3px 4px;">New Value</th></tr></thead><tbody>');
+    for (const d of diffs) {
+      parts.push(
+        `<tr style="border-top:1px solid #e2e8f0;">` +
+        `<td style="padding:3px 4px;">${_escCopilotHtml(d.scope || '')}</td>` +
+        `<td style="padding:3px 4px;"><code>${_escCopilotHtml(d.key || '')}</code></td>` +
+        `<td style="padding:3px 4px; color:#64748b;">${_escCopilotHtml(d.oldValue === undefined || d.oldValue === '' ? '(unset)' : String(d.oldValue))}</td>` +
+        `<td style="padding:3px 4px; font-weight:bold; color:#0f172a;">${_escCopilotHtml(String(d.newValue))}</td>` +
+        `</tr>`
+      );
+    }
+    parts.push('</tbody></table>');
+  } else {
+    parts.push(`<div style="color:#92400e; margin-bottom:4px;">${_escCopilotHtml(act.summary || '')}</div>`);
+  }
+
+  if (modelNote) {
+    parts.push(`<div style="font-size:10px; color:#475569; margin-top:4px; margin-bottom:4px;"><strong>AI's note:</strong> ${_escCopilotHtml(modelNote)}</div>`);
+  }
+  return parts.join('');
+}
+
+function _utf8ByteLength(str) {
+  const s = String(str === undefined || str === null ? '' : str);
+  if (typeof Buffer !== 'undefined' && typeof Buffer.byteLength === 'function') {
+    return Buffer.byteLength(s, 'utf8');
+  }
+  if (typeof Utilities !== 'undefined' && typeof Utilities.newBlob === 'function') {
+    try { return Utilities.newBlob(s).getBytes().length; } catch (e) { }
+  }
+  try { return encodeURIComponent(s).replace(/%[0-9A-F]{2}/gi, 'x').length; } catch (e) { return s.length * 3; }
+}
+
+/**
+ * LLM-02 (P0): Enforces a strict < 8,000-byte UTF-8 cap on AI_CHAT_HISTORY_JSON before ScriptProperties write.
+ * Drops oldest turns first, then truncates stored assistant text cleanly without affecting the live reply.
+ */
+function enforceChatHistoryByteBudget(turns, maxBytes) {
+  const cap = (typeof maxBytes === 'number' && maxBytes > 256) ? maxBytes : 8000;
+  const list = Array.isArray(turns) ? turns.slice(-10).map(t => Object.assign({}, t)) : [];
+  if (!list.length) return [];
+
+  while (list.length > 1 && _utf8ByteLength(JSON.stringify(list)) >= cap) {
+    list.shift();
+  }
+  if (_utf8ByteLength(JSON.stringify(list)) < cap) {
+    return list;
+  }
+
+  const latest = list[0];
+  const suffix = '… [truncated]';
+  let lo = 0;
+  let hi = String(latest.assistant || '').length;
+  const origAssistant = String(latest.assistant || '');
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    latest.assistant = mid >= origAssistant.length ? origAssistant : (origAssistant.slice(0, mid) + suffix);
+    if (_utf8ByteLength(JSON.stringify(list)) < cap) lo = mid;
+    else hi = mid - 1;
+  }
+  latest.assistant = lo >= origAssistant.length ? origAssistant : (origAssistant.slice(0, lo) + suffix);
+
+  if (_utf8ByteLength(JSON.stringify(list)) >= cap && latest.user) {
+    const origUser = String(latest.user || '');
+    let uHi = Math.min(origUser.length, 400);
+    while (uHi >= 0 && _utf8ByteLength(JSON.stringify(list)) >= cap) {
+      latest.user = origUser.slice(0, uHi) + suffix;
+      uHi = Math.floor(uHi / 2) - 1;
+    }
+    if (_utf8ByteLength(JSON.stringify(list)) >= cap) {
+      latest.user = '';
+      latest.assistant = suffix;
+    }
+  }
+  return list;
 }
 
 function _buildCopilotRuntimeContext(ctx) {
@@ -765,7 +1008,10 @@ function executePortfolioOsCopilotTool(toolName, rawArgs, ctx) {
     const fillAttribution = typeof evaluateTicketToFillAttribution === 'function'
       ? evaluateTicketToFillAttribution({ accounts: rc.accounts, txns: rc.txns, policyParams: rc.policyParams, asOfDate })
       : null;
-    return { lotCount: lots.length, lots, transactionCount: transactions.length, transactions, dividendRadar, fillAttribution };
+    const unreconciledSales = typeof computePendingSalesRealizedGlPreview === 'function'
+      ? computePendingSalesRealizedGlPreview({ ss: rc.ss, holdings: rc.holdings, txns: rc.txns, accounts: rc.accounts, maxDays: 30 })
+      : { items: [], validSaleKeys: [], requiresUserGlInput: false };
+    return { lotCount: lots.length, lots, transactionCount: transactions.length, transactions, unreconciledSales, dividendRadar, fillAttribution };
   }
 
   if (toolName === 'preview_custodian_lot_csv_or_1099b') {
@@ -832,24 +1078,77 @@ function executePortfolioOsCopilotTool(toolName, rawArgs, ctx) {
   }
 
   if (toolName === 'stage_resolve_taxable_sales') {
-    const outcome = String(args.outcome || 'GAIN').toUpperCase() === 'LOSS' ? 'LOSS' : 'GAIN';
-    const resolveAll = Boolean(args.resolveAll || !args.saleKey);
-    const saleKey = String(args.saleKey || '').trim();
-    const pending = typeof getUnreconciledSales === 'function' ? getUnreconciledSales(rc.txns, 30, rc.accounts) : [];
-    const targetCount = resolveAll ? pending.length : pending.filter(s => s && s.saleKey === saleKey).length;
-    return {
-      staged: true,
-      requiresUserConfirmation: true,
-      proposedAction: {
-        actionId: 'ACT_SALE_' + (saleKey || 'ALL') + '_' + outcome,
-        actionType: 'RESOLVE_TAXABLE_SALES',
-        buttonLabel: `Confirm: Mark ${resolveAll ? `${targetCount || 'All'} Sale(s)` : saleKey} as ${outcome}`,
-        summary: outcome === 'GAIN'
-          ? `Marks Taxable sale(s) as SELL_GAIN (clears false 30d wash-sale locks).`
-          : `Marks Taxable sale(s) as SELL_LOSS (activates 30-day IRS wash-sale shield).`,
-        payload: { saleKey, resolveAll, outcome, realizedGL: args.realizedGL !== undefined ? parseFloat(args.realizedGL) : undefined }
+    // Strictly ignore any model-supplied outcome, realizedGL, or resolveAll.
+    const preview = typeof computePendingSalesRealizedGlPreview === 'function'
+      ? computePendingSalesRealizedGlPreview({ ss: rc.ss, holdings: rc.holdings, txns: rc.txns, accounts: rc.accounts, maxDays: 30 })
+      : { items: [], validSaleKeys: [], requiresUserGlInput: false };
+    rc._turnUnreconciledPreview = preview;
+    const validKeys = preview.validSaleKeys || [];
+    const byKey = {};
+    for (const item of (preview.items || [])) byKey[item.saleKey] = item;
+
+    const requestedList = [];
+    if (Array.isArray(args.saleKeys)) {
+      for (const k of args.saleKeys) {
+        const s = String(k || '').trim();
+        if (s && !requestedList.includes(s)) requestedList.push(s);
       }
+    }
+    if (args.saleKey) {
+      const s = String(args.saleKey || '').trim();
+      if (s && !requestedList.includes(s)) requestedList.push(s);
+    }
+
+    if (!requestedList.length) {
+      return {
+        staged: false,
+        error: `saleKeys (or saleKey) is required; resolveAll is disabled. Valid saleKey(s) from getUnreconciledSales: ${validKeys.length ? validKeys.join(', ') : '(none pending)'}`,
+        validSaleKeys: validKeys
+      };
+    }
+
+    const unknownKeys = requestedList.filter(k => !byKey[k]);
+    if (unknownKeys.length > 0) {
+      return {
+        staged: false,
+        error: `Invalid saleKey(s): ${unknownKeys.join(', ')}. Allowed saleKey(s) returned by getUnreconciledSales in this turn: ${validKeys.length ? validKeys.join(', ') : '(none pending)'}`,
+        validSaleKeys: validKeys
+      };
+    }
+
+    const sales = requestedList.map(k => {
+      const item = byKey[k];
+      return {
+        saleKey: item.saleKey,
+        txnId: item.txnId,
+        tradeDate: item.tradeDate,
+        accountId: item.accountId,
+        ticker: item.ticker,
+        shares: item.shares,
+        grossProceeds: item.grossProceeds,
+        basisStatus: item.basisStatus,
+        basisNote: item.basisNote,
+        computedRealizedGL: item.computedRealizedGL,
+        resultingTxnType: item.resultingTxnType,
+        resultingLock: item.resultingLock
+      };
+    });
+    const requiresUserGlInput = sales.some(s => s.basisStatus === 'MISSING_BASIS');
+    const summaryLine = sales.map(s =>
+      `${s.tradeDate} ${s.accountId} ${s.ticker} (${s.shares} sh): ` +
+      (s.computedRealizedGL !== null
+        ? `${s.computedRealizedGL >= 0 ? '+$' : '-$'}${Math.abs(s.computedRealizedGL).toFixed(2)} -> ${s.resultingTxnType}`
+        : 'Basis missing — user custodian G/L input required')
+    ).join('; ');
+    const act = {
+      actionId: 'ACT_SALE_' + requestedList.join('_').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 48),
+      actionType: 'RESOLVE_TAXABLE_SALES',
+      buttonLabel: `Confirm & Reconcile ${sales.length} Sale(s)`,
+      summary: summaryLine,
+      payload: { sales, requiresUserGlInput }
     };
+    act.confirmCardHtml = renderCopilotConfirmCardHtml(act);
+    return { staged: true, requiresUserConfirmation: true, proposedAction: act };
   }
 
   if (toolName === 'stage_apply_custodian_lot_csv') {
@@ -897,41 +1196,36 @@ function executePortfolioOsCopilotTool(toolName, rawArgs, ctx) {
     } catch (e) {
       return { staged: false, error: 'Invalid householdUpdatesJson JSON.' };
     }
-    const ALLOWED_POLICY = new Set([
-      'HSA_COVERAGE_TYPE', 'HSA_ESTABLISHED_DATE', 'PHASE4_ACTIVE', 'UI_MODE',
-      'INCOME_YEAR_TYPE', 'LTCG_ANNUAL_BUDGET', 'PRIOR_YEAR_TOTAL_TAX', 'PRIOR_YEAR_AGI',
-      'FED_WITHHOLDING_YTD', 'SE_NET_EARNINGS_YTD', 'EMERGENCY_RESERVE_FLOOR',
-      'WEEKLY_CHECKIN_EMAIL_ENABLED', 'WAVE_EMAIL_REMINDERS', 'AUTO_OPEN_COCKPIT_ON_LOAD'
-    ]);
-    const cleanPol = {};
-    for (const [k, v] of Object.entries(polUpdates)) {
-      if (ALLOWED_POLICY.has(String(k))) cleanPol[k] = v;
+    const validation = validatePolicyAndHouseholdUpdates(polUpdates, hhUpdates);
+    if (!validation.ok) {
+      return { staged: false, error: validation.errors.join(' '), validationErrors: validation.errors };
     }
-    const cleanHh = {};
-    const ALLOWED_HH = new Set([
-      'filingStatus', 'stateOfResidence', 'taxYear', 'employmentRegime',
-      'projectedMagi', 'projectedTaxableIncome', 'earnedIncomeUsd', 'annualSpendingNeedUsd', 'hsaCoverageType'
-    ]);
-    for (const [k, v] of Object.entries(hhUpdates)) {
-      if (ALLOWED_HH.has(String(k))) cleanHh[k] = v;
+    const cleanPol = validation.policyUpdates;
+    const cleanHh = validation.householdUpdates;
+    const diffRows = [];
+    for (const [k, v] of Object.entries(cleanPol)) {
+      const oldVal = (rc.policyParams && rc.policyParams[k] !== undefined) ? rc.policyParams[k] : '';
+      diffRows.push({ scope: 'Policy', key: k, oldValue: oldVal, newValue: v });
     }
-    if (Object.keys(cleanPol).length === 0 && Object.keys(cleanHh).length === 0) {
-      return { staged: false, error: 'No allowlisted policy or household updates supplied.' };
+    for (const [k, v] of Object.entries(cleanHh)) {
+      const oldVal = (rc.householdConfig && rc.householdConfig[k] !== undefined) ? rc.householdConfig[k] : '';
+      diffRows.push({ scope: 'Household', key: k, oldValue: oldVal, newValue: v });
     }
-    const changeDesc = [
-      ...Object.entries(cleanPol).map(([k, v]) => `${k}=${v}`),
-      ...Object.entries(cleanHh).map(([k, v]) => `profile.${k}=${v}`)
-    ].join(', ');
+    const changeDesc = diffRows.map(d => `${d.scope === 'Household' ? 'profile.' + d.key : d.key}: ${d.oldValue === '' ? '(unset)' : d.oldValue} -> ${d.newValue}`).join(', ');
+    const modelNote = args.summary ? String(args.summary).trim() : '';
+    const act = {
+      actionId: 'ACT_CFG_' + String(Date.now()),
+      actionType: 'UPDATE_HOUSEHOLD_OR_POLICY',
+      buttonLabel: `Confirm Update: ${diffRows.map(d => d.key).join(', ').slice(0, 44)}`,
+      summary: changeDesc,
+      modelNote,
+      payload: { policyUpdates: cleanPol, householdUpdates: cleanHh, diffRows }
+    };
+    act.confirmCardHtml = renderCopilotConfirmCardHtml(act);
     return {
       staged: true,
       requiresUserConfirmation: true,
-      proposedAction: {
-        actionId: 'ACT_CFG_' + String(Date.now()),
-        actionType: 'UPDATE_HOUSEHOLD_OR_POLICY',
-        buttonLabel: `Confirm Update: ${changeDesc.slice(0, 48)}`,
-        summary: args.summary ? `${String(args.summary)} (${changeDesc})` : `Update configuration: ${changeDesc}`,
-        payload: { policyUpdates: cleanPol, householdUpdates: cleanHh }
-      }
+      proposedAction: act
     };
   }
 
@@ -986,18 +1280,20 @@ function executeConfirmedCopilotAction(actionSpec, ctx) {
     });
     result = { ok: true, summary: `Marked PLACED for 48h: ${rec.accountId} ${rec.ticker} ($${Number(rec.estDollars || 0).toFixed(2)}).`, record: rec };
   } else if (actionType === 'RESOLVE_TAXABLE_SALES') {
-    result = quickResolveUnreconciledSalesBatch({
-      ss,
-      txnsSheet: c.txnsSheet,
-      govSheet: c.govSheet,
-      accounts: c.accounts,
-      saleKey: payload.saleKey || '',
-      resolveAll: Boolean(payload.resolveAll),
-      outcome: payload.outcome || 'GAIN',
-      realizedGL: payload.realizedGL,
-      maxDays: 30,
-      useScriptProps: c.useScriptProps !== undefined ? c.useScriptProps : !c.propsStore
-    });
+    result = typeof executeResolvedTaxableSalesItems === 'function'
+      ? executeResolvedTaxableSalesItems({
+        ss,
+        txnsSheet: c.txnsSheet,
+        holdingsSheet: c.holdingsSheet,
+        govSheet: c.govSheet,
+        accounts: c.accounts,
+        holdings: c.holdings,
+        sales: Array.isArray(payload.sales) ? payload.sales : (payload.saleKey ? [{ saleKey: payload.saleKey }] : []),
+        userSuppliedGlBySaleKey: c.userSuppliedGlBySaleKey || payload.userSuppliedGlBySaleKey || {},
+        maxDays: 30,
+        useScriptProps: c.useScriptProps !== undefined ? c.useScriptProps : !c.propsStore
+      })
+      : { ok: false, error: 'executeResolvedTaxableSalesItems unavailable.' };
   } else if (actionType === 'APPLY_CUSTODIAN_LOT_CSV') {
     result = previewAndApplyPastedCustodianLotCsv({
       ss,
@@ -1010,8 +1306,12 @@ function executeConfirmedCopilotAction(actionSpec, ctx) {
       dryRun: false
     });
   } else if (actionType === 'UPDATE_HOUSEHOLD_OR_POLICY') {
-    const polUpdates = payload.policyUpdates || {};
-    const hhUpdates = payload.householdUpdates || {};
+    const validation = validatePolicyAndHouseholdUpdates(payload.policyUpdates || {}, payload.householdUpdates || {});
+    if (!validation.ok) {
+      return { ok: false, actionType, error: validation.errors.join(' ') };
+    }
+    const polUpdates = validation.policyUpdates;
+    const hhUpdates = validation.householdUpdates;
     const appliedKeys = [];
 
     if (ss && Object.keys(polUpdates).length > 0) {
@@ -1300,7 +1600,7 @@ function getContextAwareQuickPrompts(params) {
     });
   }
   if (pendingSalesCount > 0) {
-    prompts.push({ label: 'Check unreconciled sales', question: 'Review my unreconciled sales and tell me whether marking Gain or Loss is right.' });
+    prompts.push({ label: 'Explain my unreconciled sales', question: 'Explain my unreconciled sales' });
   }
   prompts.push(
     { label: 'Route $3,500 savings', question: 'Where should $3,500 of new monthly savings go first across Emergency Reserve, HSA, Retirement, and Taxable?' },
@@ -1473,9 +1773,10 @@ function runPortfolioOsAiCopilotTurn(params) {
     ? maskUnredactedOperationalText(finalText || 'Completed deterministic checks above.')
     : (finalText || 'Completed deterministic checks above.');
 
-  let nextHistory = priorHistory.slice(-9);
+  let nextHistory = enforceChatHistoryByteBudget(priorHistory, 8000);
+  let historyPersistWarning = '';
   if (p.persistHistory !== false) {
-    nextHistory = [
+    const candidateHistory = [
       ...priorHistory,
       {
         ts: new Date().toISOString(),
@@ -1486,11 +1787,16 @@ function runPortfolioOsAiCopilotTurn(params) {
         toolsUsed: toolCallsExecuted.map(t => t.name)
       }
     ].slice(-10);
+    nextHistory = enforceChatHistoryByteBudget(candidateHistory, 8000);
     const histKey = (CONFIG.INGESTION && CONFIG.INGESTION.SCRIPT_PROPS && CONFIG.INGESTION.SCRIPT_PROPS.AI_CHAT_HISTORY_JSON) || 'AI_CHAT_HISTORY_JSON';
-    _writeAiPropsStore({ [histKey]: JSON.stringify(nextHistory) }, [], { propsStore: p.propsStore });
+    try {
+      _writeAiPropsStore({ [histKey]: JSON.stringify(nextHistory) }, [], { propsStore: p.propsStore });
+    } catch (histErr) {
+      historyPersistWarning = histErr && histErr.message ? histErr.message : String(histErr);
+    }
   }
 
-  return {
+  const resOut = {
     ok: true,
     provider: settings.provider,
     providerLabel: settings.providerLabel,
@@ -1501,6 +1807,8 @@ function runPortfolioOsAiCopilotTurn(params) {
     proposedActions,
     history: nextHistory
   };
+  if (historyPersistWarning) resOut.historyPersistWarning = historyPersistWarning;
+  return resOut;
 }
 
 /**

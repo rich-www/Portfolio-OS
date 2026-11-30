@@ -2268,6 +2268,225 @@ function reconcileTransactionSaleGainLoss(params) {
 }
 
 /**
+ * LLM-01 (P0): Deterministically computes realized G/L preview and resulting wash-sale lock state
+ * for every pending Taxable SELL_UNRECONCILED row using lots and transactions in code.
+ * Never accepts model-supplied GAIN/LOSS outcome or realizedGL.
+ */
+function computePendingSalesRealizedGlPreview(params) {
+  const p = params || {};
+  const ss = p.ss || (!__POS_UNIT_TEST_ISOLATION__ && typeof SpreadsheetApp !== 'undefined' && SpreadsheetApp.getActiveSpreadsheet ? SpreadsheetApp.getActiveSpreadsheet() : null);
+  const txnsSource = p.txnsSheet || (ss ? ss.getSheetByName(CONFIG.TABS.TRANSACTIONS_61D) : null) || (Array.isArray(p.txns) ? p.txns : []);
+  let accounts = Array.isArray(p.accounts) ? p.accounts : [];
+  if (!accounts.length && ss && typeof _getRegisteredAccounts === 'function') {
+    try {
+      const aSh = ss.getSheetByName(CONFIG.TABS.ACCOUNTS_MASTER);
+      if (aSh) accounts = _getRegisteredAccounts(aSh);
+    } catch (e) { }
+  }
+  let holdings = Array.isArray(p.holdings) ? p.holdings : [];
+  const hSh = p.holdingsSheet || (ss ? ss.getSheetByName(CONFIG.TABS.HOLDINGS_LOTS) : null);
+  if (!holdings.length && hSh && typeof _getLiveHoldings === 'function') {
+    try { holdings = _getLiveHoldings(hSh); } catch (e) { }
+  }
+  const maxDays = p.maxDays !== undefined ? p.maxDays : 30;
+  const pending = getUnreconciledSales(txnsSource, maxDays, accounts);
+  const rawTxnsById = {};
+  if (Array.isArray(p.txns)) {
+    for (const t of p.txns) {
+      if (t && t.txnId) rawTxnsById[String(t.txnId).trim()] = t;
+    }
+  }
+
+  const items = pending.map((item) => {
+    const acctU = String(item.accountId || '').trim().toUpperCase();
+    const tkrU = String(item.ticker || '').trim().toUpperCase();
+    const shares = parseFloat(item.shares) || 0;
+    const grossProceeds = Math.abs(parseFloat(item.grossProceeds) || 0);
+    const rawTxn = rawTxnsById[String(item.txnId || '').trim()] || null;
+    const txnExplicitGl = (item.realizedGL !== '' && item.realizedGL !== null && item.realizedGL !== undefined && !isNaN(parseFloat(item.realizedGL)))
+      ? parseFloat(item.realizedGL)
+      : null;
+    const txnExplicitCostBasis = (rawTxn && rawTxn.costBasis !== undefined && rawTxn.costBasis !== '' && !isNaN(parseFloat(rawTxn.costBasis)) && parseFloat(rawTxn.costBasis) > 0)
+      ? parseFloat(rawTxn.costBasis)
+      : null;
+
+    let computedRealizedGL = null;
+    let basisStatus = 'MISSING_BASIS';
+    let basisNote = 'Lot cost basis missing or ambiguous — enter custodian Closed-Positions G/L ($).';
+
+    if (txnExplicitGl !== null) {
+      computedRealizedGL = fromCents(toCents(txnExplicitGl));
+      basisStatus = 'COMPUTED_FROM_TXN';
+      basisNote = 'Pre-recorded closed-lot realized G/L on transaction row.';
+    } else if (txnExplicitCostBasis !== null && grossProceeds > 0) {
+      computedRealizedGL = fromCents(toCents(grossProceeds - txnExplicitCostBasis));
+      basisStatus = 'COMPUTED_EXACT';
+      basisNote = 'Computed from recorded closed-lot cost basis.';
+    } else if (shares > 0 && grossProceeds > 0) {
+      const unitSalePrice = grossProceeds / shares;
+      const matchingLots = (holdings || []).filter(h =>
+        h &&
+        String(h.accountId || '').trim().toUpperCase() === acctU &&
+        String(h.ticker || '').trim().toUpperCase() === tkrU &&
+        (parseFloat(h.shares) || 0) > 0 &&
+        (parseFloat(h.costBasis) || 0) > 0
+      );
+      if (matchingLots.length > 0) {
+        const unitCosts = matchingLots.map(h => parseFloat(h.costBasis) / parseFloat(h.shares)).filter(v => isFinite(v) && v > 0);
+        if (unitCosts.length > 0) {
+          const minUc = Math.min(...unitCosts);
+          const maxUc = Math.max(...unitCosts);
+          if (Math.abs(maxUc - minUc) <= 0.01) {
+            computedRealizedGL = fromCents(toCents((unitSalePrice - minUc) * shares));
+            basisStatus = 'COMPUTED_EXACT';
+            basisNote = `Computed from uniform ${tkrU} lot basis ($${minUc.toFixed(2)}/sh vs $${unitSalePrice.toFixed(2)}/sh sale).`;
+          } else if (unitSalePrice < minUc - 0.005) {
+            computedRealizedGL = fromCents(toCents((unitSalePrice - minUc) * shares));
+            basisStatus = 'COMPUTED_ALL_LOTS_LOSS';
+            basisNote = `Every matching ${tkrU} lot has basis >= $${minUc.toFixed(2)}/sh > $${unitSalePrice.toFixed(2)}/sh sale (confirmed LOSS).`;
+          } else if (unitSalePrice > maxUc + 0.005) {
+            computedRealizedGL = fromCents(toCents((unitSalePrice - maxUc) * shares));
+            basisStatus = 'COMPUTED_ALL_LOTS_GAIN';
+            basisNote = `Every matching ${tkrU} lot has basis <= $${maxUc.toFixed(2)}/sh < $${unitSalePrice.toFixed(2)}/sh sale (confirmed GAIN).`;
+          } else {
+            basisStatus = 'MISSING_BASIS';
+            basisNote = `Lots for ${tkrU} straddle $${unitSalePrice.toFixed(2)}/sh — enter exact SpecID closed-lot G/L from custodian.`;
+          }
+        }
+      }
+    }
+
+    const resultingTxnType = computedRealizedGL === null
+      ? 'REQUIRES_USER_GL_INPUT'
+      : (computedRealizedGL < -0.005 ? 'SELL_LOSS' : 'SELL_GAIN');
+    const resultingLock = computedRealizedGL === null
+      ? 'PENDING_USER_GL_INPUT'
+      : (resultingTxnType === 'SELL_LOSS' ? 'KEEP_30D_WASH_LOCK' : 'CLEAR_FALSE_WASH_LOCK');
+
+    return Object.assign({}, item, {
+      computedRealizedGL,
+      basisStatus,
+      basisNote,
+      resultingTxnType,
+      resultingLock
+    });
+  });
+
+  return {
+    items,
+    validSaleKeys: items.map(x => x.saleKey),
+    requiresUserGlInput: items.some(x => x.basisStatus === 'MISSING_BASIS')
+  };
+}
+
+/**
+ * LLM-01: Applies human-confirmed taxable sale resolutions where realized G/L comes strictly from
+ * deterministic engine computation or explicit user-typed custodian G/L input (never model output).
+ */
+function executeResolvedTaxableSalesItems(params) {
+  const p = params || {};
+  const ss = p.ss || (!__POS_UNIT_TEST_ISOLATION__ && typeof SpreadsheetApp !== 'undefined' && SpreadsheetApp.getActiveSpreadsheet ? SpreadsheetApp.getActiveSpreadsheet() : null);
+  const txnsSheet = p.txnsSheet || (ss ? ss.getSheetByName(CONFIG.TABS.TRANSACTIONS_61D) : null);
+  const holdingsSheet = p.holdingsSheet || (ss ? ss.getSheetByName(CONFIG.TABS.HOLDINGS_LOTS) : null);
+  const govSheet = p.govSheet || (ss ? ss.getSheetByName(CONFIG.TABS.GOVERNANCE_DECISION_LOG) : null);
+  let accounts = Array.isArray(p.accounts) ? p.accounts : [];
+  if (!accounts.length && ss && typeof _getRegisteredAccounts === 'function') {
+    try {
+      const aSh = ss.getSheetByName(CONFIG.TABS.ACCOUNTS_MASTER);
+      if (aSh) accounts = _getRegisteredAccounts(aSh);
+    } catch (e) { }
+  }
+  if (!txnsSheet) {
+    return { ok: false, resolvedCount: 0, healedCount: 0, error: '04_Transactions_61d sheet not found.' };
+  }
+
+  const healRes = healNonTaxableUnreconciledSales(txnsSheet, accounts);
+  const requestedItems = Array.isArray(p.sales) ? p.sales : [];
+  const requestedKeys = Array.from(new Set(requestedItems.map(x => String(x && x.saleKey ? x.saleKey : x || '').trim()).filter(Boolean)));
+  if (!requestedKeys.length) {
+    return { ok: false, resolvedCount: 0, healedCount: healRes.healedCount, error: 'No explicit saleKeys selected to resolve.' };
+  }
+
+  const preview = computePendingSalesRealizedGlPreview({
+    ss,
+    txnsSheet,
+    holdingsSheet,
+    holdings: p.holdings,
+    accounts,
+    maxDays: p.maxDays !== undefined ? p.maxDays : 30
+  });
+  const byKey = {};
+  for (const item of preview.items) byKey[item.saleKey] = item;
+  const userGlMap = p.userSuppliedGlBySaleKey && typeof p.userSuppliedGlBySaleKey === 'object' ? p.userSuppliedGlBySaleKey : {};
+
+  // Pre-validate every requested item before writing any cell
+  const resolvedPlan = [];
+  const missingGlKeys = [];
+  for (const sk of requestedKeys) {
+    const liveItem = byKey[sk];
+    if (!liveItem) continue;
+    let glToWrite = liveItem.computedRealizedGL;
+    if (glToWrite === null || glToWrite === undefined) {
+      const rawUserGl = userGlMap[sk];
+      const parsed = (rawUserGl !== undefined && rawUserGl !== null && String(rawUserGl).trim() !== '')
+        ? parseFloat(String(rawUserGl).replace(/[$,\s]/g, ''))
+        : NaN;
+      if (isNaN(parsed)) {
+        missingGlKeys.push(`${liveItem.ticker} (${liveItem.tradeDate}, ${sk})`);
+        continue;
+      }
+      glToWrite = fromCents(toCents(parsed));
+    }
+    resolvedPlan.push({ liveItem, glToWrite });
+  }
+
+  if (missingGlKeys.length > 0) {
+    return {
+      ok: false,
+      resolvedCount: 0,
+      healedCount: healRes.healedCount,
+      error: `Missing custodian realized G/L input for: ${missingGlKeys.join(', ')}. Enter the Closed-Positions G/L before confirming.`
+    };
+  }
+
+  let resolvedCount = 0;
+  const details = [];
+  for (const entry of resolvedPlan) {
+    const res = reconcileTransactionSaleGainLoss({
+      ss,
+      txnsSheet,
+      govSheet,
+      txnId: entry.liveItem.txnId,
+      realizedGL: entry.glToWrite,
+      notes: 'Confirmed via AI Copilot (Deterministic G/L)',
+      useScriptProps: p.useScriptProps
+    });
+    if (res && res.ok) {
+      resolvedCount++;
+      details.push(`${res.ticker} ${res.tradeDate}: ${res.newType} ($${res.realizedGL.toFixed(2)})`);
+    }
+  }
+
+  if (!__POS_UNIT_TEST_ISOLATION__ && ss && (resolvedCount > 0 || healRes.healedCount > 0) && typeof runWashSaleScan === 'function') {
+    try { runWashSaleScan(); } catch (e) { }
+  }
+
+  const rawSummary = resolvedCount > 0
+    ? `[RESOLVED] Reconciled ${resolvedCount} Taxable sale(s): ${details.join('; ')}${healRes.healedCount > 0 ? ` (auto-cleared ${healRes.healedCount} tax-exempt sale(s))` : ''}.`
+    : (healRes.healedCount > 0
+      ? `[RESOLVED] Auto-cleared ${healRes.healedCount} tax-exempt Qualified sale(s) (0 matching pending Taxable sales).`
+      : 'No matching unreconciled Taxable sales found.');
+  const summary = typeof scrubRawAccountNumbersInText === 'function' ? scrubRawAccountNumbersInText(rawSummary) : rawSummary;
+
+  return {
+    ok: resolvedCount > 0 || healRes.healedCount > 0,
+    resolvedCount,
+    healedCount: healRes.healedCount,
+    summary
+  };
+}
+
+/**
  * UX-ITER-04: 1-Click single or bulk Taxable sale reconciler invoked from ⚡ Cockpit.
  */
 function quickResolveUnreconciledSalesBatch(params) {

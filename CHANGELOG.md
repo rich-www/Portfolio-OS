@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.14.1] - 2026-11-29
+
+### Security & Reliability Hotfix (`LLM-01`–`LLM-03`: Pre-Wave-2 Write-Boundary & Persistence Hardening)
+- **`LLM-01` (P0): Closed the Taxable GAIN/LOSS Write Boundary (`08_IngestionEngine.js`, `13_AiAgentCopilot.js`, `06_CustomMenu.js`):**
+  - Removed `outcome`, `realizedGL`, and `resolveAll` from `stage_resolve_taxable_sales`; the tool now requires explicit `saleKeys[]` (or single `saleKey`) returned by `getUnreconciledSales` in the current turn and fails closed listing valid `saleKey`s when omitted or unknown.
+  - Added deterministic `computePendingSalesRealizedGlPreview()` and `executeResolvedTaxableSalesItems()` so realized G/L and `SELL_LOSS` (`KEEP 30d Wash Lock`) vs. `SELL_GAIN` outcomes are computed in code from lots/transactions — never by the LLM. When closed-lot basis is missing or ambiguous across SpecID lots (`MISSING_BASIS`), the code-rendered confirm card prompts the human user to type the custodian Closed-Positions G/L (`$`) before confirming.
+  - Replaced the `"Check unreconciled sales"` quick-prompt chip (*"...tell me whether marking Gain or Loss is right"*) with **`"Explain my unreconciled sales"`**.
+- **`LLM-02` (P0): `AI_CHAT_HISTORY_JSON` `< 8,000`-Byte Guard & Fault Isolation (`13_AiAgentCopilot.js`):** Added `enforceChatHistoryByteBudget(turns, 8000)` to drop oldest turns first and truncate stored assistant text below Apps Script's ~9 KB `ScriptProperties` limit while returning the full un-truncated `answerText`, and wrapped history persistence in `try/catch` so storage failures never discard a paid response.
+- **`LLM-03` (P1): Code-Rendered Confirm Cards & Strict Type/Range Validation (`13_AiAgentCopilot.js`, `06_CustomMenu.js`):** Added `validatePolicyAndHouseholdUpdates()` checking strict types, enums (`filingStatus`, `stateOfResidence`, `HSA_COVERAGE_TYPE`, `UI_MODE`, `INCOME_YEAR_TYPE`, `employmentRegime`), and non-negative numeric bounds before staging or applying updates, and added `renderCopilotConfirmCardHtml()` rendering old → new diff tables in code with any model summary displayed separately below as **`AI's note:`**.
+- **Tests:** Added `T214`–`T217` (`217` Core + `12` Ingestion = `229` total tests passing in headless Node V8 CI with `0` PII leaks).
+
+---
+
 ## [3.14.0] - 2026-11-29
 
 ### Added & Redesigned (`AI-COPILOT-01`..`09`: First-Class Unredacted AI Copilot, 4-Provider Agent, Pruned UI & Live MCP)
