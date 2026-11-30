@@ -4715,5 +4715,375 @@ function autoExportLatestHouseholdSnapshotToDrive(options) {
   };
 }
 
+/**
+ * LLM-12 (Wave C): Validates and optionally applies a structured `NORMALIZED_LOTS` proposal
+ * emitted by an external LLM (e.g., Vanguard, IBKR, E*Trade, Merrill, or PDF tax-lot table).
+ * - Resolves pseudonymous `ACCT-*` IDs locally to registered real account IDs.
+ * - Enforces share & basis statement checksums (±0.001 sh, ±$0.10 basis) and <= asOfDate dates.
+ * - Preserves § 1091(d) Cols U:W basis/date adjustments, logs strictly to Tab 08 Cols A:G,
+ *   and snapshots prior lots into AI_PROPOSAL_UNDO_HISTORY_JSON for rollback readiness.
+ */
+function validateAndApplyNormalizedLotProposal(proposalPayload, options) {
+  const p = proposalPayload && typeof proposalPayload === 'object' ? proposalPayload : {};
+  const opts = options || {};
+  const dryRun = opts.dryRun !== false;
+  const ss = opts.ss || (!__POS_UNIT_TEST_ISOLATION__ && typeof SpreadsheetApp !== 'undefined' && SpreadsheetApp.getActiveSpreadsheet ? SpreadsheetApp.getActiveSpreadsheet() : null);
+  const hSheet = opts.holdingsSheet || (ss ? ss.getSheetByName(CONFIG.TABS.HOLDINGS_LOTS) : null);
+  const aSheet = opts.accountsSheet || (ss ? ss.getSheetByName(CONFIG.TABS.ACCOUNTS_MASTER) : null);
+  const logSheet = opts.logSheet || (ss ? ss.getSheetByName(CONFIG.TABS.GOVERNANCE_DECISION_LOG) : null);
+  const asOfDate = String(opts.asOfDate || (typeof _resolveNextStepDateIso === 'function' ? _resolveNextStepDateIso() : new Date().toISOString().slice(0, 10))).slice(0, 10);
+
+  let accounts = Array.isArray(opts.accounts) ? opts.accounts : (aSheet && typeof _getRegisteredAccounts === 'function' ? _getRegisteredAccounts(aSheet) : []);
+  if ((!accounts || accounts.length === 0) && typeof resolveActiveAccountsConfig === 'function') {
+    accounts = resolveActiveAccountsConfig(opts.propsStore ? { propsStore: opts.propsStore } : undefined);
+  }
+  const holdings = Array.isArray(opts.holdings) ? opts.holdings : (hSheet && typeof _getLiveHoldings === 'function' ? _getLiveHoldings(hSheet) : []);
+
+  const acctLookup = {};
+  for (const a of (accounts || [])) {
+    if (a && a.accountId) acctLookup[String(a.accountId).trim()] = a;
+  }
+
+  const pseudoToRealMap = Object.assign({}, opts.pseudoToRealMap || {});
+  if (typeof sanitizePortfolioSnapshot === 'function' && accounts && accounts.length > 0) {
+    try {
+      const san = sanitizePortfolioSnapshot({ accounts, lots: [], tx61d: [] });
+      for (const [realId, pseudoId] of Object.entries(san.accountMap || {})) {
+        if (pseudoId && realId && !pseudoToRealMap[pseudoId]) pseudoToRealMap[pseudoId] = realId;
+      }
+    } catch (e) { }
+  }
+
+  // Collect § 1091(d) adjustments from live holdings + Tab 03 Cols U:W before replacing any rows
+  const adj1091dByLotKey = {};
+  for (const l of (holdings || [])) {
+    if (!l || !l.accountId || !l.ticker) continue;
+    const adjAmt = parseFloat(l.washSaleBasisAdj) || 0;
+    const tackDt = String(l.tackedAcquisitionDate || '').trim().slice(0, 10);
+    const unadj = parseFloat(l.unadjustedBasis) || 0;
+    if (adjAmt > 0 || tackDt || unadj > 0) {
+      const k = `${String(l.accountId).trim()}::${String(l.ticker).trim().toUpperCase()}::${String(l.acquisitionDate || '').slice(0, 10)}::${Number(l.shares || 0).toFixed(4)}`;
+      adj1091dByLotKey[k] = {
+        unadjustedBasis: unadj > 0 ? unadj : (parseFloat(l.costBasis) || 0),
+        washSaleBasisAdj: adjAmt,
+        tackedAcquisitionDate: tackDt
+      };
+    }
+  }
+  if (hSheet && hSheet.getLastRow && hSheet.getLastRow() >= 4 && hSheet.getMaxColumns && hSheet.getMaxColumns() >= 23) {
+    try {
+      const rowsUW = hSheet.getRange(4, 1, hSheet.getLastRow() - 3, 23).getValues();
+      for (const r of rowsUW) {
+        if (!r[1] || !r[3]) continue;
+        const adjAmt = parseFloat(r[21]) || 0;
+        const rawTack = r[22];
+        const tackDt = rawTack instanceof Date ? rawTack.toISOString().slice(0, 10) : String(rawTack || '').trim().slice(0, 10);
+        const unadj = parseFloat(r[20]) || 0;
+        if (adjAmt > 0 || tackDt || unadj > 0) {
+          const rawAcq = r[10];
+          const acqStr = rawAcq instanceof Date ? rawAcq.toISOString().slice(0, 10) : String(rawAcq || '').trim().slice(0, 10);
+          const shStr = Number(parseFloat(r[5]) || 0).toFixed(4);
+          const k = `${String(r[1]).trim()}::${String(r[3]).trim().toUpperCase()}::${acqStr}::${shStr}`;
+          adj1091dByLotKey[k] = { unadjustedBasis: unadj, washSaleBasisAdj: adjAmt, tackedAcquisitionDate: tackDt };
+        }
+      }
+    } catch (e) { }
+  }
+
+  const rawPositions = Array.isArray(p.positions) && p.positions.length > 0
+    ? p.positions
+    : (Array.isArray(p.lots) ? [{
+      accountId: p.accountId,
+      ticker: p.ticker,
+      custodian: p.custodian,
+      statementTotalShares: p.statementTotalShares,
+      statementTotalCostBasisUsd: p.statementTotalCostBasisUsd,
+      lots: p.lots
+    }] : []);
+
+  const errors = [];
+  if (rawPositions.length === 0) {
+    errors.push('NORMALIZED_LOTS payload must contain lots[] or positions[].');
+  }
+
+  const normalizedPositions = [];
+  rawPositions.forEach((pos, pIdx) => {
+    const posObj = pos && typeof pos === 'object' ? pos : {};
+    const rawAcct = String(opts.accountIdOverride || posObj.accountId || p.accountId || '').trim();
+    const resolvedAcct = pseudoToRealMap[rawAcct] || rawAcct;
+    const acctMeta = acctLookup[resolvedAcct];
+    if (!resolvedAcct || !acctMeta) {
+      errors.push(`Position[${pIdx}]: Unknown or unregistered accountId "${rawAcct || '(blank)'}".`);
+    }
+
+    const ticker = String(opts.tickerOverride || posObj.ticker || p.ticker || '').trim().toUpperCase();
+    if (!ticker || !/^[A-Z0-9._-]{1,12}$/.test(ticker) || ticker.startsWith('CASH_')) {
+      errors.push(`Position[${pIdx}]: Invalid or missing security ticker "${ticker || '(blank)'}".`);
+    }
+
+    const rawLots = Array.isArray(posObj.lots) ? posObj.lots : [];
+    if (rawLots.length === 0) {
+      errors.push(`Position[${pIdx}] (${ticker || 'unknown'}): lots[] array is required and must be non-empty.`);
+    }
+
+    const isTaxable = !acctMeta || normalizeTaxBucket(acctMeta.taxBucket || 'Taxable') === 'Taxable';
+    const cleanLots = [];
+    rawLots.forEach((lot, lIdx) => {
+      const l = lot && typeof lot === 'object' ? lot : {};
+      const sh = Number(l.shares);
+      if (!Number.isFinite(sh) || sh <= 0) {
+        errors.push(`Position[${pIdx}] Lot[${lIdx}] (${ticker}): shares must be a finite number > 0.`);
+        return;
+      }
+      const rawBasis = l.costBasisTotal !== undefined ? l.costBasisTotal
+        : (l.costBasisUsd !== undefined ? l.costBasisUsd : l.costBasis);
+      const basis = Number(rawBasis);
+      if (!Number.isFinite(basis) || basis < 0) {
+        errors.push(`Position[${pIdx}] Lot[${lIdx}] (${ticker}): costBasisUsd/costBasisTotal must be >= 0.`);
+        return;
+      }
+      if (l.costBasisPerShare !== undefined && l.costBasisPerShare !== null && l.costBasisPerShare !== '') {
+        const cps = Number(l.costBasisPerShare);
+        if (!Number.isFinite(cps) || cps < 0 || Math.abs((sh * cps) - basis) > Math.max(0.25, sh * 0.02)) {
+          errors.push(`Position[${pIdx}] Lot[${lIdx}] (${ticker}): costBasisPerShare (${cps}) disagrees with shares (${sh}) * basis (${basis}).`);
+          return;
+        }
+      }
+      const acqDate = String(l.acquisitionDate || '').trim().slice(0, 10);
+      if (isTaxable && !/^\d{4}-\d{2}-\d{2}$/.test(acqDate)) {
+        errors.push(`Position[${pIdx}] Lot[${lIdx}] (${ticker}): Taxable lot acquisitionDate "${acqDate}" must be YYYY-MM-DD.`);
+        return;
+      }
+      if (acqDate && !/^\d{4}-\d{2}-\d{2}$/.test(acqDate)) {
+        errors.push(`Position[${pIdx}] Lot[${lIdx}] (${ticker}): invalid acquisitionDate "${acqDate}".`);
+        return;
+      }
+      if (acqDate && acqDate > asOfDate) {
+        errors.push(`Position[${pIdx}] Lot[${lIdx}] (${ticker}): acquisitionDate (${acqDate}) cannot be in the future (> ${asOfDate}).`);
+        return;
+      }
+      cleanLots.push({
+        acquisitionDate: acqDate || '',
+        shares: Number(sh.toFixed(6)),
+        costBasisTotal: Number(basis.toFixed(2)),
+        costBasisPerShare: Number((basis / sh).toFixed(4))
+      });
+    });
+
+    if (cleanLots.length > 0) {
+      const sumShares = Number(cleanLots.reduce((s, x) => s + x.shares, 0).toFixed(6));
+      const sumBasisUsd = Number(cleanLots.reduce((s, x) => s + x.costBasisTotal, 0).toFixed(2));
+      if (posObj.statementTotalShares !== undefined && posObj.statementTotalShares !== null && posObj.statementTotalShares !== '') {
+        const stmtSh = Number(posObj.statementTotalShares);
+        if (!Number.isFinite(stmtSh) || Math.abs(sumShares - stmtSh) > 0.001) {
+          errors.push(`Position[${pIdx}] (${ticker}) Share Checksum Mismatch: sum(lots.shares)=${sumShares} vs statementTotalShares=${posObj.statementTotalShares}.`);
+        }
+      }
+      if (posObj.statementTotalCostBasisUsd !== undefined && posObj.statementTotalCostBasisUsd !== null && posObj.statementTotalCostBasisUsd !== '') {
+        const stmtCb = Number(posObj.statementTotalCostBasisUsd);
+        if (!Number.isFinite(stmtCb) || Math.abs(sumBasisUsd - stmtCb) > 0.10) {
+          errors.push(`Position[${pIdx}] (${ticker}) Basis Checksum Mismatch: sum(lots.costBasis)=${sumBasisUsd.toFixed(2)} vs statementTotalCostBasisUsd=${posObj.statementTotalCostBasisUsd}.`);
+        }
+      }
+      if (acctMeta && ticker) {
+        normalizedPositions.push({
+          accountId: resolvedAcct,
+          requestedAccountId: rawAcct,
+          accountMeta: acctMeta,
+          ticker,
+          sumShares,
+          sumBasisUsd,
+          statementTotalShares: posObj.statementTotalShares !== undefined ? Number(posObj.statementTotalShares) : null,
+          statementTotalCostBasisUsd: posObj.statementTotalCostBasisUsd !== undefined ? Number(posObj.statementTotalCostBasisUsd) : null,
+          lots: cleanLots
+        });
+      }
+    }
+  });
+
+  if (errors.length > 0) {
+    const cleanErrs = errors.map(e => (typeof maskUnredactedOperationalText === 'function' ? maskUnredactedOperationalText(e) : e));
+    return {
+      ok: false,
+      valid: false,
+      dryRun,
+      custodian: String(p.custodian || 'EXT_STATEMENT'),
+      errors: cleanErrs,
+      groups: [],
+      summary: `[VALIDATION FAILED] ${cleanErrs.join(' | ')}`
+    };
+  }
+
+  const custodianLabel = String(p.custodian || 'EXT_STATEMENT').trim();
+  const groups = [];
+  const undoPriorSnapshot = [];
+  let totalProposedLots = 0;
+  let totalProposedBasisUsd = 0;
+  let totalProposedShares = 0;
+  let totalPreserved1091d = 0;
+
+  for (const pos of normalizedPositions) {
+    const priorLots = (holdings || []).filter(h =>
+      h && String(h.accountId || '').trim() === pos.accountId && String(h.ticker || '').trim().toUpperCase() === pos.ticker
+    );
+    const priorShares = Number(priorLots.reduce((s, l) => s + (parseFloat(l.shares) || 0), 0).toFixed(4));
+    const priorBasisUsd = Number(priorLots.reduce((s, l) => s + (parseFloat(l.costBasis !== undefined ? l.costBasis : l.costBasisTotal) || 0), 0).toFixed(2));
+    const shareDelta = Number((pos.sumShares - priorShares).toFixed(4));
+    const basisDeltaUsd = Number((pos.sumBasisUsd - priorBasisUsd).toFixed(2));
+
+    undoPriorSnapshot.push({
+      accountId: pos.accountId,
+      ticker: pos.ticker,
+      priorLots: priorLots.map(l => ({
+        acquisitionDate: l.acquisitionDate instanceof Date ? l.acquisitionDate.toISOString().slice(0, 10) : String(l.acquisitionDate || '').slice(0, 10),
+        shares: parseFloat(l.shares) || 0,
+        costBasisTotal: parseFloat(l.costBasis !== undefined ? l.costBasis : l.costBasisTotal) || 0
+      }))
+    });
+
+    const priorForAnomaly = priorLots.map(l => ({
+      acquisitionDate: l.acquisitionDate instanceof Date ? l.acquisitionDate.toISOString().slice(0, 10) : String(l.acquisitionDate || '').slice(0, 10),
+      shares: parseFloat(l.shares) || 0,
+      costBasisPerShare: (parseFloat(l.shares) || 0) > 0 ? ((parseFloat(l.costBasis) || 0) / (parseFloat(l.shares) || 1)) : 0
+    }));
+    const fifoCheck = detectFifoDisposalAnomaly(pos.accountId, pos.ticker, priorForAnomaly, pos.lots);
+
+    const preservedMatches = [];
+    pos.lots.forEach((nl, idx) => {
+      const matchKey = `${pos.accountId}::${pos.ticker}::${String(nl.acquisitionDate || '').slice(0, 10)}::${Number(nl.shares || 0).toFixed(4)}`;
+      if (adj1091dByLotKey[matchKey]) {
+        preservedMatches.push({
+          idx,
+          acqDate: nl.acquisitionDate,
+          shares: nl.shares,
+          adj: adj1091dByLotKey[matchKey]
+        });
+      }
+    });
+    totalPreserved1091d += preservedMatches.length;
+    totalProposedLots += pos.lots.length;
+    totalProposedBasisUsd = Number((totalProposedBasisUsd + pos.sumBasisUsd).toFixed(2));
+    totalProposedShares = Number((totalProposedShares + pos.sumShares).toFixed(6));
+
+    let applied = false;
+    if (!dryRun && hSheet) {
+      reconcileCustodianCsvLots(hSheet, pos.accountMeta, pos.ticker, pos.lots);
+      if (preservedMatches.length > 0 && hSheet.getDataRange) {
+        const refreshed = hSheet.getDataRange().getValues();
+        for (const pm of preservedMatches) {
+          for (let r = 3; r < refreshed.length; r++) {
+            const rowAcct = String(refreshed[r][1] || '').trim();
+            const rowTkr = String(refreshed[r][3] || '').trim().toUpperCase();
+            const rowSh = Number(parseFloat(refreshed[r][5]) || 0).toFixed(4);
+            const rawDt = refreshed[r][10];
+            const rowDt = rawDt instanceof Date ? rawDt.toISOString().slice(0, 10) : String(rawDt || '').slice(0, 10);
+            if (rowAcct === pos.accountId && rowTkr === pos.ticker && rowDt === pm.acqDate && rowSh === Number(pm.shares).toFixed(4)) {
+              hSheet.getRange(r + 1, 21, 1, 3).setValues([[
+                pm.adj.unadjustedBasis || '',
+                pm.adj.washSaleBasisAdj || '',
+                pm.adj.tackedAcquisitionDate || ''
+              ]]);
+              break;
+            }
+          }
+        }
+      }
+      applied = true;
+    } else if (!dryRun && Array.isArray(opts.holdings)) {
+      applied = true;
+    }
+
+    groups.push({
+      accountId: pos.accountId,
+      requestedAccountId: pos.requestedAccountId,
+      ticker: pos.ticker,
+      priorLotCount: priorLots.length,
+      proposedLotCount: pos.lots.length,
+      priorShares,
+      proposedShares: pos.sumShares,
+      shareDelta,
+      priorBasisUsd,
+      proposedBasisUsd: pos.sumBasisUsd,
+      basisDeltaUsd,
+      checksumSharesPassed: pos.statementTotalShares !== null,
+      checksumBasisPassed: pos.statementTotalCostBasisUsd !== null,
+      fifoAnomaly: Boolean(fifoCheck && fifoCheck.anomalyDetected),
+      fifoCheck,
+      preserved1091dCount: preservedMatches.length,
+      applied
+    });
+  }
+
+  let logId = '';
+  if (!dryRun) {
+    const rawDetail = `[${custodianLabel}] ` + groups.map(g =>
+      `${g.accountId} ${g.ticker}: ${g.priorShares} sh ($${g.priorBasisUsd.toFixed(2)}) -> ${g.proposedShares} sh ($${g.proposedBasisUsd.toFixed(2)}, ${g.proposedLotCount} lots)`
+    ).join('; ');
+    if (logSheet && typeof _getNextDecisionLogRow === 'function') {
+      const nextRow = _getNextDecisionLogRow(logSheet);
+      const logIdx = Math.max(1, nextRow - 3);
+      logId = `LOG_${String(logIdx).padStart(3, '0')}`;
+      logSheet.getRange(nextRow, 1, 1, 7).setValues([[
+        logId,
+        asOfDate,
+        'AI_NORMALIZED_LOTS',
+        typeof maskUnredactedOperationalText === 'function' ? maskUnredactedOperationalText(rawDetail) : rawDetail,
+        totalProposedBasisUsd,
+        totalProposedShares,
+        'Human Confirmed AI Lot Proposal'
+      ]]);
+    } else {
+      logId = 'LOG_AI_LOTS_' + asOfDate.replace(/-/g, '');
+    }
+
+    if (typeof _readAiPropsStore === 'function' && typeof _writeAiPropsStore === 'function') {
+      try {
+        const sp = _readAiPropsStore({ propsStore: opts.propsStore });
+        let hist = [];
+        try {
+          const parsedHist = JSON.parse(sp.get('AI_PROPOSAL_UNDO_HISTORY_JSON') || '[]');
+          if (Array.isArray(parsedHist)) hist = parsedHist;
+        } catch (e) { hist = []; }
+        hist.unshift({
+          logId,
+          asOfDate,
+          timestampIso: new Date().toISOString(),
+          proposalKind: 'NORMALIZED_LOTS',
+          previousHoldings: undoPriorSnapshot
+        });
+        _writeAiPropsStore({ AI_PROPOSAL_UNDO_HISTORY_JSON: JSON.stringify(hist.slice(0, 10)) }, [], { propsStore: opts.propsStore });
+      } catch (e) { }
+    }
+
+    if (ss && !__POS_UNIT_TEST_ISOLATION__) {
+      try {
+        if (hSheet && typeof verifyTaxableShareTotals === 'function') verifyTaxableShareTotals(hSheet, null, ss.getSheetByName(CONFIG.TABS.DASHBOARD));
+        if (typeof runIndependentReconciliation === 'function') runIndependentReconciliation({ ss, logAlways: false });
+        if (typeof autoExportLatestHouseholdSnapshotToDrive === 'function') autoExportLatestHouseholdSnapshotToDrive({ ss });
+      } catch (e) { }
+    }
+  }
+
+  const rawSummary = `[${dryRun ? 'PREVIEW VALID' : 'APPLIED'} | ${custodianLabel}] ` + groups.map(g =>
+    `${g.accountId} ${g.ticker}: ${g.priorLotCount} lots (${g.priorShares} sh, $${g.priorBasisUsd.toFixed(2)}) -> ${g.proposedLotCount} lots (${g.proposedShares} sh, $${g.proposedBasisUsd.toFixed(2)})${g.preserved1091dCount > 0 ? ` [Preserved ${g.preserved1091dCount} §1091(d) lot(s)]` : ''}${g.fifoAnomaly ? ' [⚠️ FIFO ANOMALY]' : ''}`
+  ).join(' | ');
+
+  return {
+    ok: groups.length > 0,
+    valid: true,
+    dryRun,
+    custodian: custodianLabel,
+    errors: [],
+    groups,
+    totalProposedLots,
+    totalProposedShares,
+    totalProposedBasisUsd,
+    preserved1091dCount: totalPreserved1091d,
+    logId,
+    summary: typeof maskUnredactedOperationalText === 'function' ? maskUnredactedOperationalText(rawSummary) : rawSummary
+  };
+}
+
+
 
 

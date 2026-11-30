@@ -220,6 +220,21 @@
         "safetyPassed": { "type": "boolean" },
         "humanApprovalRequired": { "type": "boolean" }
       }
+    },
+    "AiProposalEnvelope": {
+      "type": "object",
+      "required": ["schema", "proposalKind", "payload"],
+      "properties": {
+        "schema": { "type": "string", "const": "PortfolioOS_AiProposal_v1" },
+        "proposalKind": {
+          "type": "string",
+          "enum": ["NORMALIZED_LOTS", "POLICY_OR_PROFILE_UPDATE", "GOVERNANCE_DECISION_MEMO"]
+        },
+        "asOfDate": { "type": "string" },
+        "snapshotHash": { "type": "string" },
+        "aiNote": { "type": "string" },
+        "payload": { "type": "object" }
+      }
     }
   }
 }

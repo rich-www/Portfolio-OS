@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.19.0] - 2026-11-30
+
+### Wave C — Round-Trip `"Apply Validated AI Proposal"` (`LLM-12` + `LLM-14` + Decision Memo) & Consolidation Guardrails
+- **Domain Contract `#14` (`AiProposalEnvelope` / `PortfolioOS_AiProposal_v1` across `schemas/`, `types/`, `11_SchemaMigrationsAndAdapters.js`, `scripts/build_bundle.ps1`):**
+  - Added typed envelope contract (`NORMALIZED_LOTS`, `POLICY_OR_PROFILE_UPDATE`, `GOVERNANCE_DECISION_MEMO`) validated identically in Apps Script V8 and headless Node CI (`14` domain contracts total).
+- **`LLM-12` Universal Custodian Statement Normalizer (`08_IngestionEngine.js`, `13_AiAgentCopilot.js`):**
+  - Added `validateAndApplyNormalizedLotProposal()` supporting Vanguard, IBKR, E\*Trade, Merrill, and pasted PDF tables: enforces registered account lookup, `ACCT-*` -> real `accountId` local translation, `<= asOfDate` dates, exact share (`±0.001`) and cost-basis (`±$0.10`) statement checksums, `detectFifoDisposalAnomaly()`, full `§ 1091(d)` Cols `U:W` preservation via `reconcileCustodianCsvLots()`, Tab `08` Cols `A:G` logging, and `autoExportLatestHouseholdSnapshotToDrive()`.
+- **`LLM-14` Guided IPS & Household Setup Interview + Decision Memos (`13_AiAgentCopilot.js`, `12_AiCopilotBridge.js`, `mcp/portfolio_os_mcp_server.js`):**
+  - Added `parseAiProposalEnvelope()`, `previewValidatedAiProposal()`, and `applyValidatedAiProposal()` handling markdown code fences, allowlisted `Policy_Config` & `LOCAL_HOUSEHOLD_JSON` keys (including `archetypeId`), Old → New diff tables with separated `"AI's note"`, hard-secret-scrubbed Governance decision memos with `sha256_` snapshot tags, and `AI_PROPOSAL_UNDO_HISTORY_JSON` rollback storage.
+  - Added `NORMALIZE_STATEMENT` & `IPS_INTERVIEW` prompt modes plus MCP prompts `#5` & `#6` (`normalize_custodian_statement`, `guided_ips_setup_interview`).
+- **In-Sheet UI Proposal Drawers (`06_CustomMenu.js`):**
+  - Added collapsible **`📥 Apply Validated AI Proposal`** drawers inside **`⚡ Today`** and **`🤖 AI Copilot (full view)`** with 1-click prompt copy buttons and strict **`Preview & Validate Diff`** gating (`✓ Confirm & Apply` remains disabled until Preview passes `valid: true` on the exact current input).
+- **Fractional-ACATS, HSA Wrapper & Solo 401(k) Consolidation Guardrails (`05_SpecializedPlanners.js`):**
+  - Added `acatsFractionalAudit` (whole shares in-kind vs fractional sliver cash-in-lieu & `±30`-day underwater wash-sale trap detection), `hsaConsolidationAudit` (`95% Single-Broker Core + Standalone $0-Fee Fidelity HSA`), and `solo401kPlanDocAudit` (Mega-Backdoor Roth + `$250k` IRS Form `5500-EZ` warning) inside `evaluateRoboExitConsolidationPlan()`.
+  - Added acceptance suite `T245`–`T252` (`252` Core + `12` Ingestion = `264` tests + `30/30` evals + `15`-tool / `4`-resource / `6`-prompt MCP smoke checks).
+
+---
+
 ## [3.18.0] - 2026-11-30
 
 ### Wave B — Concept Library v1, `LLM-10`/`11`/`13`/`15`, Size-Gated Fractional Limit Policy, Dual-MCP `brokerExecutionSpec[]` & Portfolio Hygiene Audit

@@ -1191,6 +1191,22 @@ function buildActionCockpitHtml(params) {
       <div id="beginnerCardOut" style="display:none; margin:6px 0;"></div>
       <pre id="ticketOut" style="display:none; white-space:pre-wrap; font-size:10.5px; background:#f8fafc; border:1px solid #cbd5e1; padding:7px; border-radius:4px; margin:6px 0;"></pre>
       ${unreconciledSalesDrawerHtml}
+      <details style="margin:8px 0; border:1px solid #818cf8; border-radius:4px; padding:6px; background:#eef2ff;">
+        <summary style="font-weight:bold; color:#312e81; cursor:pointer; font-size:11.5px;">📥 Apply Validated AI Proposal (Lots / Profile / Decision Memo)</summary>
+        <div style="font-size:10px; color:#334155; margin:4px 0;">
+          Paste any <code>PortfolioOS_AiProposal_v1</code> JSON block from Claude, Gemini, or ChatGPT (Vanguard/IBKR/PDF lot normalizations, Guided IPS updates, or Governance memos). Portfolio OS deterministically validates every field &amp; checksum before allowing apply:
+        </div>
+        <div style="display:flex; gap:4px; flex-wrap:wrap; margin:4px 0;">
+          <button type="button" onclick="copyAiModePrompt('NORMALIZE_STATEMENT')" style="font-size:10px; padding:2px 6px; background:#e0e7ff; color:#1e3a8a; border:1px solid #a5b4fc; border-radius:10px; cursor:pointer;">📄 Copy Statement Normalizer Prompt</button>
+          <button type="button" onclick="copyAiModePrompt('IPS_INTERVIEW')" style="font-size:10px; padding:2px 6px; background:#e0e7ff; color:#1e3a8a; border:1px solid #a5b4fc; border-radius:10px; cursor:pointer;">🧭 Copy Guided IPS Interview Prompt</button>
+        </div>
+        <textarea id="aiProposalPasteBox" rows="4" oninput="onAiProposalTextChanged()" placeholder='{"schema":"PortfolioOS_AiProposal_v1","proposalKind":"NORMALIZED_LOTS","payload":{"accountId":"ACCT-TAX-01","ticker":"VTI","statementTotalShares":25,"statementTotalCostBasisUsd":7500,"lots":[{"acquisitionDate":"2026-01-15","shares":25,"costBasisUsd":7500}]}}' style="width:100%; box-sizing:border-box; font-size:10px; font-family:monospace; padding:4px; background:#fff; border:1px solid #cbd5e1; border-radius:3px;"></textarea>
+        <div style="display:flex; gap:6px; margin-top:4px;">
+          <button type="button" onclick="previewAiProposal()" style="font-size:11px; padding:3px 8px; background:#4338ca; color:#fff; border:none; border-radius:3px; cursor:pointer;">Preview &amp; Validate Diff</button>
+          <button type="button" id="aiProposalApplyBtn" disabled onclick="applyAiProposal()" style="font-size:11px; padding:3px 8px; background:#15803d; color:#fff; border:none; border-radius:3px; cursor:pointer; opacity:0.5;">&#10003; Confirm &amp; Apply</button>
+        </div>
+        <div id="aiProposalOut" style="font-size:10.5px; margin-top:5px; color:#1e293b;"></div>
+      </details>
       <details${csvDrawerOpen ? ' open' : ''} style="margin:8px 0; border:1px solid ${csvDrawerOpen ? '#dc2626' : '#e5e7eb'}; border-radius:4px; padding:6px; background:#f8fafc;">
         <summary style="font-weight:bold; color:#1b365d; cursor:pointer; font-size:11.5px;">🧩 Quick Fix: Paste Custodian Lot CSV</summary>
         <div style="font-size:10.5px; color:#4b5563; margin:4px 0;">
@@ -1390,6 +1406,67 @@ function buildActionCockpitHtml(params) {
         if (box) { box.style.display = 'block'; }
         google.script.run.withSuccessHandler(function(msg){ if (box) box.innerText = msg; }).cockpitMarkOrderPlaced({ accountId: acct, ticker: tkr, estDollars: amt });
       }
+      var _lastValidatedProposalRaw = '';
+      function onAiProposalTextChanged() {
+        _lastValidatedProposalRaw = '';
+        var btn = document.getElementById('aiProposalApplyBtn');
+        if (btn) { btn.disabled = true; btn.style.opacity = '0.5'; }
+      }
+      function copyAiModePrompt(mode) {
+        var pv = _selectedAiPrivacyMode();
+        var stEl = document.getElementById('aiCopyStatus');
+        if (stEl) { stEl.style.color = '#475569'; stEl.innerText = 'Building ' + mode + ' prompt (' + pv + ')...'; }
+        google.script.run.withSuccessHandler(function(txt){
+          copyTextWithFallback(txt, stEl, '✓ Copied ' + mode + ' prompt (' + pv + ')! Paste into Claude, ChatGPT, or Gemini.');
+        }).withFailureHandler(function(err){
+          if (stEl) { stEl.style.color = '#b91c1c'; stEl.innerText = (err && err.message) || String(err); }
+        }).cockpitGenerateAiPrompt(mode, pv);
+      }
+      function previewAiProposal() {
+        var raw = (document.getElementById('aiProposalPasteBox').value || '').trim();
+        var out = document.getElementById('aiProposalOut');
+        var btn = document.getElementById('aiProposalApplyBtn');
+        if (btn) { btn.disabled = true; btn.style.opacity = '0.5'; }
+        if (out) out.innerText = 'Validating PortfolioOS_AiProposal_v1 & checksums...';
+        google.script.run.withSuccessHandler(function(rawJson){
+          try {
+            var res = JSON.parse(rawJson || '{}');
+            if (out) out.innerHTML = res.previewHtml || res.summary || 'Validated.';
+            if (res.valid) {
+              _lastValidatedProposalRaw = raw;
+              if (btn) { btn.disabled = false; btn.style.opacity = '1'; }
+            }
+          } catch (e) {
+            if (out) out.innerText = 'Preview parse error: ' + e.message;
+          }
+        }).withFailureHandler(function(err){
+          if (out) out.innerText = 'Preview failed: ' + ((err && err.message) || String(err));
+        }).cockpitPreviewAiProposal(raw);
+      }
+      function applyAiProposal() {
+        var raw = (document.getElementById('aiProposalPasteBox').value || '').trim();
+        var out = document.getElementById('aiProposalOut');
+        var btn = document.getElementById('aiProposalApplyBtn');
+        if (!raw || raw !== _lastValidatedProposalRaw) {
+          if (out) out.innerText = 'Please click Preview & Validate Diff first before applying.';
+          return;
+        }
+        if (btn) { btn.disabled = true; btn.style.opacity = '0.5'; }
+        if (out) out.innerText = 'Applying validated proposal & updating Governance Log...';
+        google.script.run.withSuccessHandler(function(rawJson){
+          try {
+            var res = JSON.parse(rawJson || '{}');
+            if (out) out.innerHTML = res.previewHtml || res.summary || 'Applied.';
+            if (res.ok) {
+              setTimeout(function(){ google.script.run.menuOpenActionCockpit(); }, 700);
+            }
+          } catch (e) {
+            if (out) out.innerText = 'Apply parse error: ' + e.message;
+          }
+        }).withFailureHandler(function(err){
+          if (out) out.innerText = 'Apply failed: ' + ((err && err.message) || String(err));
+        }).cockpitApplyAiProposal(raw);
+      }
     </script>
   `;
 
@@ -1432,6 +1509,16 @@ function cockpitQuickResolveAllSales(outcome) {
 function cockpitGenerateAiPrompt(mode, privacyMode) {
   const res = buildAiCopilotPromptPack({ mode, privacyMode });
   return res.promptText;
+}
+
+function cockpitPreviewAiProposal(rawText) {
+  const res = previewValidatedAiProposal(String(rawText || ''), {});
+  return JSON.stringify(res);
+}
+
+function cockpitApplyAiProposal(rawText) {
+  const res = applyValidatedAiProposal(String(rawText || ''), {});
+  return JSON.stringify(res);
 }
 
 function cockpitBuildOneClickAiCoachPrompt(userQuestion, privacyMode) {
@@ -1563,10 +1650,12 @@ function buildAiCopilotWorkspaceHtml(params) {
     { label: 'Rebalance & Swaps', q: 'Check equity/bond band drift and any tax-free swap opportunities inside Qualified accounts.' },
     { label: 'Dec Tax & Backdoor Roth', q: 'Run December Solo 401(k)/tax checklist, Backdoor Roth pro-rata § 408(d)(2), and Q4 estimated tax safe harbor.' },
     { label: 'Roth Glidepath & Stress', q: 'Simulate my multi-year Roth conversion glidepath, ACA/IRMAA headroom, and Guyton-Klinger stress guardrails.' },
-    { label: 'SS & Survivor § 1014', q: 'Evaluate Social Security tax-torpedo timing and Survivor § 1014 step-up protection.' }
+    { label: 'SS & Survivor § 1014', q: 'Evaluate Social Security tax-torpedo timing and Survivor § 1014 step-up protection.' },
+    { label: 'Normalize Vanguard/IBKR/PDF Lots', mode: 'NORMALIZE_STATEMENT', q: 'Convert my pasted Vanguard/IBKR/E*Trade/Merrill/PDF tax lots into a validated PortfolioOS_AiProposal_v1 NORMALIZED_LOTS JSON block.' },
+    { label: 'Guided IPS Setup Interview', mode: 'IPS_INTERVIEW', q: 'Walk me through a plain-English Household & IPS Setup Interview and emit a validated PortfolioOS_AiProposal_v1 POLICY_OR_PROFILE_UPDATE diff.' }
   ];
   const chipsHtml = plannerChips.map((c, idx) =>
-    `<button type="button" onclick="wsSelectChip(${idx})" id="wsChip_${idx}" data-q="${esc(c.q)}" style="font-size:11px; padding:4px 8px; background:#e0e7ff; color:#1e3a8a; border:1px solid #c7d2fe; border-radius:12px; cursor:pointer;">${esc(c.label)}</button>`
+    `<button type="button" onclick="wsSelectChip(${idx})" id="wsChip_${idx}" data-mode="${esc(c.mode || 'AUTO_COACH')}" data-q="${esc(c.q)}" style="font-size:11px; padding:4px 8px; background:#e0e7ff; color:#1e3a8a; border:1px solid #c7d2fe; border-radius:12px; cursor:pointer;">${esc(c.label)}</button>`
   ).join('');
 
   const html = `
@@ -1574,7 +1663,7 @@ function buildAiCopilotWorkspaceHtml(params) {
       <div style="background:#1b365d; color:#fff; padding:10px 14px; border-radius:5px; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center; gap:10px;">
         <div>
           <strong>🤖 External Paid Chat &amp; Live Local MCP Bridge (v${esc(CONFIG.VERSION)})</strong>
-          <div style="font-size:11px; opacity:0.9;">Use Claude Pro/Max, ChatGPT Plus/Pro, Gemini Advanced, or Claude Desktop / Gemini CLI / Cursor MCP (14 read tools) — $0 extra API keys.</div>
+          <div style="font-size:11px; opacity:0.9;">Use Claude Pro/Max, ChatGPT Plus/Pro, Gemini Advanced, or Claude Desktop / Gemini CLI / Cursor MCP (15 read tools &amp; 6 MCP prompts) — $0 extra API keys.</div>
         </div>
         <div style="display:flex; align-items:center; gap:6px;">
           <select id="wsPrivSelect" onchange="wsOnPrivacyChange()" style="font-size:11px; padding:4px 6px; border-radius:4px; border:1px solid rgba(255,255,255,0.4); background:#fff; color:#111827;">
@@ -1603,11 +1692,54 @@ function buildAiCopilotWorkspaceHtml(params) {
           <div style="font-weight:bold; color:#1b365d; margin-bottom:4px;">Claude Desktop / Gemini CLI / Cursor MCP</div>
           <div style="font-size:10.5px; color:#475569; margin-bottom:5px;">Save the JSON below as <code>portfolio_snapshot.json</code> and pass <code>--snapshot</code> to <code>mcp/portfolio_os_mcp_server.js</code>:</div>
           <button type="button" onclick="wsCopyMcp()" style="width:100%; padding:5px 8px; background:#334155; color:#fff; border:none; border-radius:4px; cursor:pointer; font-size:11px; font-weight:bold;">📋 Copy Live MCP Snapshot JSON</button>
-          <textarea id="wsMcpOut" rows="8" readonly style="width:100%; font-family:monospace; font-size:10px; box-sizing:border-box; padding:4px; margin-top:4px;">${esc(JSON.stringify(mcpSnap || {}, null, 2))}</textarea>
+          <textarea id="wsMcpOut" rows="6" readonly style="width:100%; font-family:monospace; font-size:10px; box-sizing:border-box; padding:4px; margin-top:4px; margin-bottom:8px;">${esc(JSON.stringify(mcpSnap || {}, null, 2))}</textarea>
+          <div style="border-top:1px solid #cbd5e1; padding-top:7px;">
+            <div style="font-weight:bold; color:#312e81; margin-bottom:4px;">3. Apply Validated AI Proposal (LLM &rarr; Sheet Round-Trip)</div>
+            <textarea id="wsProposalBox" rows="4" oninput="wsOnProposalChanged()" placeholder='Paste PortfolioOS_AiProposal_v1 JSON (NORMALIZED_LOTS / POLICY_OR_PROFILE_UPDATE / GOVERNANCE_DECISION_MEMO)...' style="width:100%; font-family:monospace; font-size:10px; box-sizing:border-box; padding:4px; background:#fff; border:1px solid #cbd5e1; border-radius:4px;"></textarea>
+            <div style="display:flex; gap:6px; margin-top:5px;">
+              <button type="button" onclick="wsPreviewProposal()" style="padding:4px 9px; background:#4338ca; color:#fff; border:none; border-radius:4px; cursor:pointer; font-size:11px; font-weight:bold;">Preview &amp; Validate Diff</button>
+              <button type="button" id="wsProposalApplyBtn" disabled onclick="wsApplyProposal()" style="padding:4px 9px; background:#15803d; color:#fff; border:none; border-radius:4px; cursor:pointer; font-size:11px; font-weight:bold; opacity:0.5;">&#10003; Confirm &amp; Apply</button>
+            </div>
+            <div id="wsProposalOut" style="font-size:10.5px; margin-top:5px;"></div>
+          </div>
         </div>
       </div>
     </div>
     <script>
+      var _wsLastValidatedProposal = '';
+      function wsOnProposalChanged(){
+        _wsLastValidatedProposal = '';
+        var b = document.getElementById('wsProposalApplyBtn');
+        if (b) { b.disabled = true; b.style.opacity = '0.5'; }
+      }
+      function wsPreviewProposal(){
+        var raw = (document.getElementById('wsProposalBox').value || '').trim();
+        var out = document.getElementById('wsProposalOut');
+        var b = document.getElementById('wsProposalApplyBtn');
+        if (b) { b.disabled = true; b.style.opacity = '0.5'; }
+        out.innerText = 'Validating proposal envelope & checksums...';
+        google.script.run.withSuccessHandler(function(rawJson){
+          try {
+            var res = JSON.parse(rawJson || '{}');
+            out.innerHTML = res.previewHtml || res.summary || 'Validated.';
+            if (res.valid) { _wsLastValidatedProposal = raw; if (b) { b.disabled = false; b.style.opacity = '1'; } }
+          } catch (e) { out.innerText = 'Preview error: ' + e.message; }
+        }).withFailureHandler(function(err){ out.innerText = (err && err.message) || String(err); }).cockpitPreviewAiProposal(raw);
+      }
+      function wsApplyProposal(){
+        var raw = (document.getElementById('wsProposalBox').value || '').trim();
+        var out = document.getElementById('wsProposalOut');
+        var b = document.getElementById('wsProposalApplyBtn');
+        if (!raw || raw !== _wsLastValidatedProposal) { out.innerText = 'Preview & Validate Diff must pass first.'; return; }
+        if (b) { b.disabled = true; b.style.opacity = '0.5'; }
+        out.innerText = 'Applying validated proposal...';
+        google.script.run.withSuccessHandler(function(rawJson){
+          try {
+            var res = JSON.parse(rawJson || '{}');
+            out.innerHTML = res.previewHtml || res.summary || 'Applied.';
+          } catch (e) { out.innerText = 'Apply error: ' + e.message; }
+        }).withFailureHandler(function(err){ out.innerText = (err && err.message) || String(err); }).cockpitApplyAiProposal(raw);
+      }
       function _wsSelectedPv(){
         var s = document.getElementById('wsPrivSelect');
         return (s && s.value === 'CLIFF_PRESERVING') ? 'CLIFF_PRESERVING' : 'FULL_HOUSEHOLD';
@@ -1655,8 +1787,20 @@ function buildAiCopilotWorkspaceHtml(params) {
       function wsSelectChip(i){
         var el = document.getElementById('wsChip_' + i);
         if (el) {
+          var m = el.getAttribute('data-mode') || 'AUTO_COACH';
           document.getElementById('wsQuestionInput').value = el.getAttribute('data-q') || el.innerText;
-          wsRefreshAndCopyPrompt();
+          if (m !== 'AUTO_COACH') {
+            var pv = _wsSelectedPv(), st = document.getElementById('wsStatus');
+            st.style.color='#475569'; st.innerText='Building ' + m + ' prompt (' + pv + ')...';
+            google.script.run.withSuccessHandler(function(txt){
+              var pEl = document.getElementById('wsPromptBox'); pEl.value = txt || ''; pEl.select();
+              _wsCopyText(pEl.value, st, '✓ Copied ' + m + ' prompt (' + pv + ')!');
+            }).withFailureHandler(function(err){
+              st.style.color='#b91c1c'; st.innerText=(err && err.message) || String(err);
+            }).cockpitGenerateAiPrompt(m, pv);
+          } else {
+            wsRefreshAndCopyPrompt();
+          }
         }
       }
       function wsRefreshAndCopyPrompt(){

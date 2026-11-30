@@ -1,6 +1,6 @@
-# 04 — External Paid Chat & Local MCP Bridge Guide (`v3.18.0`)
+# 04 — External Paid Chat & Local MCP Bridge Guide (`v3.19.0`)
 
-**Purpose:** Connect Portfolio OS directly to your frontier subscription (**Claude Pro/Max**, **ChatGPT Plus/Pro**, **Gemini Advanced**) or local desktop agent (**Claude Desktop**, **Gemini CLI**, **Cursor**) with **zero API keys stored inside Google Sheets**, **zero per-token API billing**, and **100% of portfolio math, cash waterfalls, limit collars, `SpecID` lot picking, HSA/IRA eligibility, and 61-day wash-sale firewalls pre-computed deterministically by Portfolio OS's V8 engine**.
+**Purpose:** Connect Portfolio OS directly to your frontier subscription (**Claude Pro/Max**, **ChatGPT Plus/Pro**, **Gemini Advanced**) or local desktop agent (**Claude Desktop**, **Gemini CLI**, **Cursor**) with **zero API keys stored inside Google Sheets**, **zero per-token API billing**, **100% of portfolio math, cash waterfalls, limit collars, `SpecID` lot picking, HSA/IRA eligibility, and 61-day wash-sale firewalls pre-computed deterministically by Portfolio OS's V8 engine**, plus a human-confirmed round-trip **`📥 Apply Validated AI Proposal`** importer for Vanguard/IBKR/PDF lots, Guided IPS setup updates, and Governance memos.
 
 ---
 
@@ -8,10 +8,10 @@
 
 | Dimension | Workflow A — External Paid Web/App Chat (`claude.ai` / `chatgpt.com` / `gemini.google.com`) | Workflow B — Live Local MCP Bridge (`Claude Desktop` / `Gemini CLI` / `Cursor`) |
 | :--- | :--- | :--- |
-| **How it works** | 1-click **`📋 Copy Full Prompt + Portfolio Context`** inside **`⚡ Today`** or **`🤖 AI Copilot (full view)`** (`920×680`), plus optional 2-file Project/Gem pack | Local zero-dependency `stdio` JSON-RPC server (`mcp/portfolio_os_mcp_server.js`) exposing all **`14` read/simulation engines**, **`3` MCP `resources/*`**, **`4` MCP `prompts/*`**, and **`mtime` hot-reload** |
-| **Deterministic Context** | Embeds `PortfolioOS_HouseholdSnapshot_v1` including per-account **`accountCashReconciliation`** (`CASH_SETTLE` + `CASH_CONTRIB` vs `CASH_P4` wave reserves + Tab `04` clock breakdown), `fiAndOutsideContext` (`tradeEngineExcluded: true`), `conductor`, `precomputedDigest` buy tickets, `unreconciledSalesPreview`, `200` lots & `60` recent transactions | Agent calls any of the **`14` canonical read tools** (`preview_buy_tickets`, `scan_wash_sales`, `plan_roth_and_aca_cliffs`, etc.) or reads attached MCP resources/prompts live on demand using `2026`/`2027` statutory tax packs |
+| **How it works** | 1-click **`📋 Copy Full Prompt + Portfolio Context`** inside **`⚡ Today`** or **`🤖 AI Copilot (full view)`** (`920×680`), plus optional 2-file Project/Gem pack | Local zero-dependency `stdio` JSON-RPC server (`mcp/portfolio_os_mcp_server.js`) exposing all **`15` read/simulation engines**, **`4` MCP `resources/*`**, **`6` MCP `prompts/*`**, and **`mtime` hot-reload** |
+| **Deterministic Context** | Embeds `PortfolioOS_HouseholdSnapshot_v1` including per-account **`accountCashReconciliation`** (`CASH_SETTLE` + `CASH_CONTRIB` vs `CASH_P4` wave reserves + Tab `04` clock breakdown), `fiAndOutsideContext` (`tradeEngineExcluded: true`), `conductor`, `precomputedDigest` buy tickets, `unreconciledSalesPreview`, `200` lots & `60` recent transactions | Agent calls any of the **`15` canonical read tools** (`preview_buy_tickets`, `scan_wash_sales`, `plan_roth_and_aca_cliffs`, `plan_tax_cliff_tradeoff_grid`, etc.) or reads attached MCP resources/prompts live on demand using `2026`/`2027` statutory tax packs |
 | **Default Privacy & Toggle** | **`FULL_HOUSEHOLD` default** (real account names, `...last4`, owners & lots; API keys, SimpleFIN URLs, SSNs & raw 8–12d numbers stripped). Instant dropdown switches to **`CLIFF_PRESERVING`** (`ACCT-*` Zero-PII, `1.0x` exact dollars) and **dynamically refreshes** all preview windows + translates real account IDs in your typed question | **`FULL_HOUSEHOLD` default** (hard secrets stripped); pass `--privacy cliff-preserving` (or export snapshot in `CLIFF_PRESERVING`) for Zero-PII `ACCT-*` mode |
-| **Sheet Mutations** | Strictly read-only: AI explains every number and points to the exact button inside **`⚡ Today`** or Tab `09` | Strictly read-only (`14` `read` tools; zero sheet/property write tools) |
+| **Sheet Round-Trip (`LLM → Sheet`)** | Strictly validated in-sheet drawer (**`📥 Apply Validated AI Proposal`**): AI emits a `PortfolioOS_AiProposal_v1` JSON block (`NORMALIZED_LOTS`, `POLICY_OR_PROFILE_UPDATE`, or `GOVERNANCE_DECISION_MEMO`), Apps Script checks checksums & renders an Old → New diff table, and human clicks **`✓ Confirm & Apply`** | MCP server remains **100% read-only (`15` read tools, zero sheet mutations)**; `normalize_custodian_statement` and `guided_ips_setup_interview` prompts emit `PortfolioOS_AiProposal_v1` JSON for deterministic confirmation in Google Sheets |
 
 ---
 
@@ -39,7 +39,7 @@ Click **`Portfolio OS` → `⚙️ Settings & help` → `Household tax profile &
 
 ---
 
-## Workflow B — Live Local MCP Bridge (`14` Read-Only Tools, `3` Resources, `4` Prompts & `mtime` Hot-Reload)
+## Workflow B — Live Local MCP Bridge (`15` Read-Only Tools, `4` Resources, `6` Prompts & `mtime` Hot-Reload)
 
 Connect **Claude Desktop**, **Gemini CLI**, or **Cursor** directly to Portfolio OS's V8 engine over `stdio` JSON-RPC (`mcp/portfolio_os_mcp_server.js`). Every MCP response stamps `snapshotAsOf`, `snapshotHash`, and a `snapshotStaleWarning` if your exported snapshot is older than `3` days:
 
@@ -104,12 +104,24 @@ Connect **Claude Desktop**, **Gemini CLI**, or **Cursor** directly to Portfolio 
 3. `portfolio-os://reference/glossary` — Built-in plain-English investing & tax glossary (Limit Orders, `SpecID`, `§ 1091` Wash Sales, `§ 246(c)` Ex-Div Holds, `ACATS`, Phase 4).
 4. `portfolio-os://reference/concepts` — **Concept Library v1** (`51` reviewed cards with `<= 25`/`<= 120`/`<= 300`-word explanations and IRS/IPS citations).
 
-### First-Class MCP `prompts/*` (`4` Slash-Command Workflows & Dual-MCP "Brain + Hands")
+### First-Class MCP `prompts/*` (`6` Slash-Command Workflows & Dual-MCP "Brain + Hands")
 
 1. `monthly_10min_session` — Calm 10-minute monthly/weekly check-in reviewing `conductor`, cash clocks, and whether any trades are actually needed today.
 2. `explain_cash_and_trade` — Traces exact per-account `CASH_SETTLE`, `CASH_CONTRIB`, `CASH_P4` wave reserves, and `SpecID` limit-order math (supports optional `accountId` / `question`).
 3. `year_end_tax_and_roth_review` — Year-end December audit (`2026`/`2027` tax packs) across Backdoor Roth pro-rata (`§ 408(d)(2)`), `§ 6654` Q4 safe harbor, `0%` LTCG/Roth fill, and ACA/IRMAA cliffs.
 4. `stage_with_broker_mcp` — **Dual-MCP "Brain + Hands" Contract:** Pairs Portfolio OS deterministic `preview_buy_tickets` / `scan_wash_sales` outputs with a brokerage-side order-staging MCP (preview/stage **unsubmitted** marketable limit `SpecID` orders only; never submits live trades automatically — see **[06 — AI Wealth Landscape & Dual-MCP Architecture Brief](./06_AI_Wealth_Landscape_&_Architecture_Brief.md)**).
+5. `normalize_custodian_statement` — Converts pasted/uploaded Vanguard, IBKR, E\*Trade, Merrill, or PDF tax-lot statements into a checksum-verified `PortfolioOS_AiProposal_v1` (`NORMALIZED_LOTS`) JSON block for deterministic preview & application in `03_Holdings_&_Lots` (with `§ 1091(d)` basis preservation).
+6. `guided_ips_setup_interview` — Conducts a plain-English 4-question Household & IPS setup/update interview and emits a `PortfolioOS_AiProposal_v1` (`POLICY_OR_PROFILE_UPDATE`) Old → New diff block.
+
+---
+
+## Round-Trip **`📥 Apply Validated AI Proposal`** (`LLM → Sheet`, `v3.19.0`)
+
+Both **`⚡ Today`** and **`🤖 AI Copilot (full view)`** include a collapsible **`📥 Apply Validated AI Proposal`** drawer that closes the loop safely without granting any LLM write permissions:
+1. Copy **`📄 Copy Statement Normalizer Prompt`** (`NORMALIZE_STATEMENT`) or **`🧭 Copy Guided IPS Interview Prompt`** (`IPS_INTERVIEW`) — or emit a `GOVERNANCE_DECISION_MEMO` — from Claude / ChatGPT / Gemini.
+2. Paste the AI's JSON response (`PortfolioOS_AiProposal_v1`, markdown code fences stripped automatically) and click **`Preview & Validate Diff`**.
+3. Apps Script deterministically checks `DomainContract` `#14` (`AiProposalEnvelope`), share/cost-basis checksums (`±0.001` shares / `±$0.10` basis), `<= asOfDate` constraints, allowlisted `Policy_Config` & `LOCAL_HOUSEHOLD_JSON` keys, translates any `ACCT-*` aliases back locally, preserves `§ 1091(d)` Cols `U:W` adjustments, and renders a color-coded Old → New table (**`✓ Confirm & Apply` stays disabled until Preview passes `valid: true`**).
+4. Applying writes safely, stamps `08_Governance_&_Decision_Log` (Cols `A:G` only), saves prior values to `AI_PROPOSAL_UNDO_HISTORY_JSON`, and triggers `autoExportLatestHouseholdSnapshotToDrive()` so your local MCP server hot-reloads the updated workbook state automatically.
 
 ---
 

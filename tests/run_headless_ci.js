@@ -214,7 +214,7 @@ try {
   const pureCore = loadCore({ rootDir });
   const schemaPath = path.join(rootDir, 'schemas', 'domain_contracts.schema.json');
   const schemaJson = JSON.parse(fs.readFileSync(schemaPath, 'utf8'));
-  const reqContracts = ['Household', 'Account', 'Lot', 'Txn', 'Price', 'PolicyParams', 'TaxPack', 'Ticket', 'TicketBundle', 'PlannerResult', 'HouseholdSnapshot', 'EngineResult', 'BrokerExecutionSpec'];
+  const reqContracts = ['Household', 'Account', 'Lot', 'Txn', 'Price', 'PolicyParams', 'TaxPack', 'Ticket', 'TicketBundle', 'PlannerResult', 'HouseholdSnapshot', 'EngineResult', 'BrokerExecutionSpec', 'AiProposalEnvelope'];
   for (const cName of reqContracts) {
     if (!schemaJson.$defs || !schemaJson.$defs[cName] || !pureCore.runtime || !pureCore.runtime.contracts[cName]) {
       runtimeError = new Error(`OSS-07 Gate failed: missing domain contract ${cName}`);
@@ -357,14 +357,18 @@ try {
     const promNames = ((promListResp && promListResp.result && promListResp.result.prompts) || []).map(p => p.name);
     const brokerProm = mcp({ jsonrpc: '2.0', id: 28, method: 'prompts/get', params: { name: 'stage_with_broker_mcp', arguments: { waveNumber: 2 } } });
     const sessionProm = mcp({ jsonrpc: '2.0', id: 29, method: 'prompts/get', params: { name: 'monthly_10min_session', arguments: { depositUsd: 3500 } } });
+    const normProm = mcp({ jsonrpc: '2.0', id: 291, method: 'prompts/get', params: { name: 'normalize_custodian_statement', arguments: { custodian: 'Vanguard', ticker: 'VTI' } } });
+    const ipsProm = mcp({ jsonrpc: '2.0', id: 292, method: 'prompts/get', params: { name: 'guided_ips_setup_interview', arguments: { goalSummary: 'Retire at 60' } } });
     const ipsParsed = ipsResRead && ipsResRead.result ? JSON.parse(ipsResRead.result.contents[0].text) : null;
     const conceptsParsed = conceptsResRead && conceptsResRead.result ? JSON.parse(conceptsResRead.result.contents[0].text) : null;
-    if (!caps.resources || !caps.prompts || resUris.length !== 4 || promNames.length !== 4 ||
+    if (!caps.resources || !caps.prompts || resUris.length !== 4 || promNames.length !== 6 ||
         !snapResRead.result || !ipsParsed || !ipsParsed.fiAndOutsideContext || !glosResRead.result ||
         !conceptsParsed || conceptsParsed.count < 40 ||
         !brokerProm.result || !brokerProm.result.messages[0].content.text.includes('ticketSha256') ||
-        !sessionProm.result || !sessionProm.result.messages[0].content.text.includes('3500')) {
-      runtimeError = new Error('Wave A/B MCP resources/* or prompts/* verification failed');
+        !sessionProm.result || !sessionProm.result.messages[0].content.text.includes('3500') ||
+        !normProm.result || !normProm.result.messages[0].content.text.includes('PortfolioOS_AiProposal_v1') ||
+        !ipsProm.result || !ipsProm.result.messages[0].content.text.includes('POLICY_OR_PROFILE_UPDATE')) {
+      runtimeError = new Error('Wave A/B/C MCP resources/* or prompts/* verification failed');
     }
 
     const os = require('os');

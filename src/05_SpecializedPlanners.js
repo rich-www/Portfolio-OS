@@ -4270,12 +4270,17 @@ function evaluateRoboExitConsolidationPlan(params) {
     const gl = h.unrealizedDollar !== undefined ? parseFloat(h.unrealizedDollar) : fromCents(toCents(mv - basis));
     const daysHeld = h.daysHeld !== undefined ? parseFloat(h.daysHeld) : 400;
     const saleDate = String(h.plannedSaleDate || baseDateIso).slice(0, 10);
+    const rawPx = parseFloat(h.price) || (CONFIG.REFERENCE_PRICES && CONFIG.REFERENCE_PRICES[tkr]) || 0;
+    const rawSh = h.shares !== undefined && parseFloat(h.shares) > 0
+      ? parseFloat(h.shares)
+      : (rawPx > 0 ? (mv / rawPx) : 0);
     return {
       idx,
       lotId: h.lotId || `LOT_${idx + 1}_${tkr}`,
       accountId: h.accountId || 'ACCT-ROBO-TAX-01',
       taxBucket: bucket,
       ticker: tkr,
+      shares: rawSh > 0 ? Number(rawSh.toFixed(6)) : 0,
       marketValueUsd: mv,
       costBasisUsd: basis,
       unrealizedGainLossUsd: gl,
@@ -4448,7 +4453,106 @@ function evaluateRoboExitConsolidationPlan(params) {
 
   const shutoffAlert = `Turn off ${roboName} Tax Loss Harvesting+, auto-deposit, and auto-rebalancing before ${shutoffByDateIso} (31 days before ACATS/loss sales).`;
   const summary = `ROBO EXIT PLAN (${distinctTickersAll.size} funds, $${Math.round(totalPortfolioUsd).toLocaleString()}): Keep ${distinctTickersKeep.size} in kind ($${Math.round(keepInKindUsd).toLocaleString()}), Sell ${distinctTickersSellNow.size} now (net $${Math.round(sellNowNetGlUsd).toLocaleString()}), Schedule ${distinctTickersSched.size} over ${startYear}-${startYear + horizonYears - 1}${distinctTickersDaf.size > 0 ? `, Gift ${distinctTickersDaf.size} to DAF` : ''}.${washRiskAlerts.length > 0 ? ` WASH_RISK (${washRiskAlerts.length}): ${washRiskAlerts[0].message}` : ''}`;
-  const leakCheck = typeof scanForPiiLeaks === 'function' ? scanForPiiLeaks(summary + '\n' + shutoffAlert) : { clean: true };
+
+  // Wave C Guardrail 1: ACATS Fractional-Sliver Cash-in-Lieu & ±30-Day § 1091 Wash-Sale Trap Audit
+  const acatsPositions = [];
+  const acatsWarnings = [];
+  let totalEstimatedCashInLieuUsd = 0;
+  let totalFractionalNetGlUsd = 0;
+  let underwaterWashTrapCount = 0;
+  for (const l of normalizedLots) {
+    if (l.taxBucket !== 'Taxable' || !(l.shares > 0)) continue;
+    const wholeSharesInKind = Math.floor(l.shares + 1e-9);
+    const fractionalSliverShares = Number(Math.max(0, l.shares - wholeSharesInKind).toFixed(6));
+    if (fractionalSliverShares >= 0.0001) {
+      const sliverFraction = fractionalSliverShares / l.shares;
+      const estimatedCashInLieuUsd = fromCents(toCents(l.marketValueUsd * sliverFraction));
+      const estimatedFractionalRealizedGlUsd = fromCents(toCents(l.unrealizedGainLossUsd * sliverFraction));
+      const underwaterWashSaleTrap = estimatedFractionalRealizedGlUsd < -0.01;
+      totalEstimatedCashInLieuUsd = fromCents(toCents(totalEstimatedCashInLieuUsd + estimatedCashInLieuUsd));
+      totalFractionalNetGlUsd = fromCents(toCents(totalFractionalNetGlUsd + estimatedFractionalRealizedGlUsd));
+      if (underwaterWashSaleTrap) {
+        underwaterWashTrapCount++;
+        acatsWarnings.push(`ACATS Cash-in-Lieu Wash Trap (${l.ticker}): ${fractionalSliverShares} fractional shares force ~$${Math.abs(estimatedFractionalRealizedGlUsd).toFixed(2)} realized loss; avoid buying/DRIPing ${l.ticker} or an equivalent ETF across Taxable/IRA/401k within +/-30 days.`);
+      }
+      acatsPositions.push({
+        lotId: l.lotId,
+        accountId: l.accountId,
+        ticker: l.ticker,
+        totalShares: l.shares,
+        wholeSharesInKind,
+        fractionalSliverShares,
+        estimatedCashInLieuUsd,
+        estimatedFractionalRealizedGlUsd,
+        underwaterWashSaleTrap
+      });
+    }
+  }
+  const acatsFractionalAudit = {
+    fractionalPositionCount: acatsPositions.length,
+    totalEstimatedCashInLieuUsd,
+    totalFractionalNetGlUsd,
+    underwaterWashTrapCount,
+    positions: acatsPositions,
+    warnings: acatsWarnings
+  };
+
+  // Wave C Guardrail 2: HSA Wrapper Fee & Forced Cash Minimum Trap (95% Core + Standalone $0-Fee Fidelity HSA)
+  const hsaBalFromLots = normalizedLots
+    .filter(l => /HSA/i.test(l.accountId) || l.taxBucket === 'HSA')
+    .reduce((s, l) => s + l.marketValueUsd, 0);
+  const sourceHsaBalanceUsd = p.sourceHsaBalanceUsd !== undefined ? Math.max(0, parseFloat(p.sourceHsaBalanceUsd) || 0) : fromCents(toCents(hsaBalFromLots));
+  const sourceHsaWrapperFeeBps = Math.max(0, parseFloat(p.sourceHsaWrapperFeeBps) || 0);
+  const sourceHsaCashMinimumUsd = Math.max(0, parseFloat(p.sourceHsaCashMinimumUsd) || 0);
+  const annualWrapperFeeDragUsd = fromCents(toCents(sourceHsaBalanceUsd * (sourceHsaWrapperFeeBps / 10000)));
+  const annualForcedCashDragUsd = fromCents(toCents(Math.min(sourceHsaBalanceUsd > 0 ? sourceHsaBalanceUsd : sourceHsaCashMinimumUsd, sourceHsaCashMinimumUsd) * 0.065));
+  const totalAnnualHsaDragUsd = fromCents(toCents(annualWrapperFeeDragUsd + annualForcedCashDragUsd));
+  const hsaRecommendation = totalAnnualHsaDragUsd > 0 ? 'KEEP_STANDALONE_ZERO_FEE_FIDELITY_HSA' : 'CONSOLIDATE_OR_NO_HSA_DRAG';
+  const hsaConsolidationAudit = {
+    sourceHsaBalanceUsd,
+    sourceHsaWrapperFeeBps,
+    sourceHsaCashMinimumUsd,
+    annualWrapperFeeDragUsd,
+    annualForcedCashDragUsd,
+    totalAnnualHsaDragUsd,
+    recommendation: hsaRecommendation,
+    note: totalAnnualHsaDragUsd > 0
+      ? `Avoid $${totalAnnualHsaDragUsd.toFixed(0)}/yr HSA wrapper/cash-minimum drag via 95% Single-Broker Core + Standalone $0-Fee Fidelity HSA.`
+      : 'No HSA wrapper fee or forced cash-minimum drag detected.'
+  };
+
+  // Wave C Guardrail 3: Solo 401(k) Plan-Document & $250k Form 5500-EZ Audit
+  const soloAccts = Array.isArray(p.accounts) ? p.accounts.filter(a => a && /SOLO|401K/i.test(String(a.accountId || '') + ' ' + String(a.accountName || ''))) : [];
+  const soloBalanceFromLots = normalizedLots
+    .filter(l => /SOLO|401K/i.test(String(l.accountId || '')))
+    .reduce((s, l) => s + l.marketValueUsd, 0);
+  const combinedSolo401kBalanceUsd = p.combinedSolo401kBalanceUsd !== undefined ? Math.max(0, parseFloat(p.combinedSolo401kBalanceUsd) || 0) : fromCents(toCents(soloBalanceFromLots));
+  const hasSolo401kPlan = Boolean(p.hasSolo401k || soloAccts.length > 0 || combinedSolo401kBalanceUsd > 0);
+  const targetSupportsRothSolo401k = p.targetSupportsRothSolo401k !== false;
+  const requiresMegaBackdoorAfterTax = Boolean(p.requiresMegaBackdoorAfterTax);
+  const targetSupportsAfterTaxMegaBackdoor = Boolean(p.targetSupportsAfterTaxMegaBackdoor);
+  const form5500EzRequired = combinedSolo401kBalanceUsd >= 250000;
+  const soloCaveats = [];
+  if (hasSolo401kPlan && !targetSupportsRothSolo401k) {
+    soloCaveats.push('Target custodian prototype Solo 401(k) lacks Designated Roth sub-account; verify plan adoption agreement before rollover.');
+  }
+  if (hasSolo401kPlan && requiresMegaBackdoorAfterTax && !targetSupportsAfterTaxMegaBackdoor) {
+    soloCaveats.push('Standard brokerage prototype Solo 401(k)s generally omit voluntary after-tax Mega-Backdoor Roth & split 1099-R reporting — use a custom non-prototype plan if needed.');
+  }
+  if (form5500EzRequired) {
+    soloCaveats.push(`Combined Solo 401(k) assets ($${Math.round(combinedSolo401kBalanceUsd).toLocaleString()}) meet/exceed $250,000: annual IRS Form 5500-EZ (and final Form 5500-EZ upon plan termination/rollover) is mandatory.`);
+  }
+  const solo401kPlanDocAudit = {
+    hasSolo401kPlan,
+    combinedSolo401kBalanceUsd,
+    targetSupportsRothSolo401k,
+    requiresMegaBackdoorAfterTax,
+    targetSupportsAfterTaxMegaBackdoor,
+    form5500EzRequired,
+    caveats: soloCaveats
+  };
+
+  const leakCheck = typeof scanForPiiLeaks === 'function' ? scanForPiiLeaks(summary + '\n' + shutoffAlert + '\n' + acatsWarnings.join('\n') + '\n' + soloCaveats.join('\n')) : { clean: true };
 
   return {
     roboName,
@@ -4459,6 +4563,9 @@ function evaluateRoboExitConsolidationPlan(params) {
     preAcatsShutoffAlert: shutoffAlert,
     washRiskCount: washRiskAlerts.length,
     washRiskAlerts,
+    acatsFractionalAudit,
+    hsaConsolidationAudit,
+    solo401kPlanDocAudit,
     mubCheck: {
       mubYield,
       treasuryYield: treasYield,

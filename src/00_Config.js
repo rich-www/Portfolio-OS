@@ -12,7 +12,7 @@
 var __POS_UNIT_TEST_ISOLATION__ = false;
 
 const CONFIG = {
-  VERSION: '3.18.0',
+  VERSION: '3.19.0',
   SCHEMA_VERSION: 3,
   POLICY_VERSION: '1.4.8',
   LAST_UPDATED: '2026-11-30',
@@ -77,7 +77,7 @@ const CONFIG = {
     TAXABLE_REBALANCE_SOLVER: 'Tax-budgeted taxable rebalance solver',
     SURVIVOR_AND_SS_OPTIMIZER: 'Survivor & Social Security optimizer',
     CONCENTRATED_UNWIND_PLANNER: 'Concentrated position multi-year unwind',
-    RUN_CORE_TESTS: 'Run core acceptance suite (T1-T244)',
+    RUN_CORE_TESTS: 'Run core acceptance suite (T1-T252)',
     RUN_INGESTION_TESTS: 'Run ingestion acceptance tests (I-1 to I-12)',
     BUILD_RESET_WORKBOOK: 'Build / reset workbook structure'
   },

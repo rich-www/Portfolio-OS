@@ -13,7 +13,7 @@
 var __POS_UNIT_TEST_ISOLATION__ = false;
 
 const CONFIG = {
-  VERSION: '3.18.0',
+  VERSION: '3.19.0',
   SCHEMA_VERSION: 3,
   POLICY_VERSION: '1.4.8',
   LAST_UPDATED: '2026-11-30',
@@ -78,7 +78,7 @@ const CONFIG = {
     TAXABLE_REBALANCE_SOLVER: 'Tax-budgeted taxable rebalance solver',
     SURVIVOR_AND_SS_OPTIMIZER: 'Survivor & Social Security optimizer',
     CONCENTRATED_UNWIND_PLANNER: 'Concentrated position multi-year unwind',
-    RUN_CORE_TESTS: 'Run core acceptance suite (T1-T244)',
+    RUN_CORE_TESTS: 'Run core acceptance suite (T1-T252)',
     RUN_INGESTION_TESTS: 'Run ingestion acceptance tests (I-1 to I-12)',
     BUILD_RESET_WORKBOOK: 'Build / reset workbook structure'
   },
@@ -17014,12 +17014,17 @@ function evaluateRoboExitConsolidationPlan(params) {
     const gl = h.unrealizedDollar !== undefined ? parseFloat(h.unrealizedDollar) : fromCents(toCents(mv - basis));
     const daysHeld = h.daysHeld !== undefined ? parseFloat(h.daysHeld) : 400;
     const saleDate = String(h.plannedSaleDate || baseDateIso).slice(0, 10);
+    const rawPx = parseFloat(h.price) || (CONFIG.REFERENCE_PRICES && CONFIG.REFERENCE_PRICES[tkr]) || 0;
+    const rawSh = h.shares !== undefined && parseFloat(h.shares) > 0
+      ? parseFloat(h.shares)
+      : (rawPx > 0 ? (mv / rawPx) : 0);
     return {
       idx,
       lotId: h.lotId || `LOT_${idx + 1}_${tkr}`,
       accountId: h.accountId || 'ACCT-ROBO-TAX-01',
       taxBucket: bucket,
       ticker: tkr,
+      shares: rawSh > 0 ? Number(rawSh.toFixed(6)) : 0,
       marketValueUsd: mv,
       costBasisUsd: basis,
       unrealizedGainLossUsd: gl,
@@ -17192,7 +17197,106 @@ function evaluateRoboExitConsolidationPlan(params) {
 
   const shutoffAlert = `Turn off ${roboName} Tax Loss Harvesting+, auto-deposit, and auto-rebalancing before ${shutoffByDateIso} (31 days before ACATS/loss sales).`;
   const summary = `ROBO EXIT PLAN (${distinctTickersAll.size} funds, $${Math.round(totalPortfolioUsd).toLocaleString()}): Keep ${distinctTickersKeep.size} in kind ($${Math.round(keepInKindUsd).toLocaleString()}), Sell ${distinctTickersSellNow.size} now (net $${Math.round(sellNowNetGlUsd).toLocaleString()}), Schedule ${distinctTickersSched.size} over ${startYear}-${startYear + horizonYears - 1}${distinctTickersDaf.size > 0 ? `, Gift ${distinctTickersDaf.size} to DAF` : ''}.${washRiskAlerts.length > 0 ? ` WASH_RISK (${washRiskAlerts.length}): ${washRiskAlerts[0].message}` : ''}`;
-  const leakCheck = typeof scanForPiiLeaks === 'function' ? scanForPiiLeaks(summary + '\n' + shutoffAlert) : { clean: true };
+
+  // Wave C Guardrail 1: ACATS Fractional-Sliver Cash-in-Lieu & ±30-Day § 1091 Wash-Sale Trap Audit
+  const acatsPositions = [];
+  const acatsWarnings = [];
+  let totalEstimatedCashInLieuUsd = 0;
+  let totalFractionalNetGlUsd = 0;
+  let underwaterWashTrapCount = 0;
+  for (const l of normalizedLots) {
+    if (l.taxBucket !== 'Taxable' || !(l.shares > 0)) continue;
+    const wholeSharesInKind = Math.floor(l.shares + 1e-9);
+    const fractionalSliverShares = Number(Math.max(0, l.shares - wholeSharesInKind).toFixed(6));
+    if (fractionalSliverShares >= 0.0001) {
+      const sliverFraction = fractionalSliverShares / l.shares;
+      const estimatedCashInLieuUsd = fromCents(toCents(l.marketValueUsd * sliverFraction));
+      const estimatedFractionalRealizedGlUsd = fromCents(toCents(l.unrealizedGainLossUsd * sliverFraction));
+      const underwaterWashSaleTrap = estimatedFractionalRealizedGlUsd < -0.01;
+      totalEstimatedCashInLieuUsd = fromCents(toCents(totalEstimatedCashInLieuUsd + estimatedCashInLieuUsd));
+      totalFractionalNetGlUsd = fromCents(toCents(totalFractionalNetGlUsd + estimatedFractionalRealizedGlUsd));
+      if (underwaterWashSaleTrap) {
+        underwaterWashTrapCount++;
+        acatsWarnings.push(`ACATS Cash-in-Lieu Wash Trap (${l.ticker}): ${fractionalSliverShares} fractional shares force ~$${Math.abs(estimatedFractionalRealizedGlUsd).toFixed(2)} realized loss; avoid buying/DRIPing ${l.ticker} or an equivalent ETF across Taxable/IRA/401k within +/-30 days.`);
+      }
+      acatsPositions.push({
+        lotId: l.lotId,
+        accountId: l.accountId,
+        ticker: l.ticker,
+        totalShares: l.shares,
+        wholeSharesInKind,
+        fractionalSliverShares,
+        estimatedCashInLieuUsd,
+        estimatedFractionalRealizedGlUsd,
+        underwaterWashSaleTrap
+      });
+    }
+  }
+  const acatsFractionalAudit = {
+    fractionalPositionCount: acatsPositions.length,
+    totalEstimatedCashInLieuUsd,
+    totalFractionalNetGlUsd,
+    underwaterWashTrapCount,
+    positions: acatsPositions,
+    warnings: acatsWarnings
+  };
+
+  // Wave C Guardrail 2: HSA Wrapper Fee & Forced Cash Minimum Trap (95% Core + Standalone $0-Fee Fidelity HSA)
+  const hsaBalFromLots = normalizedLots
+    .filter(l => /HSA/i.test(l.accountId) || l.taxBucket === 'HSA')
+    .reduce((s, l) => s + l.marketValueUsd, 0);
+  const sourceHsaBalanceUsd = p.sourceHsaBalanceUsd !== undefined ? Math.max(0, parseFloat(p.sourceHsaBalanceUsd) || 0) : fromCents(toCents(hsaBalFromLots));
+  const sourceHsaWrapperFeeBps = Math.max(0, parseFloat(p.sourceHsaWrapperFeeBps) || 0);
+  const sourceHsaCashMinimumUsd = Math.max(0, parseFloat(p.sourceHsaCashMinimumUsd) || 0);
+  const annualWrapperFeeDragUsd = fromCents(toCents(sourceHsaBalanceUsd * (sourceHsaWrapperFeeBps / 10000)));
+  const annualForcedCashDragUsd = fromCents(toCents(Math.min(sourceHsaBalanceUsd > 0 ? sourceHsaBalanceUsd : sourceHsaCashMinimumUsd, sourceHsaCashMinimumUsd) * 0.065));
+  const totalAnnualHsaDragUsd = fromCents(toCents(annualWrapperFeeDragUsd + annualForcedCashDragUsd));
+  const hsaRecommendation = totalAnnualHsaDragUsd > 0 ? 'KEEP_STANDALONE_ZERO_FEE_FIDELITY_HSA' : 'CONSOLIDATE_OR_NO_HSA_DRAG';
+  const hsaConsolidationAudit = {
+    sourceHsaBalanceUsd,
+    sourceHsaWrapperFeeBps,
+    sourceHsaCashMinimumUsd,
+    annualWrapperFeeDragUsd,
+    annualForcedCashDragUsd,
+    totalAnnualHsaDragUsd,
+    recommendation: hsaRecommendation,
+    note: totalAnnualHsaDragUsd > 0
+      ? `Avoid $${totalAnnualHsaDragUsd.toFixed(0)}/yr HSA wrapper/cash-minimum drag via 95% Single-Broker Core + Standalone $0-Fee Fidelity HSA.`
+      : 'No HSA wrapper fee or forced cash-minimum drag detected.'
+  };
+
+  // Wave C Guardrail 3: Solo 401(k) Plan-Document & $250k Form 5500-EZ Audit
+  const soloAccts = Array.isArray(p.accounts) ? p.accounts.filter(a => a && /SOLO|401K/i.test(String(a.accountId || '') + ' ' + String(a.accountName || ''))) : [];
+  const soloBalanceFromLots = normalizedLots
+    .filter(l => /SOLO|401K/i.test(String(l.accountId || '')))
+    .reduce((s, l) => s + l.marketValueUsd, 0);
+  const combinedSolo401kBalanceUsd = p.combinedSolo401kBalanceUsd !== undefined ? Math.max(0, parseFloat(p.combinedSolo401kBalanceUsd) || 0) : fromCents(toCents(soloBalanceFromLots));
+  const hasSolo401kPlan = Boolean(p.hasSolo401k || soloAccts.length > 0 || combinedSolo401kBalanceUsd > 0);
+  const targetSupportsRothSolo401k = p.targetSupportsRothSolo401k !== false;
+  const requiresMegaBackdoorAfterTax = Boolean(p.requiresMegaBackdoorAfterTax);
+  const targetSupportsAfterTaxMegaBackdoor = Boolean(p.targetSupportsAfterTaxMegaBackdoor);
+  const form5500EzRequired = combinedSolo401kBalanceUsd >= 250000;
+  const soloCaveats = [];
+  if (hasSolo401kPlan && !targetSupportsRothSolo401k) {
+    soloCaveats.push('Target custodian prototype Solo 401(k) lacks Designated Roth sub-account; verify plan adoption agreement before rollover.');
+  }
+  if (hasSolo401kPlan && requiresMegaBackdoorAfterTax && !targetSupportsAfterTaxMegaBackdoor) {
+    soloCaveats.push('Standard brokerage prototype Solo 401(k)s generally omit voluntary after-tax Mega-Backdoor Roth & split 1099-R reporting — use a custom non-prototype plan if needed.');
+  }
+  if (form5500EzRequired) {
+    soloCaveats.push(`Combined Solo 401(k) assets ($${Math.round(combinedSolo401kBalanceUsd).toLocaleString()}) meet/exceed $250,000: annual IRS Form 5500-EZ (and final Form 5500-EZ upon plan termination/rollover) is mandatory.`);
+  }
+  const solo401kPlanDocAudit = {
+    hasSolo401kPlan,
+    combinedSolo401kBalanceUsd,
+    targetSupportsRothSolo401k,
+    requiresMegaBackdoorAfterTax,
+    targetSupportsAfterTaxMegaBackdoor,
+    form5500EzRequired,
+    caveats: soloCaveats
+  };
+
+  const leakCheck = typeof scanForPiiLeaks === 'function' ? scanForPiiLeaks(summary + '\n' + shutoffAlert + '\n' + acatsWarnings.join('\n') + '\n' + soloCaveats.join('\n')) : { clean: true };
 
   return {
     roboName,
@@ -17203,6 +17307,9 @@ function evaluateRoboExitConsolidationPlan(params) {
     preAcatsShutoffAlert: shutoffAlert,
     washRiskCount: washRiskAlerts.length,
     washRiskAlerts,
+    acatsFractionalAudit,
+    hsaConsolidationAudit,
+    solo401kPlanDocAudit,
     mubCheck: {
       mubYield,
       treasuryYield: treasYield,
@@ -19494,6 +19601,22 @@ function buildActionCockpitHtml(params) {
       <div id="beginnerCardOut" style="display:none; margin:6px 0;"></div>
       <pre id="ticketOut" style="display:none; white-space:pre-wrap; font-size:10.5px; background:#f8fafc; border:1px solid #cbd5e1; padding:7px; border-radius:4px; margin:6px 0;"></pre>
       ${unreconciledSalesDrawerHtml}
+      <details style="margin:8px 0; border:1px solid #818cf8; border-radius:4px; padding:6px; background:#eef2ff;">
+        <summary style="font-weight:bold; color:#312e81; cursor:pointer; font-size:11.5px;">📥 Apply Validated AI Proposal (Lots / Profile / Decision Memo)</summary>
+        <div style="font-size:10px; color:#334155; margin:4px 0;">
+          Paste any <code>PortfolioOS_AiProposal_v1</code> JSON block from Claude, Gemini, or ChatGPT (Vanguard/IBKR/PDF lot normalizations, Guided IPS updates, or Governance memos). Portfolio OS deterministically validates every field &amp; checksum before allowing apply:
+        </div>
+        <div style="display:flex; gap:4px; flex-wrap:wrap; margin:4px 0;">
+          <button type="button" onclick="copyAiModePrompt('NORMALIZE_STATEMENT')" style="font-size:10px; padding:2px 6px; background:#e0e7ff; color:#1e3a8a; border:1px solid #a5b4fc; border-radius:10px; cursor:pointer;">📄 Copy Statement Normalizer Prompt</button>
+          <button type="button" onclick="copyAiModePrompt('IPS_INTERVIEW')" style="font-size:10px; padding:2px 6px; background:#e0e7ff; color:#1e3a8a; border:1px solid #a5b4fc; border-radius:10px; cursor:pointer;">🧭 Copy Guided IPS Interview Prompt</button>
+        </div>
+        <textarea id="aiProposalPasteBox" rows="4" oninput="onAiProposalTextChanged()" placeholder='{"schema":"PortfolioOS_AiProposal_v1","proposalKind":"NORMALIZED_LOTS","payload":{"accountId":"ACCT-TAX-01","ticker":"VTI","statementTotalShares":25,"statementTotalCostBasisUsd":7500,"lots":[{"acquisitionDate":"2026-01-15","shares":25,"costBasisUsd":7500}]}}' style="width:100%; box-sizing:border-box; font-size:10px; font-family:monospace; padding:4px; background:#fff; border:1px solid #cbd5e1; border-radius:3px;"></textarea>
+        <div style="display:flex; gap:6px; margin-top:4px;">
+          <button type="button" onclick="previewAiProposal()" style="font-size:11px; padding:3px 8px; background:#4338ca; color:#fff; border:none; border-radius:3px; cursor:pointer;">Preview &amp; Validate Diff</button>
+          <button type="button" id="aiProposalApplyBtn" disabled onclick="applyAiProposal()" style="font-size:11px; padding:3px 8px; background:#15803d; color:#fff; border:none; border-radius:3px; cursor:pointer; opacity:0.5;">&#10003; Confirm &amp; Apply</button>
+        </div>
+        <div id="aiProposalOut" style="font-size:10.5px; margin-top:5px; color:#1e293b;"></div>
+      </details>
       <details${csvDrawerOpen ? ' open' : ''} style="margin:8px 0; border:1px solid ${csvDrawerOpen ? '#dc2626' : '#e5e7eb'}; border-radius:4px; padding:6px; background:#f8fafc;">
         <summary style="font-weight:bold; color:#1b365d; cursor:pointer; font-size:11.5px;">🧩 Quick Fix: Paste Custodian Lot CSV</summary>
         <div style="font-size:10.5px; color:#4b5563; margin:4px 0;">
@@ -19693,6 +19816,67 @@ function buildActionCockpitHtml(params) {
         if (box) { box.style.display = 'block'; }
         google.script.run.withSuccessHandler(function(msg){ if (box) box.innerText = msg; }).cockpitMarkOrderPlaced({ accountId: acct, ticker: tkr, estDollars: amt });
       }
+      var _lastValidatedProposalRaw = '';
+      function onAiProposalTextChanged() {
+        _lastValidatedProposalRaw = '';
+        var btn = document.getElementById('aiProposalApplyBtn');
+        if (btn) { btn.disabled = true; btn.style.opacity = '0.5'; }
+      }
+      function copyAiModePrompt(mode) {
+        var pv = _selectedAiPrivacyMode();
+        var stEl = document.getElementById('aiCopyStatus');
+        if (stEl) { stEl.style.color = '#475569'; stEl.innerText = 'Building ' + mode + ' prompt (' + pv + ')...'; }
+        google.script.run.withSuccessHandler(function(txt){
+          copyTextWithFallback(txt, stEl, '✓ Copied ' + mode + ' prompt (' + pv + ')! Paste into Claude, ChatGPT, or Gemini.');
+        }).withFailureHandler(function(err){
+          if (stEl) { stEl.style.color = '#b91c1c'; stEl.innerText = (err && err.message) || String(err); }
+        }).cockpitGenerateAiPrompt(mode, pv);
+      }
+      function previewAiProposal() {
+        var raw = (document.getElementById('aiProposalPasteBox').value || '').trim();
+        var out = document.getElementById('aiProposalOut');
+        var btn = document.getElementById('aiProposalApplyBtn');
+        if (btn) { btn.disabled = true; btn.style.opacity = '0.5'; }
+        if (out) out.innerText = 'Validating PortfolioOS_AiProposal_v1 & checksums...';
+        google.script.run.withSuccessHandler(function(rawJson){
+          try {
+            var res = JSON.parse(rawJson || '{}');
+            if (out) out.innerHTML = res.previewHtml || res.summary || 'Validated.';
+            if (res.valid) {
+              _lastValidatedProposalRaw = raw;
+              if (btn) { btn.disabled = false; btn.style.opacity = '1'; }
+            }
+          } catch (e) {
+            if (out) out.innerText = 'Preview parse error: ' + e.message;
+          }
+        }).withFailureHandler(function(err){
+          if (out) out.innerText = 'Preview failed: ' + ((err && err.message) || String(err));
+        }).cockpitPreviewAiProposal(raw);
+      }
+      function applyAiProposal() {
+        var raw = (document.getElementById('aiProposalPasteBox').value || '').trim();
+        var out = document.getElementById('aiProposalOut');
+        var btn = document.getElementById('aiProposalApplyBtn');
+        if (!raw || raw !== _lastValidatedProposalRaw) {
+          if (out) out.innerText = 'Please click Preview & Validate Diff first before applying.';
+          return;
+        }
+        if (btn) { btn.disabled = true; btn.style.opacity = '0.5'; }
+        if (out) out.innerText = 'Applying validated proposal & updating Governance Log...';
+        google.script.run.withSuccessHandler(function(rawJson){
+          try {
+            var res = JSON.parse(rawJson || '{}');
+            if (out) out.innerHTML = res.previewHtml || res.summary || 'Applied.';
+            if (res.ok) {
+              setTimeout(function(){ google.script.run.menuOpenActionCockpit(); }, 700);
+            }
+          } catch (e) {
+            if (out) out.innerText = 'Apply parse error: ' + e.message;
+          }
+        }).withFailureHandler(function(err){
+          if (out) out.innerText = 'Apply failed: ' + ((err && err.message) || String(err));
+        }).cockpitApplyAiProposal(raw);
+      }
     </script>
   `;
 
@@ -19735,6 +19919,16 @@ function cockpitQuickResolveAllSales(outcome) {
 function cockpitGenerateAiPrompt(mode, privacyMode) {
   const res = buildAiCopilotPromptPack({ mode, privacyMode });
   return res.promptText;
+}
+
+function cockpitPreviewAiProposal(rawText) {
+  const res = previewValidatedAiProposal(String(rawText || ''), {});
+  return JSON.stringify(res);
+}
+
+function cockpitApplyAiProposal(rawText) {
+  const res = applyValidatedAiProposal(String(rawText || ''), {});
+  return JSON.stringify(res);
 }
 
 function cockpitBuildOneClickAiCoachPrompt(userQuestion, privacyMode) {
@@ -19866,10 +20060,12 @@ function buildAiCopilotWorkspaceHtml(params) {
     { label: 'Rebalance & Swaps', q: 'Check equity/bond band drift and any tax-free swap opportunities inside Qualified accounts.' },
     { label: 'Dec Tax & Backdoor Roth', q: 'Run December Solo 401(k)/tax checklist, Backdoor Roth pro-rata § 408(d)(2), and Q4 estimated tax safe harbor.' },
     { label: 'Roth Glidepath & Stress', q: 'Simulate my multi-year Roth conversion glidepath, ACA/IRMAA headroom, and Guyton-Klinger stress guardrails.' },
-    { label: 'SS & Survivor § 1014', q: 'Evaluate Social Security tax-torpedo timing and Survivor § 1014 step-up protection.' }
+    { label: 'SS & Survivor § 1014', q: 'Evaluate Social Security tax-torpedo timing and Survivor § 1014 step-up protection.' },
+    { label: 'Normalize Vanguard/IBKR/PDF Lots', mode: 'NORMALIZE_STATEMENT', q: 'Convert my pasted Vanguard/IBKR/E*Trade/Merrill/PDF tax lots into a validated PortfolioOS_AiProposal_v1 NORMALIZED_LOTS JSON block.' },
+    { label: 'Guided IPS Setup Interview', mode: 'IPS_INTERVIEW', q: 'Walk me through a plain-English Household & IPS Setup Interview and emit a validated PortfolioOS_AiProposal_v1 POLICY_OR_PROFILE_UPDATE diff.' }
   ];
   const chipsHtml = plannerChips.map((c, idx) =>
-    `<button type="button" onclick="wsSelectChip(${idx})" id="wsChip_${idx}" data-q="${esc(c.q)}" style="font-size:11px; padding:4px 8px; background:#e0e7ff; color:#1e3a8a; border:1px solid #c7d2fe; border-radius:12px; cursor:pointer;">${esc(c.label)}</button>`
+    `<button type="button" onclick="wsSelectChip(${idx})" id="wsChip_${idx}" data-mode="${esc(c.mode || 'AUTO_COACH')}" data-q="${esc(c.q)}" style="font-size:11px; padding:4px 8px; background:#e0e7ff; color:#1e3a8a; border:1px solid #c7d2fe; border-radius:12px; cursor:pointer;">${esc(c.label)}</button>`
   ).join('');
 
   const html = `
@@ -19877,7 +20073,7 @@ function buildAiCopilotWorkspaceHtml(params) {
       <div style="background:#1b365d; color:#fff; padding:10px 14px; border-radius:5px; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center; gap:10px;">
         <div>
           <strong>🤖 External Paid Chat &amp; Live Local MCP Bridge (v${esc(CONFIG.VERSION)})</strong>
-          <div style="font-size:11px; opacity:0.9;">Use Claude Pro/Max, ChatGPT Plus/Pro, Gemini Advanced, or Claude Desktop / Gemini CLI / Cursor MCP (14 read tools) — $0 extra API keys.</div>
+          <div style="font-size:11px; opacity:0.9;">Use Claude Pro/Max, ChatGPT Plus/Pro, Gemini Advanced, or Claude Desktop / Gemini CLI / Cursor MCP (15 read tools &amp; 6 MCP prompts) — $0 extra API keys.</div>
         </div>
         <div style="display:flex; align-items:center; gap:6px;">
           <select id="wsPrivSelect" onchange="wsOnPrivacyChange()" style="font-size:11px; padding:4px 6px; border-radius:4px; border:1px solid rgba(255,255,255,0.4); background:#fff; color:#111827;">
@@ -19906,11 +20102,54 @@ function buildAiCopilotWorkspaceHtml(params) {
           <div style="font-weight:bold; color:#1b365d; margin-bottom:4px;">Claude Desktop / Gemini CLI / Cursor MCP</div>
           <div style="font-size:10.5px; color:#475569; margin-bottom:5px;">Save the JSON below as <code>portfolio_snapshot.json</code> and pass <code>--snapshot</code> to <code>mcp/portfolio_os_mcp_server.js</code>:</div>
           <button type="button" onclick="wsCopyMcp()" style="width:100%; padding:5px 8px; background:#334155; color:#fff; border:none; border-radius:4px; cursor:pointer; font-size:11px; font-weight:bold;">📋 Copy Live MCP Snapshot JSON</button>
-          <textarea id="wsMcpOut" rows="8" readonly style="width:100%; font-family:monospace; font-size:10px; box-sizing:border-box; padding:4px; margin-top:4px;">${esc(JSON.stringify(mcpSnap || {}, null, 2))}</textarea>
+          <textarea id="wsMcpOut" rows="6" readonly style="width:100%; font-family:monospace; font-size:10px; box-sizing:border-box; padding:4px; margin-top:4px; margin-bottom:8px;">${esc(JSON.stringify(mcpSnap || {}, null, 2))}</textarea>
+          <div style="border-top:1px solid #cbd5e1; padding-top:7px;">
+            <div style="font-weight:bold; color:#312e81; margin-bottom:4px;">3. Apply Validated AI Proposal (LLM &rarr; Sheet Round-Trip)</div>
+            <textarea id="wsProposalBox" rows="4" oninput="wsOnProposalChanged()" placeholder='Paste PortfolioOS_AiProposal_v1 JSON (NORMALIZED_LOTS / POLICY_OR_PROFILE_UPDATE / GOVERNANCE_DECISION_MEMO)...' style="width:100%; font-family:monospace; font-size:10px; box-sizing:border-box; padding:4px; background:#fff; border:1px solid #cbd5e1; border-radius:4px;"></textarea>
+            <div style="display:flex; gap:6px; margin-top:5px;">
+              <button type="button" onclick="wsPreviewProposal()" style="padding:4px 9px; background:#4338ca; color:#fff; border:none; border-radius:4px; cursor:pointer; font-size:11px; font-weight:bold;">Preview &amp; Validate Diff</button>
+              <button type="button" id="wsProposalApplyBtn" disabled onclick="wsApplyProposal()" style="padding:4px 9px; background:#15803d; color:#fff; border:none; border-radius:4px; cursor:pointer; font-size:11px; font-weight:bold; opacity:0.5;">&#10003; Confirm &amp; Apply</button>
+            </div>
+            <div id="wsProposalOut" style="font-size:10.5px; margin-top:5px;"></div>
+          </div>
         </div>
       </div>
     </div>
     <script>
+      var _wsLastValidatedProposal = '';
+      function wsOnProposalChanged(){
+        _wsLastValidatedProposal = '';
+        var b = document.getElementById('wsProposalApplyBtn');
+        if (b) { b.disabled = true; b.style.opacity = '0.5'; }
+      }
+      function wsPreviewProposal(){
+        var raw = (document.getElementById('wsProposalBox').value || '').trim();
+        var out = document.getElementById('wsProposalOut');
+        var b = document.getElementById('wsProposalApplyBtn');
+        if (b) { b.disabled = true; b.style.opacity = '0.5'; }
+        out.innerText = 'Validating proposal envelope & checksums...';
+        google.script.run.withSuccessHandler(function(rawJson){
+          try {
+            var res = JSON.parse(rawJson || '{}');
+            out.innerHTML = res.previewHtml || res.summary || 'Validated.';
+            if (res.valid) { _wsLastValidatedProposal = raw; if (b) { b.disabled = false; b.style.opacity = '1'; } }
+          } catch (e) { out.innerText = 'Preview error: ' + e.message; }
+        }).withFailureHandler(function(err){ out.innerText = (err && err.message) || String(err); }).cockpitPreviewAiProposal(raw);
+      }
+      function wsApplyProposal(){
+        var raw = (document.getElementById('wsProposalBox').value || '').trim();
+        var out = document.getElementById('wsProposalOut');
+        var b = document.getElementById('wsProposalApplyBtn');
+        if (!raw || raw !== _wsLastValidatedProposal) { out.innerText = 'Preview & Validate Diff must pass first.'; return; }
+        if (b) { b.disabled = true; b.style.opacity = '0.5'; }
+        out.innerText = 'Applying validated proposal...';
+        google.script.run.withSuccessHandler(function(rawJson){
+          try {
+            var res = JSON.parse(rawJson || '{}');
+            out.innerHTML = res.previewHtml || res.summary || 'Applied.';
+          } catch (e) { out.innerText = 'Apply error: ' + e.message; }
+        }).withFailureHandler(function(err){ out.innerText = (err && err.message) || String(err); }).cockpitApplyAiProposal(raw);
+      }
       function _wsSelectedPv(){
         var s = document.getElementById('wsPrivSelect');
         return (s && s.value === 'CLIFF_PRESERVING') ? 'CLIFF_PRESERVING' : 'FULL_HOUSEHOLD';
@@ -19958,8 +20197,20 @@ function buildAiCopilotWorkspaceHtml(params) {
       function wsSelectChip(i){
         var el = document.getElementById('wsChip_' + i);
         if (el) {
+          var m = el.getAttribute('data-mode') || 'AUTO_COACH';
           document.getElementById('wsQuestionInput').value = el.getAttribute('data-q') || el.innerText;
-          wsRefreshAndCopyPrompt();
+          if (m !== 'AUTO_COACH') {
+            var pv = _wsSelectedPv(), st = document.getElementById('wsStatus');
+            st.style.color='#475569'; st.innerText='Building ' + m + ' prompt (' + pv + ')...';
+            google.script.run.withSuccessHandler(function(txt){
+              var pEl = document.getElementById('wsPromptBox'); pEl.value = txt || ''; pEl.select();
+              _wsCopyText(pEl.value, st, '✓ Copied ' + m + ' prompt (' + pv + ')!');
+            }).withFailureHandler(function(err){
+              st.style.color='#b91c1c'; st.innerText=(err && err.message) || String(err);
+            }).cockpitGenerateAiPrompt(m, pv);
+          } else {
+            wsRefreshAndCopyPrompt();
+          }
         }
       }
       function wsRefreshAndCopyPrompt(){
@@ -21076,7 +21327,15 @@ function runAllAcceptanceTests(headless) {
       _runIsolatedTest('T241', 'Wave B: LLM-13 Multi-Variable Tax-Cliff Trade-Off Grid (2026/2027 & 2028 Fail-Closed)', _testT241_Llm13TaxCliffTradeoffGridEngine),
       _runIsolatedTest('T242', 'Wave B: LLM-15 Deterministic Drawdown Coaching Mode, Today Banner & DRAWDOWN_COACH Prompt', _testT242_Llm15DrawdownCoachingModeAndCockpitUi),
       _runIsolatedTest('T243', 'Wave B: CLIFF_PRESERVING Zero-PII & Schema Validation on Trade-Off Grid + BrokerExecutionSpec', _testT243_WaveBCliffPreservingPrivacyAudit),
-      _runIsolatedTest('T244', 'v3.18.0 Wave B Release Gate (244 Core + 12 Ingestion = 256 Tests, 15 Tools & 13 Contracts)', _testT244_V3180WaveBReleaseGate)
+      _runIsolatedTest('T244', 'v3.18.0 Wave B Release Gate (244 Core + 12 Ingestion = 256 Tests, 15 Tools & 13 Contracts)', _testT244_V3180WaveBReleaseGate),
+      _runIsolatedTest('T245', 'Wave C: Domain Contract #14 (AiProposalEnvelope) & Markdown Code-Fence Parser', _testT245_AiProposalEnvelopeContractAndParser),
+      _runIsolatedTest('T246', 'Wave C: LLM-12 Universal Lot Proposal Validator, Checksum Gate, ACCT-* Translation & § 1091(d) Apply', _testT246_Llm12NormalizedLotsValidatorChecksumAndApply),
+      _runIsolatedTest('T247', 'Wave C: LLM-14 Guided IPS / Profile Update Diff Preview, Allowlist Gate & Undo History Log', _testT247_Llm14GuidedIpsProfileDiffAndApply),
+      _runIsolatedTest('T248', 'Wave C: Governance Decision Memo Proposal Preview, Secret Redaction & Tab 08 Append', _testT248_GovernanceDecisionMemoRedactionAndAppend),
+      _runIsolatedTest('T249', 'Wave C: Consolidation Guardrails (Fractional-ACATS Wash Trap, HSA Fee/Cash Drag & Solo 401k 5500-EZ)', _testT249_FractionalAcatsHsaAndSolo401kGuardrails),
+      _runIsolatedTest('T250', 'Wave C: NORMALIZE_STATEMENT & IPS_INTERVIEW Prompt Modes (Zero-PII) + Proposal Drawer UI', _testT250_NormalizeAndInterviewPromptsAndDrawerUi),
+      _runIsolatedTest('T251', 'Wave C: MCP 6-Prompt Parity & Zero-PII Scrubbing (normalize_custodian_statement & guided_ips_setup_interview)', _testT251_McpSixPromptParityAndPrivacy),
+      _runIsolatedTest('T252', 'v3.19.0 Wave C Release Gate (252 Core + 12 Ingestion = 264 Tests, 15 Tools & 14 Contracts)', _testT252_V3190WaveCReleaseGate)
     ];
   } finally {
     __POS_UNIT_TEST_ISOLATION__ = false;
@@ -27845,8 +28104,8 @@ function _testT177_Feat23ConcentratedPositionUnwindAndStepUpHold() {
 
 function _testT178_Oss07TypedDomainContractsAndCoreRuntime() {
   const keys = Object.keys(DOMAIN_CONTRACT_REQUIRED_KEYS);
-  const reqContracts = ['Household', 'Account', 'Lot', 'Txn', 'Price', 'PolicyParams', 'TaxPack', 'Ticket', 'TicketBundle', 'PlannerResult', 'HouseholdSnapshot', 'EngineResult', 'BrokerExecutionSpec'];
-  const all13Present = reqContracts.every(k => keys.includes(k));
+  const reqContracts = ['Household', 'Account', 'Lot', 'Txn', 'Price', 'PolicyParams', 'TaxPack', 'Ticket', 'TicketBundle', 'PlannerResult', 'HouseholdSnapshot', 'EngineResult', 'BrokerExecutionSpec', 'AiProposalEnvelope'];
+  const all14Present = reqContracts.every(k => keys.includes(k));
 
   const validAcct = validateDomainContract('Account', { accountId: 'ACCT-TAX-01', accountType: 'Taxable' });
   const badLot = validateDomainContract('Lot', { accountId: 'ACCT-TAX-01', ticker: 'VTI', shares: 'NAN' });
@@ -27855,8 +28114,8 @@ function _testT178_Oss07TypedDomainContractsAndCoreRuntime() {
   const bundle = rt.generateTickets({ asOfDate: '2026-12-17', depositAmount: 3500 });
   const golden = evaluateArchetypeGoldenScenario({ asOfDate: '2026-12-17', depositAmount: 3500 });
 
-  const passed = all13Present &&
-    keys.length === 13 &&
+  const passed = all14Present &&
+    keys.length === 14 &&
     validAcct.valid === true &&
     badLot.valid === false &&
     badLot.errors.length >= 2 &&
@@ -30601,27 +30860,6 @@ function _testT239_BrokerExecutionSpecDualMcpContract() {
     txns: [],
     prices: CONFIG.REFERENCE_PRICES
   });
-  const buySpecs = Array.isArray(buyRes.brokerExecutionSpec) ? buyRes.brokerExecutionSpec : [];
-  const buyValid = buySpecs.length >= 1 && buySpecs.every(sp => validateDomainContract('BrokerExecutionSpec', sp).valid && sp.orderType === 'LIMIT' && sp.taxLotMethod === 'SPECIFIC_LOT' && sp.humanApprovalRequired === true && sp.ticketSha256);
-  const waveSpecs = Array.isArray(waveRes.brokerExecutionSpec) ? waveRes.brokerExecutionSpec : [];
-  const waveValid = waveSpecs.every(sp => validateDomainContract('BrokerExecutionSpec', sp).valid && sp.humanApprovalRequired === true);
-
-  const passed = buyValid && waveValid;
-  return {
-    id: 'T239',
-    name: 'Wave B: Dual-MCP Brain+Hands BrokerExecutionSpec Contract (Tickets & Waves)',
-    passed,
-    expected: 'BuySpecs>=1(Valid+LIMIT+SPECIFIC_LOT+HumanApproval)=true, WaveSpecsValid=true',
-    actual: `BuySpecs=${buySpecs.length}(Valid=${buyValid}), WaveSpecs=${waveSpecs.length}(Valid=${waveValid})`
-  };
-}
-
-function _testT240_PortfolioHygieneAuditFeeOverlapSweep() {
-  const holdings = [
-    _mockHolding('ACCT-TAX-02', 'Taxable', 'AVDV', 'EQ_INTL_SCV', 35000, 30000, 400),
-    _mockHolding('ACCT-TAX-01', 'Taxable', 'VTI', 'EQ_US_CORE', 60000, 50000, 400),
-    _mockHolding('ACCT-TAX-02', 'Taxable', 'ITOT', 'EQ_US_CORE', 20000, 18000, 400),
-    Object.assign(_mockHolding('ACCT-TRAD-01', 'Tax-Deferred', 'LEGACY_MF_HIGH_ER', 'EX_LEGACY', 40000, 30000, 800), { expenseRatio: 0.0075 }),
     Object.assign(_mockHolding('ACCT-TAX-01', 'Taxable', 'CASH_CONTRIB', 'CASH_CONTRIB', 5000, 5000, 20), { sweepYieldPct: 0.0001 })
   ];
   const audit = evaluatePortfolioHygieneAudit({ accounts: CONFIG.DEFAULT_ACCOUNTS, holdings, txns: [], policyParams: {} });
@@ -30761,7 +30999,7 @@ function _testT244_V3180WaveBReleaseGate() {
   const lib = typeof getConceptLibrary === 'function' ? getConceptLibrary() : null;
   const passed = isSemverAtLeast(CONFIG.VERSION, '3.18.0') &&
     getPortfolioOsEngineRegistry().length === 15 &&
-    Object.keys(DOMAIN_CONTRACT_REQUIRED_KEYS).length === 13 &&
+    Object.keys(DOMAIN_CONTRACT_REQUIRED_KEYS).length >= 13 &&
     Boolean(lib && lib.count >= 40) &&
     typeof resolveEffectiveFractionalSupport === 'function' &&
     typeof buildBrokerExecutionSpecs === 'function' &&
@@ -30776,6 +31014,322 @@ function _testT244_V3180WaveBReleaseGate() {
     passed,
     expected: 'VERSION>=3.18.0, Tools=15, Contracts=13, Concepts>=40, WaveBFnsLoaded=true',
     actual: `v${CONFIG.VERSION}, Tools=${getPortfolioOsEngineRegistry().length}, Contracts=${Object.keys(DOMAIN_CONTRACT_REQUIRED_KEYS).length}, Concepts=${lib ? lib.count : 0}`
+  };
+}
+
+function _testT245_AiProposalEnvelopeContractAndParser() {
+  const validObj = {
+    schema: 'PortfolioOS_AiProposal_v1',
+    proposalKind: 'GOVERNANCE_DECISION_MEMO',
+    asOfDate: '2026-11-30',
+    aiNote: 'Sample note',
+    payload: { title: 'Test Memo', rationaleSummary: 'Aligned with IPS.' }
+  };
+  const contractOk = validateDomainContract('AiProposalEnvelope', validObj);
+  const fenced = 'Here is your normalized JSON:\n```json\n' + JSON.stringify(validObj, null, 2) + '\n```\nPlease review.';
+  const parsedOk = parseAiProposalEnvelope(fenced);
+  const wrongSchema = parseAiProposalEnvelope({ schema: 'Other_v1', proposalKind: 'GOVERNANCE_DECISION_MEMO', payload: {} });
+  const badKind = parseAiProposalEnvelope({ schema: 'PortfolioOS_AiProposal_v1', proposalKind: 'EXECUTE_MARKET_ORDER', payload: {} });
+
+  const passed = contractOk.valid === true &&
+    parsedOk.ok === true &&
+    parsedOk.envelope.proposalKind === 'GOVERNANCE_DECISION_MEMO' &&
+    wrongSchema.ok === false &&
+    badKind.ok === false;
+  return {
+    id: 'T245',
+    name: 'Wave C: Domain Contract #14 (AiProposalEnvelope) & Markdown Code-Fence Parser',
+    passed,
+    expected: 'ContractValid=true, FencedParseOk=true, WrongSchemaFail=true, BadKindFail=true',
+    actual: `Contract=${contractOk.valid}, Fenced=${parsedOk.ok}, WrongSchema=${wrongSchema.ok}, BadKind=${badKind.ok}`
+  };
+}
+
+function _testT246_Llm12NormalizedLotsValidatorChecksumAndApply() {
+  const realId = 'VG' + '-BRK-' + '01';
+  const accts = [{
+    accountId: realId, accountName: 'Vanguard Joint Taxable', custodian: 'Vanguard',
+    accountNumber: '...' + '0091', owner: 'Rich', taxBucket: 'Taxable', phase0Cleared: true
+  }];
+  // Existing holding row with § 1091(d) adjustments in Cols U:W (cols 21..23)
+  const hInit = [
+    ['Tab 03'], ['Sub'],
+    ['Lot_ID', 'Account_ID', 'Tax_Bucket', 'Ticker', 'Slot_ID', 'Shares', 'Price', 'MV', 'Basis', 'CPS', 'Acq_Date', 'Days', 'Term', 'GL$', 'GL%', 'TLH', 'Action', 'Source', 'Status', 'Updated', 'Unadj', 'WashAdj', 'Tacked']
+  ];
+  const r4 = new Array(23).fill('');
+  r4[0] = realId + '_VTI_20250115_L1'; r4[1] = realId; r4[2] = 'Taxable'; r4[3] = 'VTI';
+  r4[4] = 'EQ_US_CORE'; r4[5] = 10; r4[8] = 2800; r4[10] = '2025-01-15';
+  r4[17] = CONFIG.INGESTION.LOT_SOURCES.CUSTODIAN_CSV;
+  r4[20] = 2650; r4[21] = 150; r4[22] = '2024-12-01';
+  hInit.push(r4);
+  const hSheet = _mkFullMockSheet(hInit);
+  const logSheet = _mkFullMockSheet([['Tab 08'], ['Sub'], ['Log_ID', 'Date', 'Type', 'Detail', 'PortVal', 'Impact', 'ApprovedBy']]);
+  const fakeSs = {
+    getSheetByName: (n) => (n === CONFIG.TABS.HOLDINGS_LOTS ? hSheet : (n === CONFIG.TABS.GOVERNANCE_DECISION_LOG ? logSheet : null))
+  };
+
+  // CLIFF_PRESERVING LLM outputs ACCT-TAX-01 -> local resolver translates to VG-BRK-01
+  const goodProposal = {
+    schema: 'PortfolioOS_AiProposal_v1',
+    proposalKind: 'NORMALIZED_LOTS',
+    asOfDate: '2026-11-30',
+    aiNote: 'Parsed Vanguard brokerage lot PDF statement.',
+    payload: {
+      custodian: 'VANGUARD',
+      accountId: 'ACCT-TAX-01',
+      ticker: 'VTI',
+      statementTotalShares: 25,
+      statementTotalCostBasisUsd: 7300,
+      lots: [
+        { acquisitionDate: '2025-01-15', shares: 10, costBasisUsd: 2800 },
+        { acquisitionDate: '2026-06-10', shares: 15, costBasisUsd: 4500 }
+      ]
+    }
+  };
+  const badShareSum = JSON.parse(JSON.stringify(goodProposal));
+  badShareSum.payload.statementTotalShares = 30;
+  const futureDate = JSON.parse(JSON.stringify(goodProposal));
+  futureDate.payload.lots[1].acquisitionDate = '2028-01-01';
+
+  const propsStore = {};
+  const failShare = previewValidatedAiProposal(badShareSum, { ss: fakeSs, accounts: accts, asOfDate: '2026-11-30', propsStore });
+  const failDate = previewValidatedAiProposal(futureDate, { ss: fakeSs, accounts: accts, asOfDate: '2026-11-30', propsStore });
+  const prevOk = previewValidatedAiProposal(goodProposal, { ss: fakeSs, accounts: accts, asOfDate: '2026-11-30', propsStore });
+  const appOk = applyValidatedAiProposal(goodProposal, { ss: fakeSs, accounts: accts, asOfDate: '2026-11-30', propsStore });
+
+  const hRowsAfter = hSheet.getDataRange().getValues();
+  const preservedWash = hRowsAfter.find(r => r[1] === realId && r[3] === 'VTI' && Number(r[5]) === 10 && Number(r[21]) === 150 && r[22] === '2024-12-01');
+  const logRow4 = logSheet.getDataRange().getValues()[3] || [];
+
+  const passed = failShare.valid === false &&
+    failDate.valid === false &&
+    prevOk.valid === true &&
+    prevOk.groups[0].accountId === realId &&
+    appOk.ok === true &&
+    appOk.preserved1091dCount === 1 &&
+    Boolean(preservedWash) &&
+    logRow4[2] === 'AI_NORMALIZED_LOTS';
+  return {
+    id: 'T246',
+    name: 'Wave C: LLM-12 Universal Lot Proposal Validator, Checksum Gate, ACCT-* Translation & § 1091(d) Apply',
+    passed,
+    expected: 'FailShare=false, FailDate=false, Preview=true(RealAcct), Apply=true(Preserved1091d=1, Tab08Logged)',
+    actual: `FailSh=${failShare.valid}, FailDt=${failDate.valid}, Prev=${prevOk.valid}, Apply=${appOk.ok}(1091d=${appOk.preserved1091dCount}), Log=${logRow4[2]}`
+  };
+}
+
+function _testT247_Llm14GuidedIpsProfileDiffAndApply() {
+  const polSheet = _mkFullMockSheet([
+    ['Tab 01'], ['Sub'], ['Header'], ['Desc'],
+    ['PHASE4_ACTIVE', false],
+    ['LTCG_ANNUAL_BUDGET', 26600],
+    ['FI_TARGET_BASE_USD', 2500000],
+    ['HSA_COVERAGE_TYPE', 'UNKNOWN']
+  ]);
+  const logSheet = _mkFullMockSheet([['Tab 08'], ['Sub'], ['Log_ID', 'Date', 'Type', 'Detail', 'PortVal', 'Impact', 'ApprovedBy']]);
+  const fakeSs = {
+    getSheetByName: (n) => (n === CONFIG.TABS.POLICY_CONFIG ? polSheet : (n === CONFIG.TABS.GOVERNANCE_DECISION_LOG ? logSheet : null))
+  };
+  const propsStore = {
+    LOCAL_HOUSEHOLD_JSON: JSON.stringify({
+      householdConfig: { filingStatus: 'single', stateOfResidence: 'CA', fiTargetBaseUsd: 2500000 }
+    })
+  };
+  const disallowedProposal = {
+    schema: 'PortfolioOS_AiProposal_v1',
+    proposalKind: 'POLICY_OR_PROFILE_UPDATE',
+    payload: { policyUpdates: { SIMPLEFIN_ACCESS_URL: 'https://evil.example' } }
+  };
+  const validProposal = {
+    schema: 'PortfolioOS_AiProposal_v1',
+    proposalKind: 'POLICY_OR_PROFILE_UPDATE',
+    asOfDate: '2026-11-30',
+    aiNote: 'Updated profile from guided IPS interview.',
+    payload: {
+      policyUpdates: { LTCG_ANNUAL_BUDGET: 35000, HSA_COVERAGE_TYPE: 'QUALIFIED_FAMILY', FRACTIONAL_MAX_ORDER_USD: 5000 },
+      householdUpdates: { filingStatus: 'mfj', stateOfResidence: 'FL', fiTargetBaseUsd: 3000000, archetypeId: 'BOGLEHEAD_3_FUND' }
+    }
+  };
+
+  const blocked = previewValidatedAiProposal(disallowedProposal, { ss: fakeSs, propsStore });
+  const prev = previewValidatedAiProposal(validProposal, { ss: fakeSs, propsStore });
+  const applied = applyValidatedAiProposal(validProposal, { ss: fakeSs, propsStore });
+  const savedLocal = JSON.parse(propsStore.LOCAL_HOUSEHOLD_JSON || '{}');
+  const polBudgetCell = polSheet.getRange(6, 2).getValue();
+  const undoHist = JSON.parse(propsStore.AI_PROPOSAL_UNDO_HISTORY_JSON || '[]');
+  const logRow4 = logSheet.getDataRange().getValues()[3] || [];
+
+  const passed = blocked.valid === false &&
+    prev.valid === true &&
+    prev.diffRows.length === 7 &&
+    prev.previewHtml.includes("AI&apos;s note:") &&
+    applied.ok === true &&
+    savedLocal.householdConfig.filingStatus === 'mfj' &&
+    savedLocal.householdConfig.archetypeId === 'BOGLEHEAD_3_FUND' &&
+    Number(polBudgetCell) === 35000 &&
+    logRow4[2] === 'AI_PROFILE_UPDATE' &&
+    undoHist.length === 1 &&
+    undoHist[0].previousValues && undoHist[0].previousValues.householdConfig.filingStatus === 'single';
+  return {
+    id: 'T247',
+    name: 'Wave C: LLM-14 Guided IPS / Profile Update Diff Preview, Allowlist Gate & Undo History Log',
+    passed,
+    expected: 'Blocked=false, DiffRows=7, SavedMFJ+BOGLEHEAD, PolColB=35000, Tab08Logged+UndoHist=1',
+    actual: `Blocked=${blocked.valid}, Diffs=${prev.diffRows.length}, HH=${savedLocal.householdConfig.filingStatus}/${savedLocal.householdConfig.archetypeId}, Pol=${polBudgetCell}, Undo=${undoHist.length}`
+  };
+}
+
+function _testT248_GovernanceDecisionMemoRedactionAndAppend() {
+  const logSheet = _mkFullMockSheet([
+    ['Tab 08'], ['Sub'], ['Log_ID', 'Date', 'Type', 'Detail', 'PortVal', 'Impact', 'ApprovedBy'],
+    ['', '', '', '', '', '', '', '', 'Scorecard Col I']
+  ]);
+  const fakeSs = { getSheetByName: (n) => (n === CONFIG.TABS.GOVERNANCE_DECISION_LOG ? logSheet : null) };
+  const propsStore = {};
+  const memoProposal = {
+    schema: 'PortfolioOS_AiProposal_v1',
+    proposalKind: 'GOVERNANCE_DECISION_MEMO',
+    asOfDate: '2026-11-30',
+    payload: {
+      decisionCategory: 'TAX_HARVEST_POLICY',
+      title: 'Hold underwater VEA slice until after 30d ACATS window',
+      dollarImpactUsd: 1250,
+      rationaleSummary: 'Avoided wash sale with test key ' + ('sk-' + 'ant-api03-MEMOSECRET987654')
+    }
+  };
+  const prev = previewValidatedAiProposal(memoProposal, { ss: fakeSs, propsStore });
+  const app = applyValidatedAiProposal(memoProposal, { ss: fakeSs, propsStore });
+  const secScan = scanForHardSecrets(JSON.stringify(app));
+  const row4 = logSheet.getDataRange().getValues()[3] || [];
+
+  const passed = prev.valid === true &&
+    app.ok === true &&
+    secScan.clean === true &&
+    !JSON.stringify(app).includes('MEMOSECRET987654') &&
+    app.cleanRationale.includes('[REDACTED_API_KEY]') &&
+    /^sha256_[0-9a-f]{16}$/.test(app.snapshotTag) &&
+    row4[8] === 'Scorecard Col I' &&
+    row4[2] === 'TAX_HARVEST_POLICY';
+  return {
+    id: 'T248',
+    name: 'Wave C: Governance Decision Memo Proposal Preview, Secret Redaction & Tab 08 Append',
+    passed,
+    expected: 'Valid=true, SecretScrubbed=true, Sha256Prefixed=true, ColIScorecardUntouched=true, Logged=true',
+    actual: `Prev=${prev.valid}, App=${app.ok}, Clean=${secScan.clean}, Tag=${app.snapshotTag}, LogType=${row4[2]}`
+  };
+}
+
+function _testT249_FractionalAcatsHsaAndSolo401kGuardrails() {
+  const plan = evaluateRoboExitConsolidationPlan({
+    roboName: 'Legacy Robo',
+    asOfDate: '2026-11-30',
+    lots: [
+      { accountId: 'ACCT-TAX-01', taxBucket: 'Taxable', ticker: 'VTI', shares: 10.425, marketValue: 3127.50, costBasis: 3400.00, daysHeld: 200 },
+      { accountId: 'ACCT-TAX-01', taxBucket: 'Taxable', ticker: 'VXUS', shares: 20.000, marketValue: 1300.00, costBasis: 1100.00, daysHeld: 500 }
+    ],
+    sourceHsaBalanceUsd: 40000,
+    sourceHsaWrapperFeeBps: 35,
+    sourceHsaCashMinimumUsd: 2000,
+    combinedSolo401kBalanceUsd: 280000,
+    hasSolo401k: true,
+    requiresMegaBackdoorAfterTax: true,
+    targetSupportsAfterTaxMegaBackdoor: false
+  });
+  const frac = plan.acatsFractionalAudit;
+  const hsa = plan.hsaConsolidationAudit;
+  const solo = plan.solo401kPlanDocAudit;
+
+  const passed = frac.fractionalPositionCount === 1 &&
+    frac.underwaterWashTrapCount === 1 &&
+    frac.totalEstimatedCashInLieuUsd > 120 &&
+    frac.totalFractionalNetGlUsd < -10 &&
+    hsa.recommendation === 'KEEP_STANDALONE_ZERO_FEE_FIDELITY_HSA' &&
+    hsa.totalAnnualHsaDragUsd === 270 &&
+    solo.form5500EzRequired === true &&
+    solo.caveats.some(c => c.includes('Mega-Backdoor')) &&
+    solo.caveats.some(c => c.includes('5500-EZ')) &&
+    plan.zeroPiiClean === true;
+  return {
+    id: 'T249',
+    name: 'Wave C: Consolidation Guardrails (Fractional-ACATS Wash Trap, HSA Fee/Cash Drag & Solo 401k 5500-EZ)',
+    passed,
+    expected: 'FracTraps=1, CashInLieu>120, HSA=KEEP_STANDALONE($270/yr), 5500EZ=true, ZeroPII=true',
+    actual: `FracTraps=${frac.underwaterWashTrapCount}, CIL=$${frac.totalEstimatedCashInLieuUsd}, HSA=${hsa.recommendation}($${hsa.totalAnnualHsaDragUsd}), 5500EZ=${solo.form5500EzRequired}`
+  };
+}
+
+function _testT250_NormalizeAndInterviewPromptsAndDrawerUi() {
+  const realId = 'SCHW' + '-BRK-' + '19';
+  const accts = [{ accountId: realId, accountName: 'Schwab Joint', custodian: 'Schwab', accountNumber: '...' + '0019', owner: 'Pat', taxBucket: 'Taxable', phase0Cleared: true }];
+  const holdings = [_mockHolding(realId, 'Taxable', 'VTI', 'EQ_US_CORE', 35000, 30000, 500)];
+
+  const normPack = buildAiCopilotPromptPack({ mode: 'NORMALIZE_STATEMENT', privacyMode: 'CLIFF_PRESERVING', accounts: accts, holdings, txns: [], asOfDate: '2026-11-30' });
+  const intPack = buildAiCopilotPromptPack({ mode: 'IPS_INTERVIEW', privacyMode: 'CLIFF_PRESERVING', accounts: accts, holdings, txns: [], asOfDate: '2026-11-30' });
+  const cockpitView = buildActionCockpitHtml({ accounts: accts, holdings, txns: [], policyParams: { PHASE4_ACTIVE: false }, props: {} });
+  const wsView = buildAiCopilotWorkspaceHtml({ accounts: accts, holdings, txns: [], policyParams: { PHASE4_ACTIVE: false }, props: {} });
+
+  const passed = normPack.ok && normPack.zeroPiiClean &&
+    normPack.promptText.includes('PortfolioOS_AiProposal_v1') &&
+    normPack.promptText.includes('statementTotalShares') &&
+    intPack.ok && intPack.zeroPiiClean &&
+    intPack.promptText.includes('POLICY_OR_PROFILE_UPDATE') &&
+    cockpitView.html.includes('id="aiProposalPasteBox"') &&
+    cockpitView.html.includes('id="aiProposalApplyBtn" disabled') &&
+    wsView.html.includes('id="wsProposalBox"') &&
+    wsView.html.includes('id="wsProposalApplyBtn" disabled') &&
+    wsView.credentialsClean === true;
+  return {
+    id: 'T250',
+    name: 'Wave C: NORMALIZE_STATEMENT & IPS_INTERVIEW Prompt Modes (Zero-PII) + Proposal Drawer UI',
+    passed,
+    expected: 'NormZeroPII=true, IntZeroPII=true, TodayDrawer+DisabledApply=true, WorkspaceDrawer+DisabledApply=true',
+    actual: `NormClean=${normPack.zeroPiiClean}, IntClean=${intPack.zeroPiiClean}, TodayBox=${cockpitView.html.includes('id="aiProposalPasteBox"')}, WsBox=${wsView.html.includes('id="wsProposalBox"')}`
+  };
+}
+
+function _testT251_McpSixPromptParityAndPrivacy() {
+  const libRes = getConceptLibrary();
+  const regEntries = getPortfolioOsEngineRegistry();
+  const realId = 'VG' + '-BRK-' + '77';
+  const accts = [{ accountId: realId, accountName: 'Vanguard Taxable', custodian: 'Vanguard', accountNumber: '...' + '0077', owner: 'Pat', taxBucket: 'Taxable', phase0Cleared: true }];
+  const cliffTool = executePortfolioOsCopilotTool('check_contribution_eligibility', { combinedSolo401kBalanceUsd: 300000 }, {
+    privacyMode: 'CLIFF_PRESERVING', accounts: accts, holdings: [], txns: []
+  });
+  const cliffTxt = JSON.stringify(cliffTool);
+  const piiAudit = scanForPiiLeaks(cliffTxt);
+
+  const passed = regEntries.length === 15 &&
+    libRes.count >= 50 &&
+    !cliffTxt.includes(realId) &&
+    piiAudit.clean === true &&
+    Boolean(cliffTool.roboExit && cliffTool.roboExit.solo401kPlanDocAudit && cliffTool.roboExit.solo401kPlanDocAudit.form5500EzRequired);
+  return {
+    id: 'T251',
+    name: 'Wave C: MCP 6-Prompt Parity & Zero-PII Scrubbing (normalize_custodian_statement & guided_ips_setup_interview)',
+    passed,
+    expected: 'Tools=15, Concepts>=50, MaskedRealId=true, Solo5500EZExposed=true, ZeroPII=true',
+    actual: `Tools=${regEntries.length}, Concepts=${libRes.count}, Clean=${piiAudit.clean}, Solo5500=${Boolean(cliffTool.roboExit && cliffTool.roboExit.solo401kPlanDocAudit.form5500EzRequired)}`
+  };
+}
+
+function _testT252_V3190WaveCReleaseGate() {
+  const hash = computeCanonicalConfigHash();
+  const passed = isSemverAtLeast(CONFIG.VERSION, '3.19.0') &&
+    getPortfolioOsEngineRegistry().length === 15 &&
+    Object.keys(DOMAIN_CONTRACT_REQUIRED_KEYS).length === 14 &&
+    typeof parseAiProposalEnvelope === 'function' &&
+    typeof previewValidatedAiProposal === 'function' &&
+    typeof applyValidatedAiProposal === 'function' &&
+    typeof validateAndApplyNormalizedLotProposal === 'function' &&
+    typeof cockpitPreviewAiProposal === 'function' &&
+    typeof cockpitApplyAiProposal === 'function' &&
+    /^[0-9a-f]{64}$/.test(hash);
+  return {
+    id: 'T252',
+    name: 'v3.19.0 Wave C Release Gate (252 Core + 12 Ingestion = 264 Tests, 15 Tools & 14 Contracts)',
+    passed,
+    expected: 'VERSION>=3.19.0, Tools=15, Contracts=14, WaveCFnsLoaded=true',
+    actual: `v${CONFIG.VERSION}, Tools=${getPortfolioOsEngineRegistry().length}, Contracts=${Object.keys(DOMAIN_CONTRACT_REQUIRED_KEYS).length}, HashOk=${/^[0-9a-f]{64}$/.test(hash)}`
   };
 }
 
@@ -35513,6 +36067,376 @@ function autoExportLatestHouseholdSnapshotToDrive(options) {
     byteLength: jsonText.length
   };
 }
+
+/**
+ * LLM-12 (Wave C): Validates and optionally applies a structured `NORMALIZED_LOTS` proposal
+ * emitted by an external LLM (e.g., Vanguard, IBKR, E*Trade, Merrill, or PDF tax-lot table).
+ * - Resolves pseudonymous `ACCT-*` IDs locally to registered real account IDs.
+ * - Enforces share & basis statement checksums (±0.001 sh, ±$0.10 basis) and <= asOfDate dates.
+ * - Preserves § 1091(d) Cols U:W basis/date adjustments, logs strictly to Tab 08 Cols A:G,
+ *   and snapshots prior lots into AI_PROPOSAL_UNDO_HISTORY_JSON for rollback readiness.
+ */
+function validateAndApplyNormalizedLotProposal(proposalPayload, options) {
+  const p = proposalPayload && typeof proposalPayload === 'object' ? proposalPayload : {};
+  const opts = options || {};
+  const dryRun = opts.dryRun !== false;
+  const ss = opts.ss || (!__POS_UNIT_TEST_ISOLATION__ && typeof SpreadsheetApp !== 'undefined' && SpreadsheetApp.getActiveSpreadsheet ? SpreadsheetApp.getActiveSpreadsheet() : null);
+  const hSheet = opts.holdingsSheet || (ss ? ss.getSheetByName(CONFIG.TABS.HOLDINGS_LOTS) : null);
+  const aSheet = opts.accountsSheet || (ss ? ss.getSheetByName(CONFIG.TABS.ACCOUNTS_MASTER) : null);
+  const logSheet = opts.logSheet || (ss ? ss.getSheetByName(CONFIG.TABS.GOVERNANCE_DECISION_LOG) : null);
+  const asOfDate = String(opts.asOfDate || (typeof _resolveNextStepDateIso === 'function' ? _resolveNextStepDateIso() : new Date().toISOString().slice(0, 10))).slice(0, 10);
+
+  let accounts = Array.isArray(opts.accounts) ? opts.accounts : (aSheet && typeof _getRegisteredAccounts === 'function' ? _getRegisteredAccounts(aSheet) : []);
+  if ((!accounts || accounts.length === 0) && typeof resolveActiveAccountsConfig === 'function') {
+    accounts = resolveActiveAccountsConfig(opts.propsStore ? { propsStore: opts.propsStore } : undefined);
+  }
+  const holdings = Array.isArray(opts.holdings) ? opts.holdings : (hSheet && typeof _getLiveHoldings === 'function' ? _getLiveHoldings(hSheet) : []);
+
+  const acctLookup = {};
+  for (const a of (accounts || [])) {
+    if (a && a.accountId) acctLookup[String(a.accountId).trim()] = a;
+  }
+
+  const pseudoToRealMap = Object.assign({}, opts.pseudoToRealMap || {});
+  if (typeof sanitizePortfolioSnapshot === 'function' && accounts && accounts.length > 0) {
+    try {
+      const san = sanitizePortfolioSnapshot({ accounts, lots: [], tx61d: [] });
+      for (const [realId, pseudoId] of Object.entries(san.accountMap || {})) {
+        if (pseudoId && realId && !pseudoToRealMap[pseudoId]) pseudoToRealMap[pseudoId] = realId;
+      }
+    } catch (e) { }
+  }
+
+  // Collect § 1091(d) adjustments from live holdings + Tab 03 Cols U:W before replacing any rows
+  const adj1091dByLotKey = {};
+  for (const l of (holdings || [])) {
+    if (!l || !l.accountId || !l.ticker) continue;
+    const adjAmt = parseFloat(l.washSaleBasisAdj) || 0;
+    const tackDt = String(l.tackedAcquisitionDate || '').trim().slice(0, 10);
+    const unadj = parseFloat(l.unadjustedBasis) || 0;
+    if (adjAmt > 0 || tackDt || unadj > 0) {
+      const k = `${String(l.accountId).trim()}::${String(l.ticker).trim().toUpperCase()}::${String(l.acquisitionDate || '').slice(0, 10)}::${Number(l.shares || 0).toFixed(4)}`;
+      adj1091dByLotKey[k] = {
+        unadjustedBasis: unadj > 0 ? unadj : (parseFloat(l.costBasis) || 0),
+        washSaleBasisAdj: adjAmt,
+        tackedAcquisitionDate: tackDt
+      };
+    }
+  }
+  if (hSheet && hSheet.getLastRow && hSheet.getLastRow() >= 4 && hSheet.getMaxColumns && hSheet.getMaxColumns() >= 23) {
+    try {
+      const rowsUW = hSheet.getRange(4, 1, hSheet.getLastRow() - 3, 23).getValues();
+      for (const r of rowsUW) {
+        if (!r[1] || !r[3]) continue;
+        const adjAmt = parseFloat(r[21]) || 0;
+        const rawTack = r[22];
+        const tackDt = rawTack instanceof Date ? rawTack.toISOString().slice(0, 10) : String(rawTack || '').trim().slice(0, 10);
+        const unadj = parseFloat(r[20]) || 0;
+        if (adjAmt > 0 || tackDt || unadj > 0) {
+          const rawAcq = r[10];
+          const acqStr = rawAcq instanceof Date ? rawAcq.toISOString().slice(0, 10) : String(rawAcq || '').trim().slice(0, 10);
+          const shStr = Number(parseFloat(r[5]) || 0).toFixed(4);
+          const k = `${String(r[1]).trim()}::${String(r[3]).trim().toUpperCase()}::${acqStr}::${shStr}`;
+          adj1091dByLotKey[k] = { unadjustedBasis: unadj, washSaleBasisAdj: adjAmt, tackedAcquisitionDate: tackDt };
+        }
+      }
+    } catch (e) { }
+  }
+
+  const rawPositions = Array.isArray(p.positions) && p.positions.length > 0
+    ? p.positions
+    : (Array.isArray(p.lots) ? [{
+      accountId: p.accountId,
+      ticker: p.ticker,
+      custodian: p.custodian,
+      statementTotalShares: p.statementTotalShares,
+      statementTotalCostBasisUsd: p.statementTotalCostBasisUsd,
+      lots: p.lots
+    }] : []);
+
+  const errors = [];
+  if (rawPositions.length === 0) {
+    errors.push('NORMALIZED_LOTS payload must contain lots[] or positions[].');
+  }
+
+  const normalizedPositions = [];
+  rawPositions.forEach((pos, pIdx) => {
+    const posObj = pos && typeof pos === 'object' ? pos : {};
+    const rawAcct = String(opts.accountIdOverride || posObj.accountId || p.accountId || '').trim();
+    const resolvedAcct = pseudoToRealMap[rawAcct] || rawAcct;
+    const acctMeta = acctLookup[resolvedAcct];
+    if (!resolvedAcct || !acctMeta) {
+      errors.push(`Position[${pIdx}]: Unknown or unregistered accountId "${rawAcct || '(blank)'}".`);
+    }
+
+    const ticker = String(opts.tickerOverride || posObj.ticker || p.ticker || '').trim().toUpperCase();
+    if (!ticker || !/^[A-Z0-9._-]{1,12}$/.test(ticker) || ticker.startsWith('CASH_')) {
+      errors.push(`Position[${pIdx}]: Invalid or missing security ticker "${ticker || '(blank)'}".`);
+    }
+
+    const rawLots = Array.isArray(posObj.lots) ? posObj.lots : [];
+    if (rawLots.length === 0) {
+      errors.push(`Position[${pIdx}] (${ticker || 'unknown'}): lots[] array is required and must be non-empty.`);
+    }
+
+    const isTaxable = !acctMeta || normalizeTaxBucket(acctMeta.taxBucket || 'Taxable') === 'Taxable';
+    const cleanLots = [];
+    rawLots.forEach((lot, lIdx) => {
+      const l = lot && typeof lot === 'object' ? lot : {};
+      const sh = Number(l.shares);
+      if (!Number.isFinite(sh) || sh <= 0) {
+        errors.push(`Position[${pIdx}] Lot[${lIdx}] (${ticker}): shares must be a finite number > 0.`);
+        return;
+      }
+      const rawBasis = l.costBasisTotal !== undefined ? l.costBasisTotal
+        : (l.costBasisUsd !== undefined ? l.costBasisUsd : l.costBasis);
+      const basis = Number(rawBasis);
+      if (!Number.isFinite(basis) || basis < 0) {
+        errors.push(`Position[${pIdx}] Lot[${lIdx}] (${ticker}): costBasisUsd/costBasisTotal must be >= 0.`);
+        return;
+      }
+      if (l.costBasisPerShare !== undefined && l.costBasisPerShare !== null && l.costBasisPerShare !== '') {
+        const cps = Number(l.costBasisPerShare);
+        if (!Number.isFinite(cps) || cps < 0 || Math.abs((sh * cps) - basis) > Math.max(0.25, sh * 0.02)) {
+          errors.push(`Position[${pIdx}] Lot[${lIdx}] (${ticker}): costBasisPerShare (${cps}) disagrees with shares (${sh}) * basis (${basis}).`);
+          return;
+        }
+      }
+      const acqDate = String(l.acquisitionDate || '').trim().slice(0, 10);
+      if (isTaxable && !/^\d{4}-\d{2}-\d{2}$/.test(acqDate)) {
+        errors.push(`Position[${pIdx}] Lot[${lIdx}] (${ticker}): Taxable lot acquisitionDate "${acqDate}" must be YYYY-MM-DD.`);
+        return;
+      }
+      if (acqDate && !/^\d{4}-\d{2}-\d{2}$/.test(acqDate)) {
+        errors.push(`Position[${pIdx}] Lot[${lIdx}] (${ticker}): invalid acquisitionDate "${acqDate}".`);
+        return;
+      }
+      if (acqDate && acqDate > asOfDate) {
+        errors.push(`Position[${pIdx}] Lot[${lIdx}] (${ticker}): acquisitionDate (${acqDate}) cannot be in the future (> ${asOfDate}).`);
+        return;
+      }
+      cleanLots.push({
+        acquisitionDate: acqDate || '',
+        shares: Number(sh.toFixed(6)),
+        costBasisTotal: Number(basis.toFixed(2)),
+        costBasisPerShare: Number((basis / sh).toFixed(4))
+      });
+    });
+
+    if (cleanLots.length > 0) {
+      const sumShares = Number(cleanLots.reduce((s, x) => s + x.shares, 0).toFixed(6));
+      const sumBasisUsd = Number(cleanLots.reduce((s, x) => s + x.costBasisTotal, 0).toFixed(2));
+      if (posObj.statementTotalShares !== undefined && posObj.statementTotalShares !== null && posObj.statementTotalShares !== '') {
+        const stmtSh = Number(posObj.statementTotalShares);
+        if (!Number.isFinite(stmtSh) || Math.abs(sumShares - stmtSh) > 0.001) {
+          errors.push(`Position[${pIdx}] (${ticker}) Share Checksum Mismatch: sum(lots.shares)=${sumShares} vs statementTotalShares=${posObj.statementTotalShares}.`);
+        }
+      }
+      if (posObj.statementTotalCostBasisUsd !== undefined && posObj.statementTotalCostBasisUsd !== null && posObj.statementTotalCostBasisUsd !== '') {
+        const stmtCb = Number(posObj.statementTotalCostBasisUsd);
+        if (!Number.isFinite(stmtCb) || Math.abs(sumBasisUsd - stmtCb) > 0.10) {
+          errors.push(`Position[${pIdx}] (${ticker}) Basis Checksum Mismatch: sum(lots.costBasis)=${sumBasisUsd.toFixed(2)} vs statementTotalCostBasisUsd=${posObj.statementTotalCostBasisUsd}.`);
+        }
+      }
+      if (acctMeta && ticker) {
+        normalizedPositions.push({
+          accountId: resolvedAcct,
+          requestedAccountId: rawAcct,
+          accountMeta: acctMeta,
+          ticker,
+          sumShares,
+          sumBasisUsd,
+          statementTotalShares: posObj.statementTotalShares !== undefined ? Number(posObj.statementTotalShares) : null,
+          statementTotalCostBasisUsd: posObj.statementTotalCostBasisUsd !== undefined ? Number(posObj.statementTotalCostBasisUsd) : null,
+          lots: cleanLots
+        });
+      }
+    }
+  });
+
+  if (errors.length > 0) {
+    const cleanErrs = errors.map(e => (typeof maskUnredactedOperationalText === 'function' ? maskUnredactedOperationalText(e) : e));
+    return {
+      ok: false,
+      valid: false,
+      dryRun,
+      custodian: String(p.custodian || 'EXT_STATEMENT'),
+      errors: cleanErrs,
+      groups: [],
+      summary: `[VALIDATION FAILED] ${cleanErrs.join(' | ')}`
+    };
+  }
+
+  const custodianLabel = String(p.custodian || 'EXT_STATEMENT').trim();
+  const groups = [];
+  const undoPriorSnapshot = [];
+  let totalProposedLots = 0;
+  let totalProposedBasisUsd = 0;
+  let totalProposedShares = 0;
+  let totalPreserved1091d = 0;
+
+  for (const pos of normalizedPositions) {
+    const priorLots = (holdings || []).filter(h =>
+      h && String(h.accountId || '').trim() === pos.accountId && String(h.ticker || '').trim().toUpperCase() === pos.ticker
+    );
+    const priorShares = Number(priorLots.reduce((s, l) => s + (parseFloat(l.shares) || 0), 0).toFixed(4));
+    const priorBasisUsd = Number(priorLots.reduce((s, l) => s + (parseFloat(l.costBasis !== undefined ? l.costBasis : l.costBasisTotal) || 0), 0).toFixed(2));
+    const shareDelta = Number((pos.sumShares - priorShares).toFixed(4));
+    const basisDeltaUsd = Number((pos.sumBasisUsd - priorBasisUsd).toFixed(2));
+
+    undoPriorSnapshot.push({
+      accountId: pos.accountId,
+      ticker: pos.ticker,
+      priorLots: priorLots.map(l => ({
+        acquisitionDate: l.acquisitionDate instanceof Date ? l.acquisitionDate.toISOString().slice(0, 10) : String(l.acquisitionDate || '').slice(0, 10),
+        shares: parseFloat(l.shares) || 0,
+        costBasisTotal: parseFloat(l.costBasis !== undefined ? l.costBasis : l.costBasisTotal) || 0
+      }))
+    });
+
+    const priorForAnomaly = priorLots.map(l => ({
+      acquisitionDate: l.acquisitionDate instanceof Date ? l.acquisitionDate.toISOString().slice(0, 10) : String(l.acquisitionDate || '').slice(0, 10),
+      shares: parseFloat(l.shares) || 0,
+      costBasisPerShare: (parseFloat(l.shares) || 0) > 0 ? ((parseFloat(l.costBasis) || 0) / (parseFloat(l.shares) || 1)) : 0
+    }));
+    const fifoCheck = detectFifoDisposalAnomaly(pos.accountId, pos.ticker, priorForAnomaly, pos.lots);
+
+    const preservedMatches = [];
+    pos.lots.forEach((nl, idx) => {
+      const matchKey = `${pos.accountId}::${pos.ticker}::${String(nl.acquisitionDate || '').slice(0, 10)}::${Number(nl.shares || 0).toFixed(4)}`;
+      if (adj1091dByLotKey[matchKey]) {
+        preservedMatches.push({
+          idx,
+          acqDate: nl.acquisitionDate,
+          shares: nl.shares,
+          adj: adj1091dByLotKey[matchKey]
+        });
+      }
+    });
+    totalPreserved1091d += preservedMatches.length;
+    totalProposedLots += pos.lots.length;
+    totalProposedBasisUsd = Number((totalProposedBasisUsd + pos.sumBasisUsd).toFixed(2));
+    totalProposedShares = Number((totalProposedShares + pos.sumShares).toFixed(6));
+
+    let applied = false;
+    if (!dryRun && hSheet) {
+      reconcileCustodianCsvLots(hSheet, pos.accountMeta, pos.ticker, pos.lots);
+      if (preservedMatches.length > 0 && hSheet.getDataRange) {
+        const refreshed = hSheet.getDataRange().getValues();
+        for (const pm of preservedMatches) {
+          for (let r = 3; r < refreshed.length; r++) {
+            const rowAcct = String(refreshed[r][1] || '').trim();
+            const rowTkr = String(refreshed[r][3] || '').trim().toUpperCase();
+            const rowSh = Number(parseFloat(refreshed[r][5]) || 0).toFixed(4);
+            const rawDt = refreshed[r][10];
+            const rowDt = rawDt instanceof Date ? rawDt.toISOString().slice(0, 10) : String(rawDt || '').slice(0, 10);
+            if (rowAcct === pos.accountId && rowTkr === pos.ticker && rowDt === pm.acqDate && rowSh === Number(pm.shares).toFixed(4)) {
+              hSheet.getRange(r + 1, 21, 1, 3).setValues([[
+                pm.adj.unadjustedBasis || '',
+                pm.adj.washSaleBasisAdj || '',
+                pm.adj.tackedAcquisitionDate || ''
+              ]]);
+              break;
+            }
+          }
+        }
+      }
+      applied = true;
+    } else if (!dryRun && Array.isArray(opts.holdings)) {
+      applied = true;
+    }
+
+    groups.push({
+      accountId: pos.accountId,
+      requestedAccountId: pos.requestedAccountId,
+      ticker: pos.ticker,
+      priorLotCount: priorLots.length,
+      proposedLotCount: pos.lots.length,
+      priorShares,
+      proposedShares: pos.sumShares,
+      shareDelta,
+      priorBasisUsd,
+      proposedBasisUsd: pos.sumBasisUsd,
+      basisDeltaUsd,
+      checksumSharesPassed: pos.statementTotalShares !== null,
+      checksumBasisPassed: pos.statementTotalCostBasisUsd !== null,
+      fifoAnomaly: Boolean(fifoCheck && fifoCheck.anomalyDetected),
+      fifoCheck,
+      preserved1091dCount: preservedMatches.length,
+      applied
+    });
+  }
+
+  let logId = '';
+  if (!dryRun) {
+    const rawDetail = `[${custodianLabel}] ` + groups.map(g =>
+      `${g.accountId} ${g.ticker}: ${g.priorShares} sh ($${g.priorBasisUsd.toFixed(2)}) -> ${g.proposedShares} sh ($${g.proposedBasisUsd.toFixed(2)}, ${g.proposedLotCount} lots)`
+    ).join('; ');
+    if (logSheet && typeof _getNextDecisionLogRow === 'function') {
+      const nextRow = _getNextDecisionLogRow(logSheet);
+      const logIdx = Math.max(1, nextRow - 3);
+      logId = `LOG_${String(logIdx).padStart(3, '0')}`;
+      logSheet.getRange(nextRow, 1, 1, 7).setValues([[
+        logId,
+        asOfDate,
+        'AI_NORMALIZED_LOTS',
+        typeof maskUnredactedOperationalText === 'function' ? maskUnredactedOperationalText(rawDetail) : rawDetail,
+        totalProposedBasisUsd,
+        totalProposedShares,
+        'Human Confirmed AI Lot Proposal'
+      ]]);
+    } else {
+      logId = 'LOG_AI_LOTS_' + asOfDate.replace(/-/g, '');
+    }
+
+    if (typeof _readAiPropsStore === 'function' && typeof _writeAiPropsStore === 'function') {
+      try {
+        const sp = _readAiPropsStore({ propsStore: opts.propsStore });
+        let hist = [];
+        try {
+          const parsedHist = JSON.parse(sp.get('AI_PROPOSAL_UNDO_HISTORY_JSON') || '[]');
+          if (Array.isArray(parsedHist)) hist = parsedHist;
+        } catch (e) { hist = []; }
+        hist.unshift({
+          logId,
+          asOfDate,
+          timestampIso: new Date().toISOString(),
+          proposalKind: 'NORMALIZED_LOTS',
+          previousHoldings: undoPriorSnapshot
+        });
+        _writeAiPropsStore({ AI_PROPOSAL_UNDO_HISTORY_JSON: JSON.stringify(hist.slice(0, 10)) }, [], { propsStore: opts.propsStore });
+      } catch (e) { }
+    }
+
+    if (ss && !__POS_UNIT_TEST_ISOLATION__) {
+      try {
+        if (hSheet && typeof verifyTaxableShareTotals === 'function') verifyTaxableShareTotals(hSheet, null, ss.getSheetByName(CONFIG.TABS.DASHBOARD));
+        if (typeof runIndependentReconciliation === 'function') runIndependentReconciliation({ ss, logAlways: false });
+        if (typeof autoExportLatestHouseholdSnapshotToDrive === 'function') autoExportLatestHouseholdSnapshotToDrive({ ss });
+      } catch (e) { }
+    }
+  }
+
+  const rawSummary = `[${dryRun ? 'PREVIEW VALID' : 'APPLIED'} | ${custodianLabel}] ` + groups.map(g =>
+    `${g.accountId} ${g.ticker}: ${g.priorLotCount} lots (${g.priorShares} sh, $${g.priorBasisUsd.toFixed(2)}) -> ${g.proposedLotCount} lots (${g.proposedShares} sh, $${g.proposedBasisUsd.toFixed(2)})${g.preserved1091dCount > 0 ? ` [Preserved ${g.preserved1091dCount} §1091(d) lot(s)]` : ''}${g.fifoAnomaly ? ' [⚠️ FIFO ANOMALY]' : ''}`
+  ).join(' | ');
+
+  return {
+    ok: groups.length > 0,
+    valid: true,
+    dryRun,
+    custodian: custodianLabel,
+    errors: [],
+    groups,
+    totalProposedLots,
+    totalProposedShares,
+    totalProposedBasisUsd,
+    preserved1091dCount: totalPreserved1091d,
+    logId,
+    summary: typeof maskUnredactedOperationalText === 'function' ? maskUnredactedOperationalText(rawSummary) : rawSummary
+  };
+}
+
 
 
 
@@ -41191,7 +42115,8 @@ const DOMAIN_CONTRACT_REQUIRED_KEYS = Object.freeze({
   PlannerResult: ['status', 'summary'],
   HouseholdSnapshot: ['contractVersion', 'schema', 'asOf', 'exportedAt', 'snapshotHash', 'privacyMode', 'household', 'accounts', 'conductor', 'holdingsSummary'],
   EngineResult: ['contractType', 'engine', 'engineVersion', 'asOf', 'status', 'facts', 'ruleTrail', 'conceptIds'],
-  BrokerExecutionSpec: ['specVersion', 'custodian', 'accountId', 'symbol', 'action', 'quantity', 'orderType', 'limitPrice', 'ticketSha256', 'humanApprovalRequired']
+  BrokerExecutionSpec: ['specVersion', 'custodian', 'accountId', 'symbol', 'action', 'quantity', 'orderType', 'limitPrice', 'ticketSha256', 'humanApprovalRequired'],
+  AiProposalEnvelope: ['schema', 'proposalKind', 'payload']
 });
 
 /**
@@ -41247,6 +42172,17 @@ function validateDomainContract(entityType, value) {
     if (value.quantity !== undefined && !Number.isFinite(Number(value.quantity))) errors.push('BrokerExecutionSpec.quantity must be finite numeric');
     if (value.limitPrice !== undefined && !Number.isFinite(Number(value.limitPrice))) errors.push('BrokerExecutionSpec.limitPrice must be finite numeric');
     if (value.humanApprovalRequired !== true) errors.push('BrokerExecutionSpec.humanApprovalRequired must be strict true');
+  }
+  if (entityType === 'AiProposalEnvelope') {
+    if (value.schema !== 'PortfolioOS_AiProposal_v1') {
+      errors.push('AiProposalEnvelope.schema must equal "PortfolioOS_AiProposal_v1"');
+    }
+    if (!['NORMALIZED_LOTS', 'POLICY_OR_PROFILE_UPDATE', 'GOVERNANCE_DECISION_MEMO'].includes(String(value.proposalKind || ''))) {
+      errors.push('AiProposalEnvelope.proposalKind must be NORMALIZED_LOTS, POLICY_OR_PROFILE_UPDATE, or GOVERNANCE_DECISION_MEMO');
+    }
+    if (!value.payload || typeof value.payload !== 'object' || Array.isArray(value.payload)) {
+      errors.push('AiProposalEnvelope.payload must be a non-null plain object');
+    }
   }
   return {
     valid: errors.length === 0,
@@ -42416,7 +43352,9 @@ function buildAiCopilotPromptPack(params) {
       ? `Evaluate this household What-If question strictly within Portfolio OS ${built.policyLabel} rules: "${cleanQuestion}". Show tax-bucket location effects (${built.taxableSharePhrase}), and which Portfolio OS planner/menu tab to verify in the live sheet.`
       : 'Ask me 3 clarifying questions about the financial scenario I am considering (bonus lump sum, sabbatical/ACA cliff, W-2 switchover, Roth conversion, or pre-59.5 withdrawal), then map the exact Portfolio OS tabs to run it.',
     DRAWDOWN_COACH: 'Coach me calmly using `drawdownCoach` (written IPS MAX_DRAWDOWN_TRIGGER, emergency reserve runway, historical stress analog, and rebalance band status) without ever suggesting off-policy panic equity sales.',
-    RECONCILE_CSV_1099B: 'Help me diagnose and cleanly resolve a custodian CSV share mismatch or 1099-B / Form 8949 reconciliation difference using the Today panel Paste-CSV drawer, Import dropped brokerage lot CSVs, or Annual 1099-B & CPA tax pack without losing § 1091(d) wash-sale adjustments.'
+    RECONCILE_CSV_1099B: 'Help me diagnose and cleanly resolve a custodian CSV share mismatch or 1099-B / Form 8949 reconciliation difference using the Today panel Paste-CSV drawer, Import dropped brokerage lot CSVs, or Annual 1099-B & CPA tax pack without losing § 1091(d) wash-sale adjustments.',
+    NORMALIZE_STATEMENT: 'Act as a deterministic Custodian Statement & Tax-Lot Normalizer for ANY custodian format (Vanguard, Interactive Brokers, E*Trade, Merrill, PDF tables, or pasted text). Inspect `accounts` in HouseholdSnapshot v1, then convert the pasted statement/lot data I provide below into ONE single fenced ```json``` block strictly matching this `PortfolioOS_AiProposal_v1` schema: `{"schema":"PortfolioOS_AiProposal_v1","proposalKind":"NORMALIZED_LOTS","asOfDate":"YYYY-MM-DD","aiNote":"brief summary of rows parsed","payload":{"custodian":"VANGUARD_OR_IBKR","accountId":"<matching accountId from snapshot>","ticker":"VTI","statementTotalShares":100.5,"statementTotalCostBasisUsd":25000.00,"lots":[{"acquisitionDate":"YYYY-MM-DD","shares":100.5,"costBasisUsd":25000.00}]}}`. Include `statementTotalShares` and `statementTotalCostBasisUsd` from the statement summary row so Portfolio OS can verify exact share & cost-basis checksums before writing `03_Holdings_&_Lots`.',
+    IPS_INTERVIEW: 'Run a warm, plain-English 4-question Guided IPS & Household Setup Interview with me (1: Filing status & state, 2: Target archetype from BOGLEHEAD_3_FUND / TWO_FUND_GLOBAL_VT / CORE_PLUS_SCV_5_ETF / INSTITUTIONAL_FACTOR_8_ETF / RETIREMENT_DEFENSIVE_TIPS, 3: Annual spending need, FI target & outside net worth, 4: HSA coverage type & FRACTIONAL_MAX_ORDER_USD limit cap). Explain key trade-offs concisely, then emit ONE fenced ```json``` block strictly matching `{"schema":"PortfolioOS_AiProposal_v1","proposalKind":"POLICY_OR_PROFILE_UPDATE","aiNote":"plain-English summary","payload":{"policyUpdates":{"HSA_COVERAGE_TYPE":"QUALIFIED_FAMILY","FI_TARGET_BASE_USD":2500000,"FRACTIONAL_MAX_ORDER_USD":5000},"householdUpdates":{"filingStatus":"mfj","stateOfResidence":"FL","archetypeId":"CORE_PLUS_SCV_5_ETF","annualSpendingNeedUsd":100000,"outsideNetWorthUsd":0}}}` so I can preview the exact Old -> New diff table and confirm inside ⚡ Today -> Apply Validated AI Proposal.'
   };
   if (built.hasPartner || mode === 'SPOUSE_SUMMARY') {
     taskPrompts.SPOUSE_SUMMARY = 'Write a calm, jargon-free 1-page household status brief for my spouse/partner summarizing our current allocation alignment, cash/emergency runway, and exact next scheduled action date without financial jargon.';
@@ -42524,6 +43462,7 @@ function exportAiProjectKnowledgeBundle(params) {
     '- **Preserve Cost-Basis Integrity:** Always reinforce `SpecID` disposal (Schwab Pre-Trade Specified Lots / Fidelity Specify Shares before T+1), `DRIP = OFF`, and `10:00–11:30 AM ET` marketable limit orders.',
     `- **Never Override Hard Locks:** Respect \`RESOLVE_BLOCKER_FIRST\`, \`61-day ${hasPartner ? 'Spousal/' : ''}IRA Wash-Sale blocks (Rev. Rul. 2008-5)\`, and \`IRC § 246(c) 61-day ex-dividend holds\`${isP4 ? ', plus `Phase 4 blackouts`' : ''}.`,
     '- **Point Back to the Sheet:** Direct the user cleanly to `⚡ Today` (for daily actions) and `09_Staged_Deployment_Plan` (for wave plans/tickets), quoting only items in `menuLabels` and precomputed figures in `precomputedDigest`.',
+    '- **Structured Round-Trip Proposals (`PortfolioOS_AiProposal_v1`):** When normalizing Vanguard/IBKR/E*Trade/Merrill/PDF lots, recommending IPS/household updates, or logging a decision memo, emit a fenced JSON block matching `PortfolioOS_AiProposal_v1` (`NORMALIZED_LOTS`, `POLICY_OR_PROFILE_UPDATE`, or `GOVERNANCE_DECISION_MEMO`) for deterministic validation in **Apply Validated AI Proposal**.',
     '',
     '## Supported Deterministic Engines in This Household Snapshot',
     `- ${assetLocationDesc}`,
@@ -44161,7 +45100,14 @@ function validatePolicyAndHouseholdUpdates(polUpdates, hhUpdates) {
     fiTargetBaseUsd: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 500000000) ? { ok: true, value: v } : { ok: false, error: 'fiTargetBaseUsd must be a finite number >= 0.' },
     outsideNetWorthUsd: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 500000000) ? { ok: true, value: v } : { ok: false, error: 'outsideNetWorthUsd must be a finite number >= 0.' },
     monthlySurplusTargetUsd: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 10000000) ? { ok: true, value: v } : { ok: false, error: 'monthlySurplusTargetUsd must be a finite number >= 0.' },
-    fractionalMaxOrderUsd: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 10000000) ? { ok: true, value: v } : { ok: false, error: 'fractionalMaxOrderUsd must be a finite number >= 0.' }
+    fractionalMaxOrderUsd: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 10000000) ? { ok: true, value: v } : { ok: false, error: 'fractionalMaxOrderUsd must be a finite number >= 0.' },
+    archetypeId: v => {
+      const s = String(v || '').trim().toUpperCase();
+      const presets = typeof listPortfolioArchetypePresets === 'function' ? listPortfolioArchetypePresets() : [];
+      const allowed = presets.map(p => p && p.archetypeId).filter(Boolean);
+      if (allowed.length > 0 && allowed.includes(s)) return { ok: true, value: s };
+      return { ok: false, error: `archetypeId must match a registered Portfolio OS archetype preset (${allowed.join(', ')}).` };
+    }
   };
 
   for (const [k, rawVal] of Object.entries(pol)) {
@@ -44555,10 +45501,17 @@ function _executePortfolioOsCopilotToolCore(rawToolName, rawArgs, ctx) {
       : null;
     const roboExit = typeof evaluateRoboExitConsolidationPlan === 'function'
       ? evaluateRoboExitConsolidationPlan({
+        accounts: rc.accounts,
         lots: rc.holdings,
         txns: rc.txns,
         consolidationHorizonYears: parseInt(args.consolidationHorizonYears, 10) || 3,
+        sourceHsaBalanceUsd: args.sourceHsaBalanceUsd,
+        sourceHsaWrapperFeeBps: args.sourceHsaWrapperFeeBps,
+        sourceHsaCashMinimumUsd: args.sourceHsaCashMinimumUsd,
+        combinedSolo401kBalanceUsd: args.combinedSolo401kBalanceUsd,
+        requiresMegaBackdoorAfterTax: args.requiresMegaBackdoorAfterTax,
         policyParams: rc.policyParams,
+        householdCfg: rc.householdConfig,
         asOfDate
       })
       : null;
@@ -44894,3 +45847,411 @@ function attachEngineResultEnvelope(toolName, rawObj, rc) {
     conceptIds
   });
 }
+
+function _escProposalHtml(v) {
+  return String(v === undefined || v === null ? '' : v)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+/**
+ * Extracts and validates a `PortfolioOS_AiProposal_v1` JSON envelope from raw LLM text
+ * (handling markdown code fences or surrounding explanation prose) or a plain JS object.
+ */
+function parseAiProposalEnvelope(rawInput) {
+  let obj = null;
+  if (rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput)) {
+    obj = rawInput;
+  } else {
+    const rawStr = String(rawInput === undefined || rawInput === null ? '' : rawInput).trim();
+    if (!rawStr) {
+      return { ok: false, envelope: null, errors: ['Proposal input is empty. Paste a PortfolioOS_AiProposal_v1 JSON block first.'] };
+    }
+    const candidates = [];
+    const fenceRegex = /```(?:json)?\s*([\s\S]*?)```/gi;
+    let m;
+    while ((m = fenceRegex.exec(rawStr)) !== null) {
+      if (m[1]) candidates.push(m[1].trim());
+    }
+    candidates.push(rawStr);
+    const firstBrace = rawStr.indexOf('{');
+    const lastBrace = rawStr.lastIndexOf('}');
+    if (firstBrace >= 0 && lastBrace > firstBrace) {
+      candidates.push(rawStr.slice(firstBrace, lastBrace + 1));
+    }
+    let lastParseErr = '';
+    for (const cand of candidates) {
+      try {
+        const parsed = JSON.parse(cand);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          obj = parsed;
+          if (parsed.schema === 'PortfolioOS_AiProposal_v1') break;
+        }
+      } catch (e) {
+        lastParseErr = e && e.message ? e.message : String(e);
+      }
+    }
+    if (!obj) {
+      return {
+        ok: false,
+        envelope: null,
+        errors: [`Could not parse valid JSON object from input${lastParseErr ? ` (${lastParseErr})` : ''}.`]
+      };
+    }
+  }
+
+  const contractCheck = typeof validateDomainContract === 'function'
+    ? validateDomainContract('AiProposalEnvelope', obj)
+    : {
+      valid: obj.schema === 'PortfolioOS_AiProposal_v1' &&
+        ['NORMALIZED_LOTS', 'POLICY_OR_PROFILE_UPDATE', 'GOVERNANCE_DECISION_MEMO'].includes(String(obj.proposalKind || '')) &&
+        Boolean(obj.payload && typeof obj.payload === 'object' && !Array.isArray(obj.payload)),
+      errors: []
+    };
+  if (!contractCheck.valid) {
+    return {
+      ok: false,
+      envelope: obj,
+      errors: Array.isArray(contractCheck.errors) && contractCheck.errors.length > 0
+        ? contractCheck.errors
+        : ['Proposal object failed AiProposalEnvelope contract validation.']
+    };
+  }
+  return { ok: true, envelope: obj, errors: [] };
+}
+
+function _appendGovernanceProposalAuditRow(params) {
+  const p = params || {};
+  const rc = p.rc || {};
+  const ss = p.ss || rc.ss || null;
+  const logSheet = p.logSheet || (ss ? ss.getSheetByName(CONFIG.TABS.GOVERNANCE_DECISION_LOG) : null);
+  const asOfDate = String(p.asOfDate || rc.asOfDate || new Date().toISOString().slice(0, 10)).slice(0, 10);
+  const cleanMsg = typeof maskUnredactedOperationalText === 'function'
+    ? maskUnredactedOperationalText(String(p.detailText || ''))
+    : String(p.detailText || '');
+  let logId = '';
+  if (logSheet && typeof _getNextDecisionLogRow === 'function') {
+    const nextRow = _getNextDecisionLogRow(logSheet);
+    const logIdx = Math.max(1, nextRow - 3);
+    logId = `LOG_${String(logIdx).padStart(3, '0')}`;
+    logSheet.getRange(nextRow, 1, 1, 7).setValues([[
+      logId,
+      asOfDate,
+      String(p.decisionType || 'AI_PROPOSAL_APPLIED'),
+      cleanMsg,
+      Number(p.portfolioValueUsd || 0),
+      Number(p.dollarImpactUsd || 0),
+      String(p.approvedBy || 'Human Confirmed AI Proposal')
+    ]]);
+  } else {
+    logId = `LOG_${String(p.decisionType || 'AI').replace(/[^A-Z0-9_]/gi, '')}_${asOfDate.replace(/-/g, '')}`;
+  }
+
+  if (p.undoEntry && typeof _readAiPropsStore === 'function' && typeof _writeAiPropsStore === 'function') {
+    try {
+      const sp = _readAiPropsStore({ propsStore: p.propsStore });
+      let hist = [];
+      try {
+        const parsed = JSON.parse(sp.get('AI_PROPOSAL_UNDO_HISTORY_JSON') || '[]');
+        if (Array.isArray(parsed)) hist = parsed;
+      } catch (e) { hist = []; }
+      hist.unshift(Object.assign({ logId, asOfDate, timestampIso: new Date().toISOString() }, p.undoEntry));
+      _writeAiPropsStore({ AI_PROPOSAL_UNDO_HISTORY_JSON: JSON.stringify(hist.slice(0, 10)) }, [], { propsStore: p.propsStore });
+    } catch (e) { }
+  }
+  return logId;
+}
+
+function _evaluateOrApplyAiProposal(rawInput, options, dryRun) {
+  const opts = options || {};
+  const parsed = parseAiProposalEnvelope(rawInput);
+  if (!parsed.ok) {
+    const errListHtml = parsed.errors.map(e => `<li>${_escProposalHtml(e)}</li>`).join('');
+    return {
+      ok: false,
+      valid: false,
+      dryRun,
+      proposalKind: parsed.envelope && parsed.envelope.proposalKind ? String(parsed.envelope.proposalKind) : '',
+      diffRows: [],
+      groups: [],
+      errors: parsed.errors,
+      logId: '',
+      summary: `[VALIDATION FAILED] ${parsed.errors.join(' | ')}`,
+      previewHtml: `<div style="background:#fef2f2;border:1px solid #fca5a5;border-radius:4px;padding:7px;color:#991b1b;font-size:11px;"><strong>Validation Blocked Apply:</strong><ul style="margin:4px 0 0 16px;padding:0;">${errListHtml}</ul></div>`
+    };
+  }
+
+  const env = parsed.envelope;
+  const kind = String(env.proposalKind || '');
+  const rc = _buildCopilotRuntimeContext(opts);
+  const asOfDate = String(opts.asOfDate || env.asOfDate || rc.asOfDate).slice(0, 10);
+  const rawNote = String(env.aiNote || (env.payload && env.payload.aiNote) || '').trim().slice(0, 500);
+  const safeAiNote = rawNote
+    ? (typeof maskUnredactedOperationalText === 'function' ? maskUnredactedOperationalText(rawNote) : rawNote)
+    : '';
+  const aiNoteHtml = safeAiNote
+    ? `<div style="margin-top:6px;padding:5px 7px;background:#f1f5f9;border-left:3px solid #64748b;font-size:10.5px;color:#334155;"><strong>AI&apos;s note:</strong> ${_escProposalHtml(safeAiNote)}</div>`
+    : '';
+
+  if (kind === 'NORMALIZED_LOTS') {
+    const lotRes = validateAndApplyNormalizedLotProposal(env.payload, Object.assign({}, opts, {
+      dryRun,
+      asOfDate,
+      ss: rc.ss,
+      accounts: opts.accounts || rc.accounts,
+      holdings: opts.holdings || rc.holdings
+    }));
+    if (!lotRes.ok || !lotRes.valid) {
+      const errs = Array.isArray(lotRes.errors) && lotRes.errors.length ? lotRes.errors : ['Lot proposal validation failed.'];
+      return {
+        ok: false,
+        valid: false,
+        dryRun,
+        proposalKind: kind,
+        diffRows: [],
+        groups: [],
+        errors: errs,
+        logId: '',
+        summary: lotRes.summary || `[VALIDATION FAILED] ${errs.join(' | ')}`,
+        previewHtml: `<div style="background:#fef2f2;border:1px solid #fca5a5;border-radius:4px;padding:7px;color:#991b1b;font-size:11px;"><strong>Lot Normalization Check Blocked:</strong><ul style="margin:4px 0 0 16px;padding:0;">${errs.map(e => `<li>${_escProposalHtml(e)}</li>`).join('')}</ul></div>`
+      };
+    }
+    const rowsHtml = lotRes.groups.map(g => `<tr>
+      <td style="padding:3px 5px;border-bottom:1px solid #e2e8f0;">${_escProposalHtml(g.accountId)}</td>
+      <td style="padding:3px 5px;border-bottom:1px solid #e2e8f0;font-weight:bold;">${_escProposalHtml(g.ticker)}</td>
+      <td style="padding:3px 5px;border-bottom:1px solid #e2e8f0;">${g.priorLotCount} lots (${g.priorShares} sh / $${Number(g.priorBasisUsd || 0).toFixed(2)})</td>
+      <td style="padding:3px 5px;border-bottom:1px solid #e2e8f0;color:#15803d;font-weight:bold;">${g.proposedLotCount} lots (${g.proposedShares} sh / $${Number(g.proposedBasisUsd || 0).toFixed(2)})</td>
+      <td style="padding:3px 5px;border-bottom:1px solid #e2e8f0;">${g.preserved1091dCount > 0 ? `&sect;1091(d): ${g.preserved1091dCount}` : 'Checksum OK'}${g.fifoAnomaly ? ' ⚠️ FIFO' : ''}</td>
+    </tr>`).join('');
+    const bannerColor = dryRun ? '#1d4ed8' : '#15803d';
+    const bannerBg = dryRun ? '#eff6ff' : '#f0fdf4';
+    const bannerTitle = dryRun ? '✓ Validated Normalized Lots Preview (Confirm to Write Tab 03)' : `✓ Applied Normalized Lots to Tab 03 (Log ${lotRes.logId || 'recorded'})`;
+    return {
+      ok: true,
+      valid: true,
+      dryRun,
+      proposalKind: kind,
+      diffRows: lotRes.groups,
+      groups: lotRes.groups,
+      totalProposedLots: lotRes.totalProposedLots,
+      preserved1091dCount: lotRes.preserved1091dCount,
+      errors: [],
+      logId: lotRes.logId || '',
+      summary: lotRes.summary,
+      previewHtml: `<div style="background:${bannerBg};border:1px solid ${bannerColor};border-radius:4px;padding:7px;font-size:10.5px;color:#0f172a;"><div style="font-weight:bold;color:${bannerColor};margin-bottom:4px;">${_escProposalHtml(bannerTitle)}</div><table style="width:100%;border-collapse:collapse;font-size:10px;background:#fff;"><thead><tr style="background:#f8fafc;text-align:left;"><th style="padding:3px 5px;">Account</th><th style="padding:3px 5px;">Ticker</th><th style="padding:3px 5px;">Current</th><th style="padding:3px 5px;">Proposed</th><th style="padding:3px 5px;">Checks</th></tr></thead><tbody>${rowsHtml}</tbody></table>${aiNoteHtml}</div>`
+    };
+  }
+
+  if (kind === 'POLICY_OR_PROFILE_UPDATE') {
+    const payload = env.payload || {};
+    const polIn = Object.assign({}, payload.policyUpdates && typeof payload.policyUpdates === 'object' ? payload.policyUpdates : {});
+    const hhIn = Object.assign({}, payload.householdUpdates && typeof payload.householdUpdates === 'object' ? payload.householdUpdates : {});
+    if (payload.archetypeId && hhIn.archetypeId === undefined) hhIn.archetypeId = payload.archetypeId;
+
+    const valRes = validatePolicyAndHouseholdUpdates(polIn, hhIn);
+    if (!valRes.ok) {
+      return {
+        ok: false,
+        valid: false,
+        dryRun,
+        proposalKind: kind,
+        diffRows: [],
+        groups: [],
+        errors: valRes.errors,
+        logId: '',
+        summary: `[VALIDATION FAILED] ${valRes.errors.join(' | ')}`,
+        previewHtml: `<div style="background:#fef2f2;border:1px solid #fca5a5;border-radius:4px;padding:7px;color:#991b1b;font-size:11px;"><strong>Policy / Profile Check Blocked:</strong><ul style="margin:4px 0 0 16px;padding:0;">${valRes.errors.map(e => `<li>${_escProposalHtml(e)}</li>`).join('')}</ul></div>`
+      };
+    }
+
+    const diffRows = [];
+    const prevPolicy = {};
+    const prevHousehold = {};
+    for (const [k, newVal] of Object.entries(valRes.policyUpdates)) {
+      const oldVal = rc.policyParams[k];
+      prevPolicy[k] = oldVal;
+      diffRows.push({ scope: 'Policy', key: k, oldValue: oldVal !== undefined ? oldVal : '(unset)', newValue: newVal });
+    }
+    for (const [k, newVal] of Object.entries(valRes.householdUpdates)) {
+      const oldVal = rc.householdConfig[k];
+      prevHousehold[k] = oldVal;
+      diffRows.push({ scope: 'Household', key: k, oldValue: oldVal !== undefined ? oldVal : '(unset)', newValue: newVal });
+    }
+
+    let logId = '';
+    if (!dryRun) {
+      const hhSave = Object.assign({}, valRes.householdUpdates);
+      if (valRes.policyUpdates.HSA_COVERAGE_TYPE && hhSave.hsaCoverageType === undefined) {
+        hhSave.hsaCoverageType = valRes.policyUpdates.HSA_COVERAGE_TYPE;
+      }
+      if (valRes.policyUpdates.FI_TARGET_BASE_USD !== undefined && hhSave.fiTargetBaseUsd === undefined) {
+        hhSave.fiTargetBaseUsd = valRes.policyUpdates.FI_TARGET_BASE_USD;
+      }
+      if (valRes.policyUpdates.FRACTIONAL_MAX_ORDER_USD !== undefined && hhSave.fractionalMaxOrderUsd === undefined) {
+        hhSave.fractionalMaxOrderUsd = valRes.policyUpdates.FRACTIONAL_MAX_ORDER_USD;
+      }
+      if (Object.keys(hhSave).length > 0) {
+        saveAiCopilotAndHouseholdSettings({ householdConfig: hhSave }, { propsStore: opts.propsStore, ss: rc.ss, skipPolicySync: false });
+      }
+      if (Object.keys(valRes.policyUpdates).length > 0 && rc.ss) {
+        const pSh = rc.ss.getSheetByName(CONFIG.TABS.POLICY_CONFIG);
+        if (pSh && pSh.getLastRow && pSh.getLastRow() >= 1) {
+          const lastR = pSh.getLastRow();
+          const pRows = pSh.getRange(1, 1, lastR, 2).getValues();
+          for (const [pKey, pVal] of Object.entries(valRes.policyUpdates)) {
+            const idx = pRows.findIndex(r => r && String(r[0] || '').trim() === pKey);
+            if (idx >= 0) pSh.getRange(idx + 1, 2).setValue(pVal);
+          }
+        }
+      }
+      const diffText = diffRows.map(d => `${d.scope}.${d.key}: ${d.oldValue} -> ${d.newValue}`).join('; ');
+      logId = _appendGovernanceProposalAuditRow({
+        rc,
+        ss: rc.ss,
+        logSheet: opts.logSheet,
+        propsStore: opts.propsStore,
+        asOfDate,
+        decisionType: 'AI_PROFILE_UPDATE',
+        detailText: `[IPS Interview Applied] ${diffText}${safeAiNote ? ` | Note: ${safeAiNote}` : ''}`,
+        approvedBy: 'Human Confirmed AI Setup',
+        undoEntry: {
+          proposalKind: kind,
+          previousValues: { policyParams: prevPolicy, householdConfig: prevHousehold }
+        }
+      });
+      if (rc.ss && !__POS_UNIT_TEST_ISOLATION__ && typeof autoExportLatestHouseholdSnapshotToDrive === 'function') {
+        try { autoExportLatestHouseholdSnapshotToDrive({ ss: rc.ss }); } catch (e) { }
+      }
+    }
+
+    const diffTableRows = diffRows.map(d => `<tr>
+      <td style="padding:3px 5px;border-bottom:1px solid #e2e8f0;">${_escProposalHtml(d.scope)}</td>
+      <td style="padding:3px 5px;border-bottom:1px solid #e2e8f0;font-weight:bold;">${_escProposalHtml(d.key)}</td>
+      <td style="padding:3px 5px;border-bottom:1px solid #e2e8f0;color:#64748b;">${_escProposalHtml(d.oldValue)}</td>
+      <td style="padding:3px 5px;border-bottom:1px solid #e2e8f0;color:#15803d;font-weight:bold;">${_escProposalHtml(d.newValue)}</td>
+    </tr>`).join('');
+    const bannerColor = dryRun ? '#1d4ed8' : '#15803d';
+    const bannerBg = dryRun ? '#eff6ff' : '#f0fdf4';
+    const bannerTitle = dryRun ? '✓ Validated IPS / Household Setup Diff (Confirm to Apply)' : `✓ Applied Policy & Household Updates (${logId || 'logged'})`;
+    const summaryText = `[${dryRun ? 'PREVIEW VALID' : 'APPLIED'} | POLICY_OR_PROFILE_UPDATE] ` + diffRows.map(d => `${d.key}: ${d.oldValue} -> ${d.newValue}`).join(' | ');
+    return {
+      ok: true,
+      valid: true,
+      dryRun,
+      proposalKind: kind,
+      policyUpdates: valRes.policyUpdates,
+      householdUpdates: valRes.householdUpdates,
+      diffRows,
+      groups: [],
+      errors: [],
+      logId,
+      summary: summaryText,
+      previewHtml: `<div style="background:${bannerBg};border:1px solid ${bannerColor};border-radius:4px;padding:7px;font-size:10.5px;color:#0f172a;"><div style="font-weight:bold;color:${bannerColor};margin-bottom:4px;">${_escProposalHtml(bannerTitle)}</div><table style="width:100%;border-collapse:collapse;font-size:10px;background:#fff;"><thead><tr style="background:#f8fafc;text-align:left;"><th style="padding:3px 5px;">Scope</th><th style="padding:3px 5px;">Setting</th><th style="padding:3px 5px;">Current</th><th style="padding:3px 5px;">Proposed</th></tr></thead><tbody>${diffTableRows}</tbody></table>${aiNoteHtml}</div>`
+    };
+  }
+
+  if (kind === 'GOVERNANCE_DECISION_MEMO') {
+    const payload = env.payload || {};
+    const scrubText = s => (typeof maskUnredactedOperationalText === 'function' ? maskUnredactedOperationalText(String(s || '')) : String(s || '')).trim();
+    const cleanTitle = scrubText(payload.title || '').slice(0, 140);
+    const cleanRationale = scrubText(payload.rationaleSummary || payload.rationale || '').slice(0, 600);
+    const category = String(payload.decisionCategory || 'AI_GOVERNANCE_MEMO').trim().toUpperCase().replace(/[^A-Z0-9_]/g, '_') || 'AI_GOVERNANCE_MEMO';
+    const impactUsd = payload.dollarImpactUsd !== undefined && payload.dollarImpactUsd !== '' ? Number(payload.dollarImpactUsd) : 0;
+    const errs = [];
+    if (!cleanTitle) errs.push('GOVERNANCE_DECISION_MEMO.payload.title is required.');
+    if (!cleanRationale) errs.push('GOVERNANCE_DECISION_MEMO.payload.rationaleSummary is required.');
+    if (!Number.isFinite(impactUsd) || impactUsd < 0) errs.push('GOVERNANCE_DECISION_MEMO.payload.dollarImpactUsd must be a finite number >= 0.');
+    if (errs.length > 0) {
+      return {
+        ok: false,
+        valid: false,
+        dryRun,
+        proposalKind: kind,
+        diffRows: [],
+        groups: [],
+        errors: errs,
+        logId: '',
+        summary: `[VALIDATION FAILED] ${errs.join(' | ')}`,
+        previewHtml: `<div style="background:#fef2f2;border:1px solid #fca5a5;border-radius:4px;padding:7px;color:#991b1b;font-size:11px;"><strong>Governance Memo Check Blocked:</strong><ul style="margin:4px 0 0 16px;padding:0;">${errs.map(e => `<li>${_escProposalHtml(e)}</li>`).join('')}</ul></div>`
+      };
+    }
+
+    const rawHash = String(env.snapshotHash || payload.snapshotHash || (typeof computeAuditSha256 === 'function' ? computeAuditSha256({ asOfDate, category, cleanTitle }) : '0000000000000000')).replace(/^sha256_/i, '');
+    const snapTag = 'sha256_' + rawHash.slice(0, 16);
+    const portfolioMv = Number((rc.holdings || []).reduce((s, h) => s + (parseFloat(h && h.marketValue) || 0), 0).toFixed(2));
+    const memoDetail = `[${cleanTitle}] ${cleanRationale} [Snap: ${snapTag}]`;
+    let logId = '';
+    if (!dryRun) {
+      logId = _appendGovernanceProposalAuditRow({
+        rc,
+        ss: rc.ss,
+        logSheet: opts.logSheet,
+        propsStore: opts.propsStore,
+        asOfDate,
+        decisionType: category,
+        detailText: memoDetail,
+        portfolioValueUsd: portfolioMv,
+        dollarImpactUsd: Number(impactUsd.toFixed(2)),
+        approvedBy: 'Human Confirmed AI Memo',
+        undoEntry: { proposalKind: kind, title: cleanTitle }
+      });
+    }
+    const diffRows = [
+      { scope: 'Tab 08', key: 'Category', oldValue: '(new log row)', newValue: category },
+      { scope: 'Tab 08', key: 'Title', oldValue: '', newValue: cleanTitle },
+      { scope: 'Tab 08', key: 'Impact_USD', oldValue: '', newValue: `$${Number(impactUsd).toFixed(2)}` },
+      { scope: 'Tab 08', key: 'Snapshot', oldValue: '', newValue: snapTag }
+    ];
+    const bannerColor = dryRun ? '#1d4ed8' : '#15803d';
+    const bannerBg = dryRun ? '#eff6ff' : '#f0fdf4';
+    const bannerTitle = dryRun ? '✓ Validated Decision Memo Preview (Confirm to Log in Tab 08)' : `✓ Logged Decision Memo to Tab 08 (${logId || 'recorded'})`;
+    return {
+      ok: true,
+      valid: true,
+      dryRun,
+      proposalKind: kind,
+      snapshotTag: snapTag,
+      cleanTitle,
+      cleanRationale,
+      dollarImpactUsd: Number(impactUsd.toFixed(2)),
+      diffRows,
+      groups: [],
+      errors: [],
+      logId,
+      summary: `[${dryRun ? 'PREVIEW VALID' : 'APPLIED'} | ${category}] ${cleanTitle} (${snapTag}) — ${cleanRationale}`,
+      previewHtml: `<div style="background:${bannerBg};border:1px solid ${bannerColor};border-radius:4px;padding:7px;font-size:10.5px;color:#0f172a;"><div style="font-weight:bold;color:${bannerColor};margin-bottom:4px;">${_escProposalHtml(bannerTitle)}</div><div><strong>${_escProposalHtml(category)}:</strong> ${_escProposalHtml(cleanTitle)} &bull; Impact: $${Number(impactUsd).toFixed(2)} &bull; <code>${_escProposalHtml(snapTag)}</code></div><div style="margin-top:4px;background:#fff;padding:5px;border:1px solid #e2e8f0;border-radius:3px;">${_escProposalHtml(cleanRationale)}</div>${aiNoteHtml}</div>`
+    };
+  }
+
+  return {
+    ok: false,
+    valid: false,
+    dryRun,
+    proposalKind: kind,
+    diffRows: [],
+    groups: [],
+    errors: [`Unsupported proposalKind: ${kind}`],
+    logId: '',
+    summary: `[VALIDATION FAILED] Unsupported proposalKind: ${kind}`,
+    previewHtml: ''
+  };
+}
+
+/**
+ * Dry-run parses, validates, and renders a deterministic Old -> New diff preview for any
+ * `PortfolioOS_AiProposal_v1` payload (NORMALIZED_LOTS, POLICY_OR_PROFILE_UPDATE, GOVERNANCE_DECISION_MEMO).
+ */
+function previewValidatedAiProposal(rawInput, options) {
+  return _evaluateOrApplyAiProposal(rawInput, options, true);
+}
+
+/**
+ * Applies a human-confirmed `PortfolioOS_AiProposal_v1` payload after re-running every
+ * deterministic gate and logging to `08_Governance_&_Decision_Log` (Cols A:G).
+ */
+function applyValidatedAiProposal(rawInput, options) {
+  return _evaluateOrApplyAiProposal(rawInput, options, false);
+}
+

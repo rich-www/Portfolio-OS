@@ -163,6 +163,15 @@ export interface BrokerExecutionSpec {
   humanApprovalRequired: boolean;
 }
 
+export interface AiProposalEnvelope {
+  schema: 'PortfolioOS_AiProposal_v1';
+  proposalKind: 'NORMALIZED_LOTS' | 'POLICY_OR_PROFILE_UPDATE' | 'GOVERNANCE_DECISION_MEMO';
+  asOfDate?: string;
+  snapshotHash?: string;
+  aiNote?: string;
+  payload: Record<string, unknown>;
+}
+
 export type DomainEntityType =
   | 'Household'
   | 'Account'
@@ -176,7 +185,8 @@ export type DomainEntityType =
   | 'PlannerResult'
   | 'HouseholdSnapshot'
   | 'EngineResult'
-  | 'BrokerExecutionSpec';
+  | 'BrokerExecutionSpec'
+  | 'AiProposalEnvelope';
 
 export interface DomainContractValidationResult {
   valid: boolean;

@@ -95,7 +95,7 @@ $schemaPath = Join-Path $root 'schemas\domain_contracts.schema.json'
 if (-not (Test-Path $schemaPath)) { throw "OSS-07 Gate failed: missing schemas/domain_contracts.schema.json" }
 $schemaObj = Get-Content -Raw -Encoding UTF8 -Path $schemaPath | ConvertFrom-Json
 if ($schemaObj.'$schema' -notmatch '2020-12') { throw "OSS-07 Gate failed: domain_contracts.schema.json must use Draft 2020-12" }
-$reqDefs = @('Household','Account','Lot','Txn','Price','PolicyParams','TaxPack','Ticket','TicketBundle','PlannerResult','HouseholdSnapshot','EngineResult','BrokerExecutionSpec')
+$reqDefs = @('Household', 'Account', 'Lot', 'Txn', 'Price', 'PolicyParams', 'TaxPack', 'Ticket', 'TicketBundle', 'PlannerResult', 'HouseholdSnapshot', 'EngineResult', 'BrokerExecutionSpec', 'AiProposalEnvelope')
 foreach ($d in $reqDefs) {
   if (-not $schemaObj.'$defs'.$d) { throw "OSS-07 Gate failed: missing `$defs.$d in domain_contracts.schema.json" }
 }

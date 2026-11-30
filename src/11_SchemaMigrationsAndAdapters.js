@@ -2076,7 +2076,8 @@ const DOMAIN_CONTRACT_REQUIRED_KEYS = Object.freeze({
   PlannerResult: ['status', 'summary'],
   HouseholdSnapshot: ['contractVersion', 'schema', 'asOf', 'exportedAt', 'snapshotHash', 'privacyMode', 'household', 'accounts', 'conductor', 'holdingsSummary'],
   EngineResult: ['contractType', 'engine', 'engineVersion', 'asOf', 'status', 'facts', 'ruleTrail', 'conceptIds'],
-  BrokerExecutionSpec: ['specVersion', 'custodian', 'accountId', 'symbol', 'action', 'quantity', 'orderType', 'limitPrice', 'ticketSha256', 'humanApprovalRequired']
+  BrokerExecutionSpec: ['specVersion', 'custodian', 'accountId', 'symbol', 'action', 'quantity', 'orderType', 'limitPrice', 'ticketSha256', 'humanApprovalRequired'],
+  AiProposalEnvelope: ['schema', 'proposalKind', 'payload']
 });
 
 /**
@@ -2132,6 +2133,17 @@ function validateDomainContract(entityType, value) {
     if (value.quantity !== undefined && !Number.isFinite(Number(value.quantity))) errors.push('BrokerExecutionSpec.quantity must be finite numeric');
     if (value.limitPrice !== undefined && !Number.isFinite(Number(value.limitPrice))) errors.push('BrokerExecutionSpec.limitPrice must be finite numeric');
     if (value.humanApprovalRequired !== true) errors.push('BrokerExecutionSpec.humanApprovalRequired must be strict true');
+  }
+  if (entityType === 'AiProposalEnvelope') {
+    if (value.schema !== 'PortfolioOS_AiProposal_v1') {
+      errors.push('AiProposalEnvelope.schema must equal "PortfolioOS_AiProposal_v1"');
+    }
+    if (!['NORMALIZED_LOTS', 'POLICY_OR_PROFILE_UPDATE', 'GOVERNANCE_DECISION_MEMO'].includes(String(value.proposalKind || ''))) {
+      errors.push('AiProposalEnvelope.proposalKind must be NORMALIZED_LOTS, POLICY_OR_PROFILE_UPDATE, or GOVERNANCE_DECISION_MEMO');
+    }
+    if (!value.payload || typeof value.payload !== 'object' || Array.isArray(value.payload)) {
+      errors.push('AiProposalEnvelope.payload must be a non-null plain object');
+    }
   }
   return {
     valid: errors.length === 0,

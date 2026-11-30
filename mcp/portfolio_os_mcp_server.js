@@ -318,6 +318,20 @@ function createPortfolioOsMcpHandler(opts) {
       name: 'stage_with_broker_mcp',
       description: 'Dual-MCP Brain + Hands workflow: pull deterministic Portfolio OS tickets and stage human-approved Limit orders on a connected broker MCP.',
       arguments: [{ name: 'waveNumber', description: 'Optional staged wave number (defaults to next due wave)', required: false }]
+    },
+    {
+      name: 'normalize_custodian_statement',
+      description: 'Convert any Vanguard, IBKR, E*Trade, Merrill, or PDF tax-lot statement into a checksum-verified PortfolioOS_AiProposal_v1 (NORMALIZED_LOTS) JSON block.',
+      arguments: [
+        { name: 'custodian', description: 'Optional custodian name (e.g. Vanguard, IBKR)', required: false },
+        { name: 'accountId', description: 'Optional registered Account ID (or ACCT-* alias)', required: false },
+        { name: 'ticker', description: 'Optional primary ETF/stock ticker symbol', required: false }
+      ]
+    },
+    {
+      name: 'guided_ips_setup_interview',
+      description: 'Conduct a plain-English IPS & Household setup interview and emit a PortfolioOS_AiProposal_v1 (POLICY_OR_PROFILE_UPDATE) JSON diff for Google Sheets confirmation.',
+      arguments: [{ name: 'goalSummary', description: 'Optional summary of household goals or upcoming life changes', required: false }]
     }
   ];
 
@@ -402,6 +416,18 @@ function createPortfolioOsMcpHandler(opts) {
     } else if (name === 'stage_with_broker_mcp') {
       const waveNote = a.waveNumber ? ` (Wave ${parseInt(a.waveNumber, 10)})` : '';
       text = `Dual-MCP Brain + Hands workflow${waveNote}: Portfolio OS MCP is the deterministic household brain; any connected Brokerage MCP (e.g., Schwab MCP / SnapTrade) is strictly the execution hands.\n1) Call \`get_today\` and \`preview_staged_waves\` / \`preview_buy_tickets\` on \`portfolio-os\` first and inspect \`brokerExecutionSpec[]\`. NEVER recalculate IPS weights or override \`RESOLVE_BLOCKER_FIRST\`, \`CRITICAL_WASH_BLOCK\`, or \`PHASE4_BLACKOUT\`.\n2) Only for approved specs with a valid \`ticketSha256\` and \`humanApprovalRequired: true\`, query live Bid/Ask quotes on the Brokerage MCP to verify the spread fits Portfolio OS's \`maxBidAskSpreadUsd\` collar.\n3) Stage \`LIMIT\` orders (\`DAY\`, \`SPECIFIC_LOT\` on sells; NEVER automate cash transfers) requiring explicit human confirmation inside the broker UI before submission.`;
+    } else if (name === 'normalize_custodian_statement') {
+      const custHint = a.custodian ? ` from ${String(a.custodian).trim()}` : '';
+      const tkrHint = a.ticker ? ` for ticker ${String(a.ticker).trim().toUpperCase()}` : '';
+      const acctTarget = a.accountId
+        ? (privacyMode === 'FULL_HOUSEHOLD'
+          ? String(a.accountId).trim()
+          : String(realToPseudoMap[String(a.accountId).trim()] || a.accountId).trim())
+        : 'my matching registered accountId';
+      text = `Read \`portfolio-os://household/snapshot\` first to inspect registered accounts and any existing \`§ 1091(d)\` tax lots. Then normalize the custodian lot table I provide${custHint}${tkrHint} (${acctTarget}) into ONE fenced \`json\` block conforming strictly to \`PortfolioOS_AiProposal_v1\` (\`proposalKind: "NORMALIZED_LOTS"\`) with \`statementTotalShares\`, \`statementTotalCostBasisUsd\`, and \`lots: [{ acquisitionDate, shares, costBasisUsd }]\` so Google Sheets \`⚡ Today -> Apply Validated AI Proposal\` can verify exact checksums before updating \`03_Holdings_&_Lots\`.`;
+    } else if (name === 'guided_ips_setup_interview') {
+      const goalClause = a.goalSummary ? ` Starting context: "${String(a.goalSummary).trim()}".` : '';
+      text = `Read \`portfolio-os://policy/ips-config\` and call \`check_contribution_eligibility\`. Interview me in plain, friendly English across 4 steps (filing status & state, target archetype preset, annual spending / FI target / outside net worth, and HSA coverage / \`FRACTIONAL_MAX_ORDER_USD\` cap).${goalClause} Then emit ONE fenced \`json\` block conforming strictly to \`PortfolioOS_AiProposal_v1\` (\`proposalKind: "POLICY_OR_PROFILE_UPDATE"\`, \`payload: { policyUpdates, householdUpdates }\`) so I can preview the exact Old -> New diff table and confirm in Google Sheets.`;
     }
     const cleanText = privacyMode === 'CLIFF_PRESERVING' && typeof sandbox.scrubRawAccountNumbersInText === 'function'
       ? sandbox.scrubRawAccountNumbersInText(text)

@@ -268,7 +268,15 @@ function runAllAcceptanceTests(headless) {
       _runIsolatedTest('T241', 'Wave B: LLM-13 Multi-Variable Tax-Cliff Trade-Off Grid (2026/2027 & 2028 Fail-Closed)', _testT241_Llm13TaxCliffTradeoffGridEngine),
       _runIsolatedTest('T242', 'Wave B: LLM-15 Deterministic Drawdown Coaching Mode, Today Banner & DRAWDOWN_COACH Prompt', _testT242_Llm15DrawdownCoachingModeAndCockpitUi),
       _runIsolatedTest('T243', 'Wave B: CLIFF_PRESERVING Zero-PII & Schema Validation on Trade-Off Grid + BrokerExecutionSpec', _testT243_WaveBCliffPreservingPrivacyAudit),
-      _runIsolatedTest('T244', 'v3.18.0 Wave B Release Gate (244 Core + 12 Ingestion = 256 Tests, 15 Tools & 13 Contracts)', _testT244_V3180WaveBReleaseGate)
+      _runIsolatedTest('T244', 'v3.18.0 Wave B Release Gate (244 Core + 12 Ingestion = 256 Tests, 15 Tools & 13 Contracts)', _testT244_V3180WaveBReleaseGate),
+      _runIsolatedTest('T245', 'Wave C: Domain Contract #14 (AiProposalEnvelope) & Markdown Code-Fence Parser', _testT245_AiProposalEnvelopeContractAndParser),
+      _runIsolatedTest('T246', 'Wave C: LLM-12 Universal Lot Proposal Validator, Checksum Gate, ACCT-* Translation & § 1091(d) Apply', _testT246_Llm12NormalizedLotsValidatorChecksumAndApply),
+      _runIsolatedTest('T247', 'Wave C: LLM-14 Guided IPS / Profile Update Diff Preview, Allowlist Gate & Undo History Log', _testT247_Llm14GuidedIpsProfileDiffAndApply),
+      _runIsolatedTest('T248', 'Wave C: Governance Decision Memo Proposal Preview, Secret Redaction & Tab 08 Append', _testT248_GovernanceDecisionMemoRedactionAndAppend),
+      _runIsolatedTest('T249', 'Wave C: Consolidation Guardrails (Fractional-ACATS Wash Trap, HSA Fee/Cash Drag & Solo 401k 5500-EZ)', _testT249_FractionalAcatsHsaAndSolo401kGuardrails),
+      _runIsolatedTest('T250', 'Wave C: NORMALIZE_STATEMENT & IPS_INTERVIEW Prompt Modes (Zero-PII) + Proposal Drawer UI', _testT250_NormalizeAndInterviewPromptsAndDrawerUi),
+      _runIsolatedTest('T251', 'Wave C: MCP 6-Prompt Parity & Zero-PII Scrubbing (normalize_custodian_statement & guided_ips_setup_interview)', _testT251_McpSixPromptParityAndPrivacy),
+      _runIsolatedTest('T252', 'v3.19.0 Wave C Release Gate (252 Core + 12 Ingestion = 264 Tests, 15 Tools & 14 Contracts)', _testT252_V3190WaveCReleaseGate)
     ];
   } finally {
     __POS_UNIT_TEST_ISOLATION__ = false;
@@ -7037,8 +7045,8 @@ function _testT177_Feat23ConcentratedPositionUnwindAndStepUpHold() {
 
 function _testT178_Oss07TypedDomainContractsAndCoreRuntime() {
   const keys = Object.keys(DOMAIN_CONTRACT_REQUIRED_KEYS);
-  const reqContracts = ['Household', 'Account', 'Lot', 'Txn', 'Price', 'PolicyParams', 'TaxPack', 'Ticket', 'TicketBundle', 'PlannerResult', 'HouseholdSnapshot', 'EngineResult', 'BrokerExecutionSpec'];
-  const all13Present = reqContracts.every(k => keys.includes(k));
+  const reqContracts = ['Household', 'Account', 'Lot', 'Txn', 'Price', 'PolicyParams', 'TaxPack', 'Ticket', 'TicketBundle', 'PlannerResult', 'HouseholdSnapshot', 'EngineResult', 'BrokerExecutionSpec', 'AiProposalEnvelope'];
+  const all14Present = reqContracts.every(k => keys.includes(k));
 
   const validAcct = validateDomainContract('Account', { accountId: 'ACCT-TAX-01', accountType: 'Taxable' });
   const badLot = validateDomainContract('Lot', { accountId: 'ACCT-TAX-01', ticker: 'VTI', shares: 'NAN' });
@@ -7047,8 +7055,8 @@ function _testT178_Oss07TypedDomainContractsAndCoreRuntime() {
   const bundle = rt.generateTickets({ asOfDate: '2026-12-17', depositAmount: 3500 });
   const golden = evaluateArchetypeGoldenScenario({ asOfDate: '2026-12-17', depositAmount: 3500 });
 
-  const passed = all13Present &&
-    keys.length === 13 &&
+  const passed = all14Present &&
+    keys.length === 14 &&
     validAcct.valid === true &&
     badLot.valid === false &&
     badLot.errors.length >= 2 &&
@@ -9793,27 +9801,6 @@ function _testT239_BrokerExecutionSpecDualMcpContract() {
     txns: [],
     prices: CONFIG.REFERENCE_PRICES
   });
-  const buySpecs = Array.isArray(buyRes.brokerExecutionSpec) ? buyRes.brokerExecutionSpec : [];
-  const buyValid = buySpecs.length >= 1 && buySpecs.every(sp => validateDomainContract('BrokerExecutionSpec', sp).valid && sp.orderType === 'LIMIT' && sp.taxLotMethod === 'SPECIFIC_LOT' && sp.humanApprovalRequired === true && sp.ticketSha256);
-  const waveSpecs = Array.isArray(waveRes.brokerExecutionSpec) ? waveRes.brokerExecutionSpec : [];
-  const waveValid = waveSpecs.every(sp => validateDomainContract('BrokerExecutionSpec', sp).valid && sp.humanApprovalRequired === true);
-
-  const passed = buyValid && waveValid;
-  return {
-    id: 'T239',
-    name: 'Wave B: Dual-MCP Brain+Hands BrokerExecutionSpec Contract (Tickets & Waves)',
-    passed,
-    expected: 'BuySpecs>=1(Valid+LIMIT+SPECIFIC_LOT+HumanApproval)=true, WaveSpecsValid=true',
-    actual: `BuySpecs=${buySpecs.length}(Valid=${buyValid}), WaveSpecs=${waveSpecs.length}(Valid=${waveValid})`
-  };
-}
-
-function _testT240_PortfolioHygieneAuditFeeOverlapSweep() {
-  const holdings = [
-    _mockHolding('ACCT-TAX-02', 'Taxable', 'AVDV', 'EQ_INTL_SCV', 35000, 30000, 400),
-    _mockHolding('ACCT-TAX-01', 'Taxable', 'VTI', 'EQ_US_CORE', 60000, 50000, 400),
-    _mockHolding('ACCT-TAX-02', 'Taxable', 'ITOT', 'EQ_US_CORE', 20000, 18000, 400),
-    Object.assign(_mockHolding('ACCT-TRAD-01', 'Tax-Deferred', 'LEGACY_MF_HIGH_ER', 'EX_LEGACY', 40000, 30000, 800), { expenseRatio: 0.0075 }),
     Object.assign(_mockHolding('ACCT-TAX-01', 'Taxable', 'CASH_CONTRIB', 'CASH_CONTRIB', 5000, 5000, 20), { sweepYieldPct: 0.0001 })
   ];
   const audit = evaluatePortfolioHygieneAudit({ accounts: CONFIG.DEFAULT_ACCOUNTS, holdings, txns: [], policyParams: {} });
@@ -9953,7 +9940,7 @@ function _testT244_V3180WaveBReleaseGate() {
   const lib = typeof getConceptLibrary === 'function' ? getConceptLibrary() : null;
   const passed = isSemverAtLeast(CONFIG.VERSION, '3.18.0') &&
     getPortfolioOsEngineRegistry().length === 15 &&
-    Object.keys(DOMAIN_CONTRACT_REQUIRED_KEYS).length === 13 &&
+    Object.keys(DOMAIN_CONTRACT_REQUIRED_KEYS).length >= 13 &&
     Boolean(lib && lib.count >= 40) &&
     typeof resolveEffectiveFractionalSupport === 'function' &&
     typeof buildBrokerExecutionSpecs === 'function' &&
@@ -9968,6 +9955,322 @@ function _testT244_V3180WaveBReleaseGate() {
     passed,
     expected: 'VERSION>=3.18.0, Tools=15, Contracts=13, Concepts>=40, WaveBFnsLoaded=true',
     actual: `v${CONFIG.VERSION}, Tools=${getPortfolioOsEngineRegistry().length}, Contracts=${Object.keys(DOMAIN_CONTRACT_REQUIRED_KEYS).length}, Concepts=${lib ? lib.count : 0}`
+  };
+}
+
+function _testT245_AiProposalEnvelopeContractAndParser() {
+  const validObj = {
+    schema: 'PortfolioOS_AiProposal_v1',
+    proposalKind: 'GOVERNANCE_DECISION_MEMO',
+    asOfDate: '2026-11-30',
+    aiNote: 'Sample note',
+    payload: { title: 'Test Memo', rationaleSummary: 'Aligned with IPS.' }
+  };
+  const contractOk = validateDomainContract('AiProposalEnvelope', validObj);
+  const fenced = 'Here is your normalized JSON:\n```json\n' + JSON.stringify(validObj, null, 2) + '\n```\nPlease review.';
+  const parsedOk = parseAiProposalEnvelope(fenced);
+  const wrongSchema = parseAiProposalEnvelope({ schema: 'Other_v1', proposalKind: 'GOVERNANCE_DECISION_MEMO', payload: {} });
+  const badKind = parseAiProposalEnvelope({ schema: 'PortfolioOS_AiProposal_v1', proposalKind: 'EXECUTE_MARKET_ORDER', payload: {} });
+
+  const passed = contractOk.valid === true &&
+    parsedOk.ok === true &&
+    parsedOk.envelope.proposalKind === 'GOVERNANCE_DECISION_MEMO' &&
+    wrongSchema.ok === false &&
+    badKind.ok === false;
+  return {
+    id: 'T245',
+    name: 'Wave C: Domain Contract #14 (AiProposalEnvelope) & Markdown Code-Fence Parser',
+    passed,
+    expected: 'ContractValid=true, FencedParseOk=true, WrongSchemaFail=true, BadKindFail=true',
+    actual: `Contract=${contractOk.valid}, Fenced=${parsedOk.ok}, WrongSchema=${wrongSchema.ok}, BadKind=${badKind.ok}`
+  };
+}
+
+function _testT246_Llm12NormalizedLotsValidatorChecksumAndApply() {
+  const realId = 'VG' + '-BRK-' + '01';
+  const accts = [{
+    accountId: realId, accountName: 'Vanguard Joint Taxable', custodian: 'Vanguard',
+    accountNumber: '...' + '0091', owner: 'Rich', taxBucket: 'Taxable', phase0Cleared: true
+  }];
+  // Existing holding row with § 1091(d) adjustments in Cols U:W (cols 21..23)
+  const hInit = [
+    ['Tab 03'], ['Sub'],
+    ['Lot_ID', 'Account_ID', 'Tax_Bucket', 'Ticker', 'Slot_ID', 'Shares', 'Price', 'MV', 'Basis', 'CPS', 'Acq_Date', 'Days', 'Term', 'GL$', 'GL%', 'TLH', 'Action', 'Source', 'Status', 'Updated', 'Unadj', 'WashAdj', 'Tacked']
+  ];
+  const r4 = new Array(23).fill('');
+  r4[0] = realId + '_VTI_20250115_L1'; r4[1] = realId; r4[2] = 'Taxable'; r4[3] = 'VTI';
+  r4[4] = 'EQ_US_CORE'; r4[5] = 10; r4[8] = 2800; r4[10] = '2025-01-15';
+  r4[17] = CONFIG.INGESTION.LOT_SOURCES.CUSTODIAN_CSV;
+  r4[20] = 2650; r4[21] = 150; r4[22] = '2024-12-01';
+  hInit.push(r4);
+  const hSheet = _mkFullMockSheet(hInit);
+  const logSheet = _mkFullMockSheet([['Tab 08'], ['Sub'], ['Log_ID', 'Date', 'Type', 'Detail', 'PortVal', 'Impact', 'ApprovedBy']]);
+  const fakeSs = {
+    getSheetByName: (n) => (n === CONFIG.TABS.HOLDINGS_LOTS ? hSheet : (n === CONFIG.TABS.GOVERNANCE_DECISION_LOG ? logSheet : null))
+  };
+
+  // CLIFF_PRESERVING LLM outputs ACCT-TAX-01 -> local resolver translates to VG-BRK-01
+  const goodProposal = {
+    schema: 'PortfolioOS_AiProposal_v1',
+    proposalKind: 'NORMALIZED_LOTS',
+    asOfDate: '2026-11-30',
+    aiNote: 'Parsed Vanguard brokerage lot PDF statement.',
+    payload: {
+      custodian: 'VANGUARD',
+      accountId: 'ACCT-TAX-01',
+      ticker: 'VTI',
+      statementTotalShares: 25,
+      statementTotalCostBasisUsd: 7300,
+      lots: [
+        { acquisitionDate: '2025-01-15', shares: 10, costBasisUsd: 2800 },
+        { acquisitionDate: '2026-06-10', shares: 15, costBasisUsd: 4500 }
+      ]
+    }
+  };
+  const badShareSum = JSON.parse(JSON.stringify(goodProposal));
+  badShareSum.payload.statementTotalShares = 30;
+  const futureDate = JSON.parse(JSON.stringify(goodProposal));
+  futureDate.payload.lots[1].acquisitionDate = '2028-01-01';
+
+  const propsStore = {};
+  const failShare = previewValidatedAiProposal(badShareSum, { ss: fakeSs, accounts: accts, asOfDate: '2026-11-30', propsStore });
+  const failDate = previewValidatedAiProposal(futureDate, { ss: fakeSs, accounts: accts, asOfDate: '2026-11-30', propsStore });
+  const prevOk = previewValidatedAiProposal(goodProposal, { ss: fakeSs, accounts: accts, asOfDate: '2026-11-30', propsStore });
+  const appOk = applyValidatedAiProposal(goodProposal, { ss: fakeSs, accounts: accts, asOfDate: '2026-11-30', propsStore });
+
+  const hRowsAfter = hSheet.getDataRange().getValues();
+  const preservedWash = hRowsAfter.find(r => r[1] === realId && r[3] === 'VTI' && Number(r[5]) === 10 && Number(r[21]) === 150 && r[22] === '2024-12-01');
+  const logRow4 = logSheet.getDataRange().getValues()[3] || [];
+
+  const passed = failShare.valid === false &&
+    failDate.valid === false &&
+    prevOk.valid === true &&
+    prevOk.groups[0].accountId === realId &&
+    appOk.ok === true &&
+    appOk.preserved1091dCount === 1 &&
+    Boolean(preservedWash) &&
+    logRow4[2] === 'AI_NORMALIZED_LOTS';
+  return {
+    id: 'T246',
+    name: 'Wave C: LLM-12 Universal Lot Proposal Validator, Checksum Gate, ACCT-* Translation & § 1091(d) Apply',
+    passed,
+    expected: 'FailShare=false, FailDate=false, Preview=true(RealAcct), Apply=true(Preserved1091d=1, Tab08Logged)',
+    actual: `FailSh=${failShare.valid}, FailDt=${failDate.valid}, Prev=${prevOk.valid}, Apply=${appOk.ok}(1091d=${appOk.preserved1091dCount}), Log=${logRow4[2]}`
+  };
+}
+
+function _testT247_Llm14GuidedIpsProfileDiffAndApply() {
+  const polSheet = _mkFullMockSheet([
+    ['Tab 01'], ['Sub'], ['Header'], ['Desc'],
+    ['PHASE4_ACTIVE', false],
+    ['LTCG_ANNUAL_BUDGET', 26600],
+    ['FI_TARGET_BASE_USD', 2500000],
+    ['HSA_COVERAGE_TYPE', 'UNKNOWN']
+  ]);
+  const logSheet = _mkFullMockSheet([['Tab 08'], ['Sub'], ['Log_ID', 'Date', 'Type', 'Detail', 'PortVal', 'Impact', 'ApprovedBy']]);
+  const fakeSs = {
+    getSheetByName: (n) => (n === CONFIG.TABS.POLICY_CONFIG ? polSheet : (n === CONFIG.TABS.GOVERNANCE_DECISION_LOG ? logSheet : null))
+  };
+  const propsStore = {
+    LOCAL_HOUSEHOLD_JSON: JSON.stringify({
+      householdConfig: { filingStatus: 'single', stateOfResidence: 'CA', fiTargetBaseUsd: 2500000 }
+    })
+  };
+  const disallowedProposal = {
+    schema: 'PortfolioOS_AiProposal_v1',
+    proposalKind: 'POLICY_OR_PROFILE_UPDATE',
+    payload: { policyUpdates: { SIMPLEFIN_ACCESS_URL: 'https://evil.example' } }
+  };
+  const validProposal = {
+    schema: 'PortfolioOS_AiProposal_v1',
+    proposalKind: 'POLICY_OR_PROFILE_UPDATE',
+    asOfDate: '2026-11-30',
+    aiNote: 'Updated profile from guided IPS interview.',
+    payload: {
+      policyUpdates: { LTCG_ANNUAL_BUDGET: 35000, HSA_COVERAGE_TYPE: 'QUALIFIED_FAMILY', FRACTIONAL_MAX_ORDER_USD: 5000 },
+      householdUpdates: { filingStatus: 'mfj', stateOfResidence: 'FL', fiTargetBaseUsd: 3000000, archetypeId: 'BOGLEHEAD_3_FUND' }
+    }
+  };
+
+  const blocked = previewValidatedAiProposal(disallowedProposal, { ss: fakeSs, propsStore });
+  const prev = previewValidatedAiProposal(validProposal, { ss: fakeSs, propsStore });
+  const applied = applyValidatedAiProposal(validProposal, { ss: fakeSs, propsStore });
+  const savedLocal = JSON.parse(propsStore.LOCAL_HOUSEHOLD_JSON || '{}');
+  const polBudgetCell = polSheet.getRange(6, 2).getValue();
+  const undoHist = JSON.parse(propsStore.AI_PROPOSAL_UNDO_HISTORY_JSON || '[]');
+  const logRow4 = logSheet.getDataRange().getValues()[3] || [];
+
+  const passed = blocked.valid === false &&
+    prev.valid === true &&
+    prev.diffRows.length === 7 &&
+    prev.previewHtml.includes("AI&apos;s note:") &&
+    applied.ok === true &&
+    savedLocal.householdConfig.filingStatus === 'mfj' &&
+    savedLocal.householdConfig.archetypeId === 'BOGLEHEAD_3_FUND' &&
+    Number(polBudgetCell) === 35000 &&
+    logRow4[2] === 'AI_PROFILE_UPDATE' &&
+    undoHist.length === 1 &&
+    undoHist[0].previousValues && undoHist[0].previousValues.householdConfig.filingStatus === 'single';
+  return {
+    id: 'T247',
+    name: 'Wave C: LLM-14 Guided IPS / Profile Update Diff Preview, Allowlist Gate & Undo History Log',
+    passed,
+    expected: 'Blocked=false, DiffRows=7, SavedMFJ+BOGLEHEAD, PolColB=35000, Tab08Logged+UndoHist=1',
+    actual: `Blocked=${blocked.valid}, Diffs=${prev.diffRows.length}, HH=${savedLocal.householdConfig.filingStatus}/${savedLocal.householdConfig.archetypeId}, Pol=${polBudgetCell}, Undo=${undoHist.length}`
+  };
+}
+
+function _testT248_GovernanceDecisionMemoRedactionAndAppend() {
+  const logSheet = _mkFullMockSheet([
+    ['Tab 08'], ['Sub'], ['Log_ID', 'Date', 'Type', 'Detail', 'PortVal', 'Impact', 'ApprovedBy'],
+    ['', '', '', '', '', '', '', '', 'Scorecard Col I']
+  ]);
+  const fakeSs = { getSheetByName: (n) => (n === CONFIG.TABS.GOVERNANCE_DECISION_LOG ? logSheet : null) };
+  const propsStore = {};
+  const memoProposal = {
+    schema: 'PortfolioOS_AiProposal_v1',
+    proposalKind: 'GOVERNANCE_DECISION_MEMO',
+    asOfDate: '2026-11-30',
+    payload: {
+      decisionCategory: 'TAX_HARVEST_POLICY',
+      title: 'Hold underwater VEA slice until after 30d ACATS window',
+      dollarImpactUsd: 1250,
+      rationaleSummary: 'Avoided wash sale with test key ' + ('sk-' + 'ant-api03-MEMOSECRET987654')
+    }
+  };
+  const prev = previewValidatedAiProposal(memoProposal, { ss: fakeSs, propsStore });
+  const app = applyValidatedAiProposal(memoProposal, { ss: fakeSs, propsStore });
+  const secScan = scanForHardSecrets(JSON.stringify(app));
+  const row4 = logSheet.getDataRange().getValues()[3] || [];
+
+  const passed = prev.valid === true &&
+    app.ok === true &&
+    secScan.clean === true &&
+    !JSON.stringify(app).includes('MEMOSECRET987654') &&
+    app.cleanRationale.includes('[REDACTED_API_KEY]') &&
+    /^sha256_[0-9a-f]{16}$/.test(app.snapshotTag) &&
+    row4[8] === 'Scorecard Col I' &&
+    row4[2] === 'TAX_HARVEST_POLICY';
+  return {
+    id: 'T248',
+    name: 'Wave C: Governance Decision Memo Proposal Preview, Secret Redaction & Tab 08 Append',
+    passed,
+    expected: 'Valid=true, SecretScrubbed=true, Sha256Prefixed=true, ColIScorecardUntouched=true, Logged=true',
+    actual: `Prev=${prev.valid}, App=${app.ok}, Clean=${secScan.clean}, Tag=${app.snapshotTag}, LogType=${row4[2]}`
+  };
+}
+
+function _testT249_FractionalAcatsHsaAndSolo401kGuardrails() {
+  const plan = evaluateRoboExitConsolidationPlan({
+    roboName: 'Legacy Robo',
+    asOfDate: '2026-11-30',
+    lots: [
+      { accountId: 'ACCT-TAX-01', taxBucket: 'Taxable', ticker: 'VTI', shares: 10.425, marketValue: 3127.50, costBasis: 3400.00, daysHeld: 200 },
+      { accountId: 'ACCT-TAX-01', taxBucket: 'Taxable', ticker: 'VXUS', shares: 20.000, marketValue: 1300.00, costBasis: 1100.00, daysHeld: 500 }
+    ],
+    sourceHsaBalanceUsd: 40000,
+    sourceHsaWrapperFeeBps: 35,
+    sourceHsaCashMinimumUsd: 2000,
+    combinedSolo401kBalanceUsd: 280000,
+    hasSolo401k: true,
+    requiresMegaBackdoorAfterTax: true,
+    targetSupportsAfterTaxMegaBackdoor: false
+  });
+  const frac = plan.acatsFractionalAudit;
+  const hsa = plan.hsaConsolidationAudit;
+  const solo = plan.solo401kPlanDocAudit;
+
+  const passed = frac.fractionalPositionCount === 1 &&
+    frac.underwaterWashTrapCount === 1 &&
+    frac.totalEstimatedCashInLieuUsd > 120 &&
+    frac.totalFractionalNetGlUsd < -10 &&
+    hsa.recommendation === 'KEEP_STANDALONE_ZERO_FEE_FIDELITY_HSA' &&
+    hsa.totalAnnualHsaDragUsd === 270 &&
+    solo.form5500EzRequired === true &&
+    solo.caveats.some(c => c.includes('Mega-Backdoor')) &&
+    solo.caveats.some(c => c.includes('5500-EZ')) &&
+    plan.zeroPiiClean === true;
+  return {
+    id: 'T249',
+    name: 'Wave C: Consolidation Guardrails (Fractional-ACATS Wash Trap, HSA Fee/Cash Drag & Solo 401k 5500-EZ)',
+    passed,
+    expected: 'FracTraps=1, CashInLieu>120, HSA=KEEP_STANDALONE($270/yr), 5500EZ=true, ZeroPII=true',
+    actual: `FracTraps=${frac.underwaterWashTrapCount}, CIL=$${frac.totalEstimatedCashInLieuUsd}, HSA=${hsa.recommendation}($${hsa.totalAnnualHsaDragUsd}), 5500EZ=${solo.form5500EzRequired}`
+  };
+}
+
+function _testT250_NormalizeAndInterviewPromptsAndDrawerUi() {
+  const realId = 'SCHW' + '-BRK-' + '19';
+  const accts = [{ accountId: realId, accountName: 'Schwab Joint', custodian: 'Schwab', accountNumber: '...' + '0019', owner: 'Pat', taxBucket: 'Taxable', phase0Cleared: true }];
+  const holdings = [_mockHolding(realId, 'Taxable', 'VTI', 'EQ_US_CORE', 35000, 30000, 500)];
+
+  const normPack = buildAiCopilotPromptPack({ mode: 'NORMALIZE_STATEMENT', privacyMode: 'CLIFF_PRESERVING', accounts: accts, holdings, txns: [], asOfDate: '2026-11-30' });
+  const intPack = buildAiCopilotPromptPack({ mode: 'IPS_INTERVIEW', privacyMode: 'CLIFF_PRESERVING', accounts: accts, holdings, txns: [], asOfDate: '2026-11-30' });
+  const cockpitView = buildActionCockpitHtml({ accounts: accts, holdings, txns: [], policyParams: { PHASE4_ACTIVE: false }, props: {} });
+  const wsView = buildAiCopilotWorkspaceHtml({ accounts: accts, holdings, txns: [], policyParams: { PHASE4_ACTIVE: false }, props: {} });
+
+  const passed = normPack.ok && normPack.zeroPiiClean &&
+    normPack.promptText.includes('PortfolioOS_AiProposal_v1') &&
+    normPack.promptText.includes('statementTotalShares') &&
+    intPack.ok && intPack.zeroPiiClean &&
+    intPack.promptText.includes('POLICY_OR_PROFILE_UPDATE') &&
+    cockpitView.html.includes('id="aiProposalPasteBox"') &&
+    cockpitView.html.includes('id="aiProposalApplyBtn" disabled') &&
+    wsView.html.includes('id="wsProposalBox"') &&
+    wsView.html.includes('id="wsProposalApplyBtn" disabled') &&
+    wsView.credentialsClean === true;
+  return {
+    id: 'T250',
+    name: 'Wave C: NORMALIZE_STATEMENT & IPS_INTERVIEW Prompt Modes (Zero-PII) + Proposal Drawer UI',
+    passed,
+    expected: 'NormZeroPII=true, IntZeroPII=true, TodayDrawer+DisabledApply=true, WorkspaceDrawer+DisabledApply=true',
+    actual: `NormClean=${normPack.zeroPiiClean}, IntClean=${intPack.zeroPiiClean}, TodayBox=${cockpitView.html.includes('id="aiProposalPasteBox"')}, WsBox=${wsView.html.includes('id="wsProposalBox"')}`
+  };
+}
+
+function _testT251_McpSixPromptParityAndPrivacy() {
+  const libRes = getConceptLibrary();
+  const regEntries = getPortfolioOsEngineRegistry();
+  const realId = 'VG' + '-BRK-' + '77';
+  const accts = [{ accountId: realId, accountName: 'Vanguard Taxable', custodian: 'Vanguard', accountNumber: '...' + '0077', owner: 'Pat', taxBucket: 'Taxable', phase0Cleared: true }];
+  const cliffTool = executePortfolioOsCopilotTool('check_contribution_eligibility', { combinedSolo401kBalanceUsd: 300000 }, {
+    privacyMode: 'CLIFF_PRESERVING', accounts: accts, holdings: [], txns: []
+  });
+  const cliffTxt = JSON.stringify(cliffTool);
+  const piiAudit = scanForPiiLeaks(cliffTxt);
+
+  const passed = regEntries.length === 15 &&
+    libRes.count >= 50 &&
+    !cliffTxt.includes(realId) &&
+    piiAudit.clean === true &&
+    Boolean(cliffTool.roboExit && cliffTool.roboExit.solo401kPlanDocAudit && cliffTool.roboExit.solo401kPlanDocAudit.form5500EzRequired);
+  return {
+    id: 'T251',
+    name: 'Wave C: MCP 6-Prompt Parity & Zero-PII Scrubbing (normalize_custodian_statement & guided_ips_setup_interview)',
+    passed,
+    expected: 'Tools=15, Concepts>=50, MaskedRealId=true, Solo5500EZExposed=true, ZeroPII=true',
+    actual: `Tools=${regEntries.length}, Concepts=${libRes.count}, Clean=${piiAudit.clean}, Solo5500=${Boolean(cliffTool.roboExit && cliffTool.roboExit.solo401kPlanDocAudit.form5500EzRequired)}`
+  };
+}
+
+function _testT252_V3190WaveCReleaseGate() {
+  const hash = computeCanonicalConfigHash();
+  const passed = isSemverAtLeast(CONFIG.VERSION, '3.19.0') &&
+    getPortfolioOsEngineRegistry().length === 15 &&
+    Object.keys(DOMAIN_CONTRACT_REQUIRED_KEYS).length === 14 &&
+    typeof parseAiProposalEnvelope === 'function' &&
+    typeof previewValidatedAiProposal === 'function' &&
+    typeof applyValidatedAiProposal === 'function' &&
+    typeof validateAndApplyNormalizedLotProposal === 'function' &&
+    typeof cockpitPreviewAiProposal === 'function' &&
+    typeof cockpitApplyAiProposal === 'function' &&
+    /^[0-9a-f]{64}$/.test(hash);
+  return {
+    id: 'T252',
+    name: 'v3.19.0 Wave C Release Gate (252 Core + 12 Ingestion = 264 Tests, 15 Tools & 14 Contracts)',
+    passed,
+    expected: 'VERSION>=3.19.0, Tools=15, Contracts=14, WaveCFnsLoaded=true',
+    actual: `v${CONFIG.VERSION}, Tools=${getPortfolioOsEngineRegistry().length}, Contracts=${Object.keys(DOMAIN_CONTRACT_REQUIRED_KEYS).length}, HashOk=${/^[0-9a-f]{64}$/.test(hash)}`
   };
 }
 

@@ -194,7 +194,14 @@ function validatePolicyAndHouseholdUpdates(polUpdates, hhUpdates) {
     fiTargetBaseUsd: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 500000000) ? { ok: true, value: v } : { ok: false, error: 'fiTargetBaseUsd must be a finite number >= 0.' },
     outsideNetWorthUsd: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 500000000) ? { ok: true, value: v } : { ok: false, error: 'outsideNetWorthUsd must be a finite number >= 0.' },
     monthlySurplusTargetUsd: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 10000000) ? { ok: true, value: v } : { ok: false, error: 'monthlySurplusTargetUsd must be a finite number >= 0.' },
-    fractionalMaxOrderUsd: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 10000000) ? { ok: true, value: v } : { ok: false, error: 'fractionalMaxOrderUsd must be a finite number >= 0.' }
+    fractionalMaxOrderUsd: v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 10000000) ? { ok: true, value: v } : { ok: false, error: 'fractionalMaxOrderUsd must be a finite number >= 0.' },
+    archetypeId: v => {
+      const s = String(v || '').trim().toUpperCase();
+      const presets = typeof listPortfolioArchetypePresets === 'function' ? listPortfolioArchetypePresets() : [];
+      const allowed = presets.map(p => p && p.archetypeId).filter(Boolean);
+      if (allowed.length > 0 && allowed.includes(s)) return { ok: true, value: s };
+      return { ok: false, error: `archetypeId must match a registered Portfolio OS archetype preset (${allowed.join(', ')}).` };
+    }
   };
 
   for (const [k, rawVal] of Object.entries(pol)) {
@@ -588,10 +595,17 @@ function _executePortfolioOsCopilotToolCore(rawToolName, rawArgs, ctx) {
       : null;
     const roboExit = typeof evaluateRoboExitConsolidationPlan === 'function'
       ? evaluateRoboExitConsolidationPlan({
+        accounts: rc.accounts,
         lots: rc.holdings,
         txns: rc.txns,
         consolidationHorizonYears: parseInt(args.consolidationHorizonYears, 10) || 3,
+        sourceHsaBalanceUsd: args.sourceHsaBalanceUsd,
+        sourceHsaWrapperFeeBps: args.sourceHsaWrapperFeeBps,
+        sourceHsaCashMinimumUsd: args.sourceHsaCashMinimumUsd,
+        combinedSolo401kBalanceUsd: args.combinedSolo401kBalanceUsd,
+        requiresMegaBackdoorAfterTax: args.requiresMegaBackdoorAfterTax,
         policyParams: rc.policyParams,
+        householdCfg: rc.householdConfig,
         asOfDate
       })
       : null;
@@ -927,3 +941,411 @@ function attachEngineResultEnvelope(toolName, rawObj, rc) {
     conceptIds
   });
 }
+
+function _escProposalHtml(v) {
+  return String(v === undefined || v === null ? '' : v)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+/**
+ * Extracts and validates a `PortfolioOS_AiProposal_v1` JSON envelope from raw LLM text
+ * (handling markdown code fences or surrounding explanation prose) or a plain JS object.
+ */
+function parseAiProposalEnvelope(rawInput) {
+  let obj = null;
+  if (rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput)) {
+    obj = rawInput;
+  } else {
+    const rawStr = String(rawInput === undefined || rawInput === null ? '' : rawInput).trim();
+    if (!rawStr) {
+      return { ok: false, envelope: null, errors: ['Proposal input is empty. Paste a PortfolioOS_AiProposal_v1 JSON block first.'] };
+    }
+    const candidates = [];
+    const fenceRegex = /```(?:json)?\s*([\s\S]*?)```/gi;
+    let m;
+    while ((m = fenceRegex.exec(rawStr)) !== null) {
+      if (m[1]) candidates.push(m[1].trim());
+    }
+    candidates.push(rawStr);
+    const firstBrace = rawStr.indexOf('{');
+    const lastBrace = rawStr.lastIndexOf('}');
+    if (firstBrace >= 0 && lastBrace > firstBrace) {
+      candidates.push(rawStr.slice(firstBrace, lastBrace + 1));
+    }
+    let lastParseErr = '';
+    for (const cand of candidates) {
+      try {
+        const parsed = JSON.parse(cand);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          obj = parsed;
+          if (parsed.schema === 'PortfolioOS_AiProposal_v1') break;
+        }
+      } catch (e) {
+        lastParseErr = e && e.message ? e.message : String(e);
+      }
+    }
+    if (!obj) {
+      return {
+        ok: false,
+        envelope: null,
+        errors: [`Could not parse valid JSON object from input${lastParseErr ? ` (${lastParseErr})` : ''}.`]
+      };
+    }
+  }
+
+  const contractCheck = typeof validateDomainContract === 'function'
+    ? validateDomainContract('AiProposalEnvelope', obj)
+    : {
+      valid: obj.schema === 'PortfolioOS_AiProposal_v1' &&
+        ['NORMALIZED_LOTS', 'POLICY_OR_PROFILE_UPDATE', 'GOVERNANCE_DECISION_MEMO'].includes(String(obj.proposalKind || '')) &&
+        Boolean(obj.payload && typeof obj.payload === 'object' && !Array.isArray(obj.payload)),
+      errors: []
+    };
+  if (!contractCheck.valid) {
+    return {
+      ok: false,
+      envelope: obj,
+      errors: Array.isArray(contractCheck.errors) && contractCheck.errors.length > 0
+        ? contractCheck.errors
+        : ['Proposal object failed AiProposalEnvelope contract validation.']
+    };
+  }
+  return { ok: true, envelope: obj, errors: [] };
+}
+
+function _appendGovernanceProposalAuditRow(params) {
+  const p = params || {};
+  const rc = p.rc || {};
+  const ss = p.ss || rc.ss || null;
+  const logSheet = p.logSheet || (ss ? ss.getSheetByName(CONFIG.TABS.GOVERNANCE_DECISION_LOG) : null);
+  const asOfDate = String(p.asOfDate || rc.asOfDate || new Date().toISOString().slice(0, 10)).slice(0, 10);
+  const cleanMsg = typeof maskUnredactedOperationalText === 'function'
+    ? maskUnredactedOperationalText(String(p.detailText || ''))
+    : String(p.detailText || '');
+  let logId = '';
+  if (logSheet && typeof _getNextDecisionLogRow === 'function') {
+    const nextRow = _getNextDecisionLogRow(logSheet);
+    const logIdx = Math.max(1, nextRow - 3);
+    logId = `LOG_${String(logIdx).padStart(3, '0')}`;
+    logSheet.getRange(nextRow, 1, 1, 7).setValues([[
+      logId,
+      asOfDate,
+      String(p.decisionType || 'AI_PROPOSAL_APPLIED'),
+      cleanMsg,
+      Number(p.portfolioValueUsd || 0),
+      Number(p.dollarImpactUsd || 0),
+      String(p.approvedBy || 'Human Confirmed AI Proposal')
+    ]]);
+  } else {
+    logId = `LOG_${String(p.decisionType || 'AI').replace(/[^A-Z0-9_]/gi, '')}_${asOfDate.replace(/-/g, '')}`;
+  }
+
+  if (p.undoEntry && typeof _readAiPropsStore === 'function' && typeof _writeAiPropsStore === 'function') {
+    try {
+      const sp = _readAiPropsStore({ propsStore: p.propsStore });
+      let hist = [];
+      try {
+        const parsed = JSON.parse(sp.get('AI_PROPOSAL_UNDO_HISTORY_JSON') || '[]');
+        if (Array.isArray(parsed)) hist = parsed;
+      } catch (e) { hist = []; }
+      hist.unshift(Object.assign({ logId, asOfDate, timestampIso: new Date().toISOString() }, p.undoEntry));
+      _writeAiPropsStore({ AI_PROPOSAL_UNDO_HISTORY_JSON: JSON.stringify(hist.slice(0, 10)) }, [], { propsStore: p.propsStore });
+    } catch (e) { }
+  }
+  return logId;
+}
+
+function _evaluateOrApplyAiProposal(rawInput, options, dryRun) {
+  const opts = options || {};
+  const parsed = parseAiProposalEnvelope(rawInput);
+  if (!parsed.ok) {
+    const errListHtml = parsed.errors.map(e => `<li>${_escProposalHtml(e)}</li>`).join('');
+    return {
+      ok: false,
+      valid: false,
+      dryRun,
+      proposalKind: parsed.envelope && parsed.envelope.proposalKind ? String(parsed.envelope.proposalKind) : '',
+      diffRows: [],
+      groups: [],
+      errors: parsed.errors,
+      logId: '',
+      summary: `[VALIDATION FAILED] ${parsed.errors.join(' | ')}`,
+      previewHtml: `<div style="background:#fef2f2;border:1px solid #fca5a5;border-radius:4px;padding:7px;color:#991b1b;font-size:11px;"><strong>Validation Blocked Apply:</strong><ul style="margin:4px 0 0 16px;padding:0;">${errListHtml}</ul></div>`
+    };
+  }
+
+  const env = parsed.envelope;
+  const kind = String(env.proposalKind || '');
+  const rc = _buildCopilotRuntimeContext(opts);
+  const asOfDate = String(opts.asOfDate || env.asOfDate || rc.asOfDate).slice(0, 10);
+  const rawNote = String(env.aiNote || (env.payload && env.payload.aiNote) || '').trim().slice(0, 500);
+  const safeAiNote = rawNote
+    ? (typeof maskUnredactedOperationalText === 'function' ? maskUnredactedOperationalText(rawNote) : rawNote)
+    : '';
+  const aiNoteHtml = safeAiNote
+    ? `<div style="margin-top:6px;padding:5px 7px;background:#f1f5f9;border-left:3px solid #64748b;font-size:10.5px;color:#334155;"><strong>AI&apos;s note:</strong> ${_escProposalHtml(safeAiNote)}</div>`
+    : '';
+
+  if (kind === 'NORMALIZED_LOTS') {
+    const lotRes = validateAndApplyNormalizedLotProposal(env.payload, Object.assign({}, opts, {
+      dryRun,
+      asOfDate,
+      ss: rc.ss,
+      accounts: opts.accounts || rc.accounts,
+      holdings: opts.holdings || rc.holdings
+    }));
+    if (!lotRes.ok || !lotRes.valid) {
+      const errs = Array.isArray(lotRes.errors) && lotRes.errors.length ? lotRes.errors : ['Lot proposal validation failed.'];
+      return {
+        ok: false,
+        valid: false,
+        dryRun,
+        proposalKind: kind,
+        diffRows: [],
+        groups: [],
+        errors: errs,
+        logId: '',
+        summary: lotRes.summary || `[VALIDATION FAILED] ${errs.join(' | ')}`,
+        previewHtml: `<div style="background:#fef2f2;border:1px solid #fca5a5;border-radius:4px;padding:7px;color:#991b1b;font-size:11px;"><strong>Lot Normalization Check Blocked:</strong><ul style="margin:4px 0 0 16px;padding:0;">${errs.map(e => `<li>${_escProposalHtml(e)}</li>`).join('')}</ul></div>`
+      };
+    }
+    const rowsHtml = lotRes.groups.map(g => `<tr>
+      <td style="padding:3px 5px;border-bottom:1px solid #e2e8f0;">${_escProposalHtml(g.accountId)}</td>
+      <td style="padding:3px 5px;border-bottom:1px solid #e2e8f0;font-weight:bold;">${_escProposalHtml(g.ticker)}</td>
+      <td style="padding:3px 5px;border-bottom:1px solid #e2e8f0;">${g.priorLotCount} lots (${g.priorShares} sh / $${Number(g.priorBasisUsd || 0).toFixed(2)})</td>
+      <td style="padding:3px 5px;border-bottom:1px solid #e2e8f0;color:#15803d;font-weight:bold;">${g.proposedLotCount} lots (${g.proposedShares} sh / $${Number(g.proposedBasisUsd || 0).toFixed(2)})</td>
+      <td style="padding:3px 5px;border-bottom:1px solid #e2e8f0;">${g.preserved1091dCount > 0 ? `&sect;1091(d): ${g.preserved1091dCount}` : 'Checksum OK'}${g.fifoAnomaly ? ' ⚠️ FIFO' : ''}</td>
+    </tr>`).join('');
+    const bannerColor = dryRun ? '#1d4ed8' : '#15803d';
+    const bannerBg = dryRun ? '#eff6ff' : '#f0fdf4';
+    const bannerTitle = dryRun ? '✓ Validated Normalized Lots Preview (Confirm to Write Tab 03)' : `✓ Applied Normalized Lots to Tab 03 (Log ${lotRes.logId || 'recorded'})`;
+    return {
+      ok: true,
+      valid: true,
+      dryRun,
+      proposalKind: kind,
+      diffRows: lotRes.groups,
+      groups: lotRes.groups,
+      totalProposedLots: lotRes.totalProposedLots,
+      preserved1091dCount: lotRes.preserved1091dCount,
+      errors: [],
+      logId: lotRes.logId || '',
+      summary: lotRes.summary,
+      previewHtml: `<div style="background:${bannerBg};border:1px solid ${bannerColor};border-radius:4px;padding:7px;font-size:10.5px;color:#0f172a;"><div style="font-weight:bold;color:${bannerColor};margin-bottom:4px;">${_escProposalHtml(bannerTitle)}</div><table style="width:100%;border-collapse:collapse;font-size:10px;background:#fff;"><thead><tr style="background:#f8fafc;text-align:left;"><th style="padding:3px 5px;">Account</th><th style="padding:3px 5px;">Ticker</th><th style="padding:3px 5px;">Current</th><th style="padding:3px 5px;">Proposed</th><th style="padding:3px 5px;">Checks</th></tr></thead><tbody>${rowsHtml}</tbody></table>${aiNoteHtml}</div>`
+    };
+  }
+
+  if (kind === 'POLICY_OR_PROFILE_UPDATE') {
+    const payload = env.payload || {};
+    const polIn = Object.assign({}, payload.policyUpdates && typeof payload.policyUpdates === 'object' ? payload.policyUpdates : {});
+    const hhIn = Object.assign({}, payload.householdUpdates && typeof payload.householdUpdates === 'object' ? payload.householdUpdates : {});
+    if (payload.archetypeId && hhIn.archetypeId === undefined) hhIn.archetypeId = payload.archetypeId;
+
+    const valRes = validatePolicyAndHouseholdUpdates(polIn, hhIn);
+    if (!valRes.ok) {
+      return {
+        ok: false,
+        valid: false,
+        dryRun,
+        proposalKind: kind,
+        diffRows: [],
+        groups: [],
+        errors: valRes.errors,
+        logId: '',
+        summary: `[VALIDATION FAILED] ${valRes.errors.join(' | ')}`,
+        previewHtml: `<div style="background:#fef2f2;border:1px solid #fca5a5;border-radius:4px;padding:7px;color:#991b1b;font-size:11px;"><strong>Policy / Profile Check Blocked:</strong><ul style="margin:4px 0 0 16px;padding:0;">${valRes.errors.map(e => `<li>${_escProposalHtml(e)}</li>`).join('')}</ul></div>`
+      };
+    }
+
+    const diffRows = [];
+    const prevPolicy = {};
+    const prevHousehold = {};
+    for (const [k, newVal] of Object.entries(valRes.policyUpdates)) {
+      const oldVal = rc.policyParams[k];
+      prevPolicy[k] = oldVal;
+      diffRows.push({ scope: 'Policy', key: k, oldValue: oldVal !== undefined ? oldVal : '(unset)', newValue: newVal });
+    }
+    for (const [k, newVal] of Object.entries(valRes.householdUpdates)) {
+      const oldVal = rc.householdConfig[k];
+      prevHousehold[k] = oldVal;
+      diffRows.push({ scope: 'Household', key: k, oldValue: oldVal !== undefined ? oldVal : '(unset)', newValue: newVal });
+    }
+
+    let logId = '';
+    if (!dryRun) {
+      const hhSave = Object.assign({}, valRes.householdUpdates);
+      if (valRes.policyUpdates.HSA_COVERAGE_TYPE && hhSave.hsaCoverageType === undefined) {
+        hhSave.hsaCoverageType = valRes.policyUpdates.HSA_COVERAGE_TYPE;
+      }
+      if (valRes.policyUpdates.FI_TARGET_BASE_USD !== undefined && hhSave.fiTargetBaseUsd === undefined) {
+        hhSave.fiTargetBaseUsd = valRes.policyUpdates.FI_TARGET_BASE_USD;
+      }
+      if (valRes.policyUpdates.FRACTIONAL_MAX_ORDER_USD !== undefined && hhSave.fractionalMaxOrderUsd === undefined) {
+        hhSave.fractionalMaxOrderUsd = valRes.policyUpdates.FRACTIONAL_MAX_ORDER_USD;
+      }
+      if (Object.keys(hhSave).length > 0) {
+        saveAiCopilotAndHouseholdSettings({ householdConfig: hhSave }, { propsStore: opts.propsStore, ss: rc.ss, skipPolicySync: false });
+      }
+      if (Object.keys(valRes.policyUpdates).length > 0 && rc.ss) {
+        const pSh = rc.ss.getSheetByName(CONFIG.TABS.POLICY_CONFIG);
+        if (pSh && pSh.getLastRow && pSh.getLastRow() >= 1) {
+          const lastR = pSh.getLastRow();
+          const pRows = pSh.getRange(1, 1, lastR, 2).getValues();
+          for (const [pKey, pVal] of Object.entries(valRes.policyUpdates)) {
+            const idx = pRows.findIndex(r => r && String(r[0] || '').trim() === pKey);
+            if (idx >= 0) pSh.getRange(idx + 1, 2).setValue(pVal);
+          }
+        }
+      }
+      const diffText = diffRows.map(d => `${d.scope}.${d.key}: ${d.oldValue} -> ${d.newValue}`).join('; ');
+      logId = _appendGovernanceProposalAuditRow({
+        rc,
+        ss: rc.ss,
+        logSheet: opts.logSheet,
+        propsStore: opts.propsStore,
+        asOfDate,
+        decisionType: 'AI_PROFILE_UPDATE',
+        detailText: `[IPS Interview Applied] ${diffText}${safeAiNote ? ` | Note: ${safeAiNote}` : ''}`,
+        approvedBy: 'Human Confirmed AI Setup',
+        undoEntry: {
+          proposalKind: kind,
+          previousValues: { policyParams: prevPolicy, householdConfig: prevHousehold }
+        }
+      });
+      if (rc.ss && !__POS_UNIT_TEST_ISOLATION__ && typeof autoExportLatestHouseholdSnapshotToDrive === 'function') {
+        try { autoExportLatestHouseholdSnapshotToDrive({ ss: rc.ss }); } catch (e) { }
+      }
+    }
+
+    const diffTableRows = diffRows.map(d => `<tr>
+      <td style="padding:3px 5px;border-bottom:1px solid #e2e8f0;">${_escProposalHtml(d.scope)}</td>
+      <td style="padding:3px 5px;border-bottom:1px solid #e2e8f0;font-weight:bold;">${_escProposalHtml(d.key)}</td>
+      <td style="padding:3px 5px;border-bottom:1px solid #e2e8f0;color:#64748b;">${_escProposalHtml(d.oldValue)}</td>
+      <td style="padding:3px 5px;border-bottom:1px solid #e2e8f0;color:#15803d;font-weight:bold;">${_escProposalHtml(d.newValue)}</td>
+    </tr>`).join('');
+    const bannerColor = dryRun ? '#1d4ed8' : '#15803d';
+    const bannerBg = dryRun ? '#eff6ff' : '#f0fdf4';
+    const bannerTitle = dryRun ? '✓ Validated IPS / Household Setup Diff (Confirm to Apply)' : `✓ Applied Policy & Household Updates (${logId || 'logged'})`;
+    const summaryText = `[${dryRun ? 'PREVIEW VALID' : 'APPLIED'} | POLICY_OR_PROFILE_UPDATE] ` + diffRows.map(d => `${d.key}: ${d.oldValue} -> ${d.newValue}`).join(' | ');
+    return {
+      ok: true,
+      valid: true,
+      dryRun,
+      proposalKind: kind,
+      policyUpdates: valRes.policyUpdates,
+      householdUpdates: valRes.householdUpdates,
+      diffRows,
+      groups: [],
+      errors: [],
+      logId,
+      summary: summaryText,
+      previewHtml: `<div style="background:${bannerBg};border:1px solid ${bannerColor};border-radius:4px;padding:7px;font-size:10.5px;color:#0f172a;"><div style="font-weight:bold;color:${bannerColor};margin-bottom:4px;">${_escProposalHtml(bannerTitle)}</div><table style="width:100%;border-collapse:collapse;font-size:10px;background:#fff;"><thead><tr style="background:#f8fafc;text-align:left;"><th style="padding:3px 5px;">Scope</th><th style="padding:3px 5px;">Setting</th><th style="padding:3px 5px;">Current</th><th style="padding:3px 5px;">Proposed</th></tr></thead><tbody>${diffTableRows}</tbody></table>${aiNoteHtml}</div>`
+    };
+  }
+
+  if (kind === 'GOVERNANCE_DECISION_MEMO') {
+    const payload = env.payload || {};
+    const scrubText = s => (typeof maskUnredactedOperationalText === 'function' ? maskUnredactedOperationalText(String(s || '')) : String(s || '')).trim();
+    const cleanTitle = scrubText(payload.title || '').slice(0, 140);
+    const cleanRationale = scrubText(payload.rationaleSummary || payload.rationale || '').slice(0, 600);
+    const category = String(payload.decisionCategory || 'AI_GOVERNANCE_MEMO').trim().toUpperCase().replace(/[^A-Z0-9_]/g, '_') || 'AI_GOVERNANCE_MEMO';
+    const impactUsd = payload.dollarImpactUsd !== undefined && payload.dollarImpactUsd !== '' ? Number(payload.dollarImpactUsd) : 0;
+    const errs = [];
+    if (!cleanTitle) errs.push('GOVERNANCE_DECISION_MEMO.payload.title is required.');
+    if (!cleanRationale) errs.push('GOVERNANCE_DECISION_MEMO.payload.rationaleSummary is required.');
+    if (!Number.isFinite(impactUsd) || impactUsd < 0) errs.push('GOVERNANCE_DECISION_MEMO.payload.dollarImpactUsd must be a finite number >= 0.');
+    if (errs.length > 0) {
+      return {
+        ok: false,
+        valid: false,
+        dryRun,
+        proposalKind: kind,
+        diffRows: [],
+        groups: [],
+        errors: errs,
+        logId: '',
+        summary: `[VALIDATION FAILED] ${errs.join(' | ')}`,
+        previewHtml: `<div style="background:#fef2f2;border:1px solid #fca5a5;border-radius:4px;padding:7px;color:#991b1b;font-size:11px;"><strong>Governance Memo Check Blocked:</strong><ul style="margin:4px 0 0 16px;padding:0;">${errs.map(e => `<li>${_escProposalHtml(e)}</li>`).join('')}</ul></div>`
+      };
+    }
+
+    const rawHash = String(env.snapshotHash || payload.snapshotHash || (typeof computeAuditSha256 === 'function' ? computeAuditSha256({ asOfDate, category, cleanTitle }) : '0000000000000000')).replace(/^sha256_/i, '');
+    const snapTag = 'sha256_' + rawHash.slice(0, 16);
+    const portfolioMv = Number((rc.holdings || []).reduce((s, h) => s + (parseFloat(h && h.marketValue) || 0), 0).toFixed(2));
+    const memoDetail = `[${cleanTitle}] ${cleanRationale} [Snap: ${snapTag}]`;
+    let logId = '';
+    if (!dryRun) {
+      logId = _appendGovernanceProposalAuditRow({
+        rc,
+        ss: rc.ss,
+        logSheet: opts.logSheet,
+        propsStore: opts.propsStore,
+        asOfDate,
+        decisionType: category,
+        detailText: memoDetail,
+        portfolioValueUsd: portfolioMv,
+        dollarImpactUsd: Number(impactUsd.toFixed(2)),
+        approvedBy: 'Human Confirmed AI Memo',
+        undoEntry: { proposalKind: kind, title: cleanTitle }
+      });
+    }
+    const diffRows = [
+      { scope: 'Tab 08', key: 'Category', oldValue: '(new log row)', newValue: category },
+      { scope: 'Tab 08', key: 'Title', oldValue: '', newValue: cleanTitle },
+      { scope: 'Tab 08', key: 'Impact_USD', oldValue: '', newValue: `$${Number(impactUsd).toFixed(2)}` },
+      { scope: 'Tab 08', key: 'Snapshot', oldValue: '', newValue: snapTag }
+    ];
+    const bannerColor = dryRun ? '#1d4ed8' : '#15803d';
+    const bannerBg = dryRun ? '#eff6ff' : '#f0fdf4';
+    const bannerTitle = dryRun ? '✓ Validated Decision Memo Preview (Confirm to Log in Tab 08)' : `✓ Logged Decision Memo to Tab 08 (${logId || 'recorded'})`;
+    return {
+      ok: true,
+      valid: true,
+      dryRun,
+      proposalKind: kind,
+      snapshotTag: snapTag,
+      cleanTitle,
+      cleanRationale,
+      dollarImpactUsd: Number(impactUsd.toFixed(2)),
+      diffRows,
+      groups: [],
+      errors: [],
+      logId,
+      summary: `[${dryRun ? 'PREVIEW VALID' : 'APPLIED'} | ${category}] ${cleanTitle} (${snapTag}) — ${cleanRationale}`,
+      previewHtml: `<div style="background:${bannerBg};border:1px solid ${bannerColor};border-radius:4px;padding:7px;font-size:10.5px;color:#0f172a;"><div style="font-weight:bold;color:${bannerColor};margin-bottom:4px;">${_escProposalHtml(bannerTitle)}</div><div><strong>${_escProposalHtml(category)}:</strong> ${_escProposalHtml(cleanTitle)} &bull; Impact: $${Number(impactUsd).toFixed(2)} &bull; <code>${_escProposalHtml(snapTag)}</code></div><div style="margin-top:4px;background:#fff;padding:5px;border:1px solid #e2e8f0;border-radius:3px;">${_escProposalHtml(cleanRationale)}</div>${aiNoteHtml}</div>`
+    };
+  }
+
+  return {
+    ok: false,
+    valid: false,
+    dryRun,
+    proposalKind: kind,
+    diffRows: [],
+    groups: [],
+    errors: [`Unsupported proposalKind: ${kind}`],
+    logId: '',
+    summary: `[VALIDATION FAILED] Unsupported proposalKind: ${kind}`,
+    previewHtml: ''
+  };
+}
+
+/**
+ * Dry-run parses, validates, and renders a deterministic Old -> New diff preview for any
+ * `PortfolioOS_AiProposal_v1` payload (NORMALIZED_LOTS, POLICY_OR_PROFILE_UPDATE, GOVERNANCE_DECISION_MEMO).
+ */
+function previewValidatedAiProposal(rawInput, options) {
+  return _evaluateOrApplyAiProposal(rawInput, options, true);
+}
+
+/**
+ * Applies a human-confirmed `PortfolioOS_AiProposal_v1` payload after re-running every
+ * deterministic gate and logging to `08_Governance_&_Decision_Log` (Cols A:G).
+ */
+function applyValidatedAiProposal(rawInput, options) {
+  return _evaluateOrApplyAiProposal(rawInput, options, false);
+}
+
