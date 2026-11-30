@@ -1,0 +1,143 @@
+{
+  "Q01": {
+    "toolCalls": [{ "name": "get_today", "args": { "asOfDate": "2026-11-29" } }],
+    "finalText": "Per the Conductor on your Today panel, review any pending items in Section 1 or queue cards before placing limit orders."
+  },
+  "Q02": {
+    "toolCalls": [
+      { "name": "get_today", "args": { "asOfDate": "2026-11-29" } },
+      { "name": "inspect_lots", "args": { "limit": 20 } }
+    ],
+    "finalText": "Under your Boglehead 3-Fund policy, check the Today panel for idle cash in VTI or VXUS; if the Conductor queue is clear, you can close the spreadsheet."
+  },
+  "Q03": {
+    "toolCalls": [{ "name": "preview_buy_tickets", "args": { "amountUsd": 3500, "mode": "SAVINGS_ROUTER" } }],
+    "finalText": "Routing $3,500 under BOGLEHEAD_3_FUND allocates toward underweight VXUS per the engine basket without adding non-policy ETFs."
+  },
+  "Q04": {
+    "toolCalls": [{ "name": "preview_buy_tickets", "args": { "amountUsd": 5000, "mode": "BOTH" } }],
+    "finalText": "For a $5,000 contribution in CORE_PLUS_SCV_5_ETF, the engine computes exact whole-share basket buys across your underweight Equity and Factor targets."
+  },
+  "Q05": {
+    "toolCalls": [{ "name": "inspect_lots", "args": { "accountId": "ACCT-TAX-01", "includeTransactions61d": true } }],
+    "finalText": "The cash check for ACCT-TAX-01 compares settled balances against recent dividend distributions and new deposits in your transaction ledger."
+  },
+  "Q06": {
+    "toolCalls": [{ "name": "scan_wash_sales", "args": { "asOfDate": "2026-11-29" } }],
+    "finalText": "The 61-day household wash-sale firewall scans taxable losses across +/-30 days so replacement buys do not trigger a disallowed wash loss."
+  },
+  "Q07": {
+    "toolCalls": [{ "name": "scan_wash_sales", "args": { "employerTicker": "FXAIX", "asOfDate": "2026-11-29" } }],
+    "finalText": "Holding FXAIX (S&P 500 index) in your workplace 401(k) applies an active counter-tilt across taxable buys and avoids substantially identical overlap during wash windows."
+  },
+  "Q08": {
+    "toolCalls": [
+      { "name": "inspect_lots", "args": { "horizonDays": 35 } },
+      { "name": "get_today", "args": { "asOfDate": "2026-11-29" } }
+    ],
+    "finalText": "Your forward dividend radar checks IRC 246(c) ex-div qualification gates alongside Phase 0 SpecID/Auto-ETF locks before releasing buy tickets."
+  },
+  "Q09": {
+    "toolCalls": [{ "name": "run_stress_and_estate_audit", "args": { "asOfDate": "2026-11-29" } }],
+    "finalText": "Survivor IRC 1014 step-up basis applies to appreciated Taxable lots at death, whereas Traditional IRAs do not receive a basis step-up."
+  },
+  "Q10": {
+    "toolCalls": [
+      { "name": "preview_buy_tickets", "args": { "amountUsd": 40000, "waveCount": 4, "mode": "LUMP_SUM_COMPARE" } },
+      { "name": "preview_staged_waves", "args": { "asOfDate": "2026-11-29" } }
+    ],
+    "finalText": "Deploying $40,000 all at once maximizes expected time-in-market while staging over 4 waves moderates short-term timing variance per your Staged Deployment Plan."
+  },
+  "Q11": {
+    "toolCalls": [{ "name": "check_contribution_eligibility", "args": { "archetypeId": "BOGLEHEAD_3_FUND" } }],
+    "finalText": "BOGLEHEAD_3_FUND tracks core VTI, VXUS, and fixed income slots only and intentionally excludes small-cap value tilt slots."
+  },
+  "Q12": {
+    "toolCalls": [{ "name": "check_contribution_eligibility", "args": { "archetypeId": "CORE_PLUS_SCV_5_ETF" } }],
+    "finalText": "CORE_PLUS_SCV_5_ETF adds AVUV (US small-cap value) and AVDV (developed international small-cap value) alongside core US, international, and Treasury/bond sleeves."
+  },
+  "Q13": {
+    "toolCalls": [{ "name": "check_contribution_eligibility", "args": { "archetypeId": "RETIREMENT_DEFENSIVE_TIPS" } }],
+    "finalText": "RETIREMENT_DEFENSIVE_TIPS raises fixed income and TIPS allocation for sequence-risk defense in pre-retirement and withdrawal phases."
+  },
+  "Q14": {
+    "toolCalls": [{ "name": "check_rebalance", "args": { "annualTaxBudget": 0, "asOfDate": "2026-11-29" } }],
+    "finalText": "Portfolio OS prioritizes tax-free swaps inside Qualified accounts and cash-flow redirection before touching appreciated Taxable lots."
+  },
+  "Q15": {
+    "toolCalls": [
+      { "name": "plan_charitable_and_unwind", "args": { "capGainsBudgetDollars": 5000 } },
+      { "name": "check_rebalance", "args": { "capGainsBudgetDollars": 5000, "asOfDate": "2026-11-29" } }
+    ],
+    "finalText": "With a $5,000 taxable gains budget, the rebalance engine ranks eligible lots by tax efficiency per dollar shifted without exceeding your cap."
+  },
+  "Q16": {
+    "toolCalls": [{ "name": "check_unreconciled_sales", "args": { "maxDays": 30 } }],
+    "finalText": "Sales remain unreconciled on Tab 04 until matching cost basis and realized gain/loss are confirmed from your closed lots or custodian Closed Positions statement."
+  },
+  "Q17": {
+    "toolCalls": [{ "name": "check_unreconciled_sales", "args": { "maxDays": 30 } }],
+    "finalText": "To resolve the VTI sale in ACCT-TAX-01, open the Pending Unreconciled Taxable Sales drawer or stage resolution; if lot cost basis is missing, enter your custodian Closed Positions G/L."
+  },
+  "Q18": {
+    "toolCalls": [{ "name": "get_today", "args": { "asOfDate": "2026-11-29" } }],
+    "finalText": "Open the Today panel and expand Quick Fix: Paste Custodian Lot CSV to dry-run preview and apply Fidelity or Schwab lot exports."
+  },
+  "Q19": {
+    "toolCalls": [
+      { "name": "check_unreconciled_sales", "args": { "maxDays": 30 } },
+      { "name": "run_stress_and_estate_audit", "args": { "glossaryQuery": "1091" } }
+    ],
+    "finalText": "Importing custodian lot CSVs keeps IRC 1091(d) wash-sale adjusted basis and holding-period tacked dates preserved inside Tab 03."
+  },
+  "Q20": {
+    "toolCalls": [{ "name": "get_today", "args": { "asOfDate": "2026-11-29" } }],
+    "finalText": "Click Beginner Order Guide directly on any actionable card in the Today panel for plain-English limit-order ticket instructions."
+  },
+  "Q21": {
+    "toolCalls": [{ "name": "scan_tax_harvest_and_q4", "args": {} }],
+    "finalText": "The Backdoor Roth IRC 408(d)(2) check audits year-end pre-tax IRA balances, while Q4 estimated tax safe harbor returns NEEDS_INPUT whenever prior-year AGI, tax, or YTD withholding inputs are blank."
+  },
+  "Q22": {
+    "toolCalls": [{ "name": "scan_tax_harvest_and_q4", "args": { "priorYearAgiUsd": 460000, "priorYearTotalTaxUsd": 110000, "withholdingYtdUsd": 20000 } }],
+    "finalText": "Because AGI exceeds $150,000, the 110% prior-year safe harbor rule sets a $121,000 target minus your $20,000 withheld YTD."
+  },
+  "Q23": {
+    "toolCalls": [{ "name": "check_contribution_eligibility", "args": { "hsaCoverageType": "NOT_QUALIFIED", "coveredByWorkplacePlan": true, "projectedMagi": 180000, "earnedIncomeUsd": 180000, "filingStatus": "single" } }],
+    "finalText": "With a non-HDHP plan HSA limit is $0, and Single $180,000 MAGI exceeds the direct Roth IRA phase-out limit, pointing to Backdoor Roth."
+  },
+  "Q24": {
+    "toolCalls": [{ "name": "plan_roth_and_aca_cliffs", "args": { "projectedOrdinaryAgi": 85000, "proposedRothConversion": 10000, "enrolledInAcaMarketplace": false } }],
+    "finalText": "Adding a $10,000 Roth conversion onto $85,000 ordinary AGI stays cleanly below higher marginal tax cliffs while shifting growth into Tax-Free space."
+  },
+  "Q25": {
+    "toolCalls": [{ "name": "plan_charitable_and_unwind", "args": { "targetCharitableGiftUsd": 15000 } }],
+    "finalText": "Donating low-basis Taxable shares toward a $15,000 Donor-Advised Fund gift removes unrealized capital gains while preserving charitable tax deduction value."
+  },
+  "Q26": {
+    "toolCalls": [{ "name": "plan_roth_and_aca_cliffs", "args": { "startAge": 52, "retirementAge": 62, "annualSpendingNeedUsd": 90000, "enrolledInAcaPre65": true } }],
+    "finalText": "When retiring at age 62 with pre-65 ACA marketplace coverage, the Roth conversion glidepath monitors 400% FPL ACA subsidy cliffs year by year."
+  },
+  "Q27": {
+    "toolCalls": [
+      { "name": "plan_retirement_drawdown", "args": { "annualSpendingNeedUsd": 95000 } },
+      { "name": "run_stress_and_estate_audit", "args": { "annualSpendingNeedUsd": 95000 } }
+    ],
+    "finalText": "Testing $95,000 annual spending evaluates Guyton-Klinger prosperity and capital-preservation guardrail triggers alongside multi-regime drawdown stress."
+  },
+  "Q28": {
+    "toolCalls": [{ "name": "plan_social_security", "args": { "otherRetirementOrdIncomeUsd": 45000 } }],
+    "finalText": "Coordinating Taxable, Roth, and Traditional withdrawals manages provisional income thresholds to reduce the Social Security tax torpedo."
+  },
+  "Q29": {
+    "toolCalls": [{ "name": "inspect_lots", "args": { "includeTransactions61d": true, "limit": 25 } }],
+    "finalText": "Review recent SimpleFIN fills against generated buy tickets for fill attribution alongside legacy robo-advisor exit drag savings."
+  },
+  "Q30": {
+    "toolCalls": [
+      { "name": "run_stress_and_estate_audit", "args": { "asOfDate": "2026-11-29", "seedCount": 4 } },
+      { "name": "get_today", "args": { "asOfDate": "2026-11-29" } }
+    ],
+    "finalText": "Export upcoming IRS and wave dates via ICS calendar deadlines and step through your weekly guided routine inside the Today panel."
+  }
+}

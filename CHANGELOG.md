@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.15.0] - 2026-11-29
+
+### Architecture & Reliability (`LLM-04`..`LLM-09` & `IngestionSource` Port)
+- **`LLM-04`: Removed `$0.418x` Dollar Scaling; `CLIFF_PRESERVING` (`1.0x`) Default + Local Name Rehydration (`00_Config.js`, `12_AiCopilotBridge.js`, `13_AiAgentCopilot.js`, `06_CustomMenu.js`, `mcp/portfolio_os_mcp_server.js`):**
+  - Removed dollar-multiplier scaling (`RATIO_PRESERVING`, `HOMOMORPHIC_SCALED`, `0.418`, `_scaleDollarAmountsInText`, and `#aiScaleChk`); legacy scaled options normalize cleanly to `CLIFF_PRESERVING` (`1.0x` exact statutory dollars).
+  - Defaulted `⚡ Today`, `🤖 AI Copilot (full view)`, `buildAiCopilotPromptPack()`, `exportLiveHouseholdMcpSnapshot()`, and `mcp/portfolio_os_mcp_server.js` to `CLIFF_PRESERVING` (`ACCT-*` / `OWNER-*`), with local UI rehydration via `rehydratePseudonymousTextForLocalDisplay()` and explicit opt-in warnings when selecting `FULL_HOUSEHOLD`.
+- **`LLM-05`: Canonical Dual-Host Engine & Tool Registry (`core/engine_registry.js`, `core/load_core.js`, `scripts/build_bundle.ps1`, `13_AiAgentCopilot.js`, `mcp/portfolio_os_mcp_server.js`):**
+  - Replaced duplicate tool lists with a single pure ES6 registry (`14` single-purpose `read` tools + `4` human-confirmed `stage_*` tools = `18` canonical tools) included in both the Apps Script bundle and Node headless/MCP runtime.
+  - Added `validateGeminiSafeToolSchema()` enforcing the Gemini `functionDeclarations` subset and preserved 1-release alias mapping (`pos_*` and `v3.14.0` compound tool names).
+- **`LLM-06`: Prompt Caching & Unified 4-Provider Usage Telemetry (`13_AiAgentCopilot.js`):**
+  - Split Copilot prompts into a byte-identical `stableSystemPrefix` + `dynamicSystemSuffix` (`buildCopilotPromptParts()`), added explicit `cache_control: { type: 'ephemeral' }` on Anthropic system prefix & final tool, normalized token usage (`inputTokens`, `cachedInputTokens`, `outputTokens`) across all 4 providers, and logged anonymized `COPILOT_TURN_TELEMETRY` rows to Tab `08`.
+- **`LLM-07`: Slim System Prompt & Direct Tool Output Pseudonymization (`13_AiAgentCopilot.js`):**
+  - Kept `buildCopilotSystemPrompt()` under `12,000` characters by omitting raw lots and 61-day transactions (`inspect_lots` fetches filtered slices on demand) and scrubbed direct `executePortfolioOsCopilotTool()` read outputs under `CLIFF_PRESERVING`.
+- **`LLM-08` (Contracts + Offline Evals): Unified `HouseholdSnapshot` v1 & 30-Question Eval Harness (`schemas/domain_contracts.schema.json`, `types/portfolio-os.d.ts`, `11_SchemaMigrationsAndAdapters.js`, `12_AiCopilotBridge.js`, `mcp/portfolio_os_mcp_server.js`, `tests/evals/`):**
+  - Added `'HouseholdSnapshot'` (`PortfolioOS_HouseholdSnapshot_v1` with `asOf` / `snapshotHash`) as contract #11 shared across Copy-Paste, Project Pack, BYOK, and MCP (`snapshotAsOf` + `snapshotStaleWarning` after `> 3` days).
+  - Added `tests/evals/` (`golden_questions.json`, `recorded_responses.json`, `run_evals.js`, `run_live_evals.js`) driving `runPortfolioOsAiCopilotTurn()` across all 4 archetypes and 4 providers at `$0` (`30 / 30`, `>= 95%` CI gate).
+- **`LLM-09`: Versioned `CONFIG.AI_MODEL_PACK` & Auto-Migration (`00_Config.js`, `13_AiAgentCopilot.js`, `06_CustomMenu.js`, `tests/run_headless_ci.js`):**
+  - Replaced raw hardcoded defaults (`gemini-2.5-pro`) with `CONFIG.AI_MODEL_PACK` (`AI-MODELS-2026-11.v1`, reviewed `2026-11-29`, 120-day staleness check `evaluateAiModelPackFreshness()`), preset `<select>` + custom toggle in Settings, and `deprecatedModelMap` auto-migration (`gemini-2.5-pro` → `gemini-2.5-flash`).
+- **`IngestionSource` Port (`08_IngestionEngine.js`, `11_SchemaMigrationsAndAdapters.js`):** Added `validateIngestionSourcePort()`, `createSimpleFinIngestionSource()`, `createCustodianCsvIngestionSource()`, and `createIngestionSourceRegistry()`.
+- **Tests:** Updated `T31`, `T117`, `T118`, `T178`, `T202`, `T211`, `T212` for `v3.15.0` contracts/defaults and added `T218`–`T226` (`226` Core + `12` Ingestion = `238` tests, plus `30 / 30` evals and `14`-tool MCP smoke verification).
+
+---
+
 ## [3.14.1] - 2026-11-29
 
 ### Security & Reliability Hotfix (`LLM-01`–`LLM-03`: Pre-Wave-2 Write-Boundary & Persistence Hardening)

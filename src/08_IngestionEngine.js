@@ -4335,3 +4335,272 @@ function renderTicketToFillAttributionHtml(params) {
   return { html, attribution: res, zeroPiiClean: Boolean(leakCheck.clean) };
 }
 
+// ============================================================================
+// PHASE 1 (v3.15.0): INGESTIONSOURCE PORT & ADAPTERS (SimpleFIN + Custodian CSV)
+// ============================================================================
+
+const INGESTION_SOURCE_REQUIRED_METHODS = Object.freeze([
+  'listAccounts',
+  'getBalances',
+  'getTransactions',
+  'getLots'
+]);
+
+/**
+ * Validates that an IngestionSource implementation conforms to the Phase 1 port contract:
+ * `{ id, capabilities, listAccounts, getBalances, getTransactions, getLots }`.
+ */
+function validateIngestionSourcePort(source) {
+  const errors = [];
+  if (!source || typeof source !== 'object') {
+    return { valid: false, id: '', errors: ['IngestionSource must be a non-null object.'] };
+  }
+  if (!source.id || typeof source.id !== 'string') {
+    errors.push('IngestionSource.id must be a non-empty string.');
+  }
+  const caps = source.capabilities;
+  if (!caps || typeof caps !== 'object') {
+    errors.push('IngestionSource.capabilities object is required.');
+  } else {
+    for (const flag of ['accounts', 'balances', 'transactions', 'lots']) {
+      if (typeof caps[flag] !== 'boolean') {
+        errors.push(`IngestionSource.capabilities.${flag} must be a boolean.`);
+      }
+    }
+  }
+  for (const fn of INGESTION_SOURCE_REQUIRED_METHODS) {
+    if (typeof source[fn] !== 'function') {
+      errors.push(`IngestionSource.${fn} must be a function.`);
+    }
+  }
+  return {
+    valid: errors.length === 0,
+    id: String(source.id || ''),
+    errors
+  };
+}
+
+function _toAccountContractRecord(acct, holdings) {
+  const a = acct || {};
+  const id = String(a.accountId || '').trim();
+  const bucket = typeof normalizeTaxBucket === 'function' ? normalizeTaxBucket(a.taxBucket || a.accountType || 'Taxable') : String(a.taxBucket || 'Taxable');
+  const acctLots = Array.isArray(holdings) ? holdings.filter(h => h && String(h.accountId || '').trim() === id) : [];
+  const totalMv = acctLots.reduce((s, h) => s + (parseFloat(h.marketValue) || 0), 0);
+  const deployCash = acctLots
+    .filter(h => h && ['CASH_CONTRIB', 'CASH_SETTLE'].includes(String(h.ticker || '').toUpperCase()))
+    .reduce((s, h) => s + (parseFloat(h.marketValue) || parseFloat(h.shares) || 0), 0);
+  return {
+    accountId: id,
+    accountName: String(a.accountName || id),
+    accountType: bucket,
+    taxBucket: bucket,
+    custodian: String(a.custodian || 'Generic'),
+    owner: String(a.owner || 'Joint'),
+    cash: a.cash !== undefined ? Number(a.cash) : Number(totalMv.toFixed(2)),
+    deployableCash: a.deployableCash !== undefined ? Number(a.deployableCash) : Number(deployCash.toFixed(2)),
+    taxable: bucket === 'Taxable'
+  };
+}
+
+function _toLotContractRecord(lot) {
+  const l = lot || {};
+  const sh = parseFloat(l.shares) || 0;
+  const cb = (l.costBasis !== undefined && l.costBasis !== 'N/A' && !isNaN(parseFloat(l.costBasis)))
+    ? parseFloat(l.costBasis)
+    : (!isNaN(parseFloat(l.costBasisTotal)) ? parseFloat(l.costBasisTotal) : 0);
+  const costBasisPerShare = l.costBasisPerShare !== undefined && !isNaN(parseFloat(l.costBasisPerShare))
+    ? parseFloat(l.costBasisPerShare)
+    : (sh > 0 ? Number((cb / sh).toFixed(4)) : 0);
+  const mv = parseFloat(l.marketValue) || (sh * (parseFloat(l.price) || 0));
+  const days = parseInt(l.daysHeld !== undefined ? l.daysHeld : l.holdingPeriodDays, 10) || 0;
+  return {
+    lotId: String(l.lotId || `${l.accountId || 'ACCT'}_${l.ticker || 'UNK'}`),
+    accountId: String(l.accountId || '').trim(),
+    taxBucket: typeof normalizeTaxBucket === 'function' ? normalizeTaxBucket(l.taxBucket || 'Taxable') : String(l.taxBucket || 'Taxable'),
+    ticker: String(l.ticker || '').trim().toUpperCase(),
+    slotId: String(l.slotId || (typeof resolveSlotIdForTicker === 'function' ? resolveSlotIdForTicker(l.ticker) : '')),
+    shares: sh,
+    costBasis: cb,
+    costBasisPerShare,
+    marketValue: mv,
+    acquiredDate: String(l.acquiredDate || l.acquisitionDate || '').slice(0, 10),
+    holdingPeriodDays: Math.max(0, days),
+    isLongTerm: l.isLongTerm !== undefined ? Boolean(l.isLongTerm) : (days > 365),
+    unrealizedGainDollars: l.glDollar !== undefined ? parseFloat(l.glDollar) : Number((mv - cb).toFixed(2))
+  };
+}
+
+function _toTxnContractRecord(tx) {
+  const t = tx || {};
+  const dt = t.date || t.tradeDate || '';
+  const dtIso = dt instanceof Date && !isNaN(dt.getTime()) ? dt.toISOString().slice(0, 10) : String(dt).slice(0, 10);
+  return {
+    txnId: String(t.txnId || ''),
+    date: dtIso,
+    tradeDate: dtIso,
+    accountId: String(t.accountId || '').trim(),
+    taxBucket: typeof normalizeTaxBucket === 'function' ? normalizeTaxBucket(t.taxBucket || 'Taxable') : String(t.taxBucket || 'Taxable'),
+    ticker: String(t.ticker || 'CASH').trim().toUpperCase(),
+    action: String(t.action || t.txnType || t.type || 'UNKNOWN'),
+    shares: parseFloat(t.shares) || 0,
+    price: parseFloat(t.price) || 0,
+    amount: parseFloat(t.amount !== undefined ? t.amount : t.dollarAmount) || 0
+  };
+}
+
+/**
+ * SimpleFIN Bridge adapter implementing the IngestionSource port without changing sync behavior.
+ */
+function createSimpleFinIngestionSource(options) {
+  const opts = options || {};
+  const source = {
+    id: 'SIMPLEFIN_BRIDGE',
+    capabilities: Object.freeze({
+      accounts: true,
+      balances: true,
+      transactions: true,
+      lots: false,
+      closedLots: false,
+      realTimeQuotes: false
+    }),
+    listAccounts(ctx) {
+      const c = Object.assign({}, opts, ctx || {});
+      if (c.rawPayload && typeof listSimpleFinAccounts === 'function') {
+        const sfRes = listSimpleFinAccounts({ rawPayload: c.rawPayload, ss: c.ss, accountsSheet: c.accountsSheet });
+        const sfRows = Array.isArray(sfRes.accounts) ? sfRes.accounts : [];
+        return sfRows.map(r => _toAccountContractRecord({
+          accountId: r.mappedAccountId || r.simpleFinId,
+          accountName: r.name,
+          custodian: r.orgName || 'Generic',
+          taxBucket: 'Taxable',
+          cash: r.balance,
+          deployableCash: 0
+        }, c.holdings));
+      }
+      const accts = Array.isArray(c.accounts) ? c.accounts : (typeof resolveActiveAccountsConfig === 'function' ? resolveActiveAccountsConfig() : (CONFIG.DEFAULT_ACCOUNTS || []));
+      return accts.map(a => _toAccountContractRecord(a, c.holdings));
+    },
+    getBalances(ctx) {
+      const c = Object.assign({}, opts, ctx || {});
+      const asOfDate = String(c.asOfDate || new Date().toISOString().slice(0, 10)).slice(0, 10);
+      if (c.rawPayload && Array.isArray(c.rawPayload.accounts)) {
+        return c.rawPayload.accounts.map(sf => ({
+          accountId: String(sf.id || ''),
+          totalBalanceUsd: parseFloat(sf.balance) || 0,
+          cashBalanceUsd: parseFloat(sf['available-balance'] !== undefined ? sf['available-balance'] : sf.balance) || 0,
+          currency: String(sf.currency || 'USD'),
+          asOfDate
+        }));
+      }
+      const accts = Array.isArray(c.accounts) ? c.accounts : (typeof resolveActiveAccountsConfig === 'function' ? resolveActiveAccountsConfig() : (CONFIG.DEFAULT_ACCOUNTS || []));
+      const holdings = Array.isArray(c.holdings) ? c.holdings : [];
+      return accts.map(a => {
+        const matching = holdings.filter(h => h && String(h.accountId || '').trim() === String(a.accountId || '').trim());
+        const tot = matching.reduce((s, h) => s + (parseFloat(h.marketValue) || 0), 0);
+        const cash = matching.filter(h => h && String(h.ticker || '').toUpperCase().startsWith('CASH')).reduce((s, h) => s + (parseFloat(h.marketValue) || 0), 0);
+        return {
+          accountId: String(a.accountId || ''),
+          totalBalanceUsd: Number(tot.toFixed(2)),
+          cashBalanceUsd: Number(cash.toFixed(2)),
+          currency: 'USD',
+          asOfDate
+        };
+      });
+    },
+    getTransactions(since, ctx) {
+      const c = Object.assign({}, opts, ctx || {});
+      const sinceIso = since ? String(since).slice(0, 10) : '';
+      let rows = Array.isArray(c.txns) ? c.txns.slice() : [];
+      if (!rows.length && c.rawPayload && Array.isArray(c.rawPayload.accounts)) {
+        for (const sfAcct of c.rawPayload.accounts) {
+          for (const tx of (sfAcct.transactions || [])) {
+            const tradeEpoch = tx.transacted_at || tx.posted || 0;
+            const dtIso = tradeEpoch ? new Date(tradeEpoch * 1000).toISOString().slice(0, 10) : '';
+            const cls = typeof classifySimpleFinTransaction === 'function'
+              ? classifySimpleFinTransaction(tx.description, tx.amount, { taxBucket: 'Taxable' })
+              : { txnType: 'UNKNOWN', ticker: 'CASH', shares: 0 };
+            rows.push({
+              txnId: String(tx.id || ''),
+              tradeDate: dtIso,
+              accountId: String(sfAcct.id || ''),
+              taxBucket: 'Taxable',
+              txnType: cls.txnType,
+              ticker: cls.ticker,
+              shares: cls.shares || 0,
+              amount: parseFloat(tx.amount) || 0
+            });
+          }
+        }
+      }
+      return rows
+        .map(_toTxnContractRecord)
+        .filter(t => !sinceIso || (t.date && t.date >= sinceIso));
+    },
+    getLots() {
+      return [];
+    }
+  };
+  return source;
+}
+
+/**
+ * Custodian Lot CSV / Holdings ledger adapter implementing the IngestionSource port.
+ */
+function createCustodianCsvIngestionSource(options) {
+  const opts = options || {};
+  const source = {
+    id: 'CUSTODIAN_CSV',
+    capabilities: Object.freeze({
+      accounts: true,
+      balances: false,
+      transactions: false,
+      lots: true,
+      closedLots: true,
+      realTimeQuotes: false
+    }),
+    listAccounts(ctx) {
+      const c = Object.assign({}, opts, ctx || {});
+      const accts = Array.isArray(c.accounts) ? c.accounts : (typeof resolveActiveAccountsConfig === 'function' ? resolveActiveAccountsConfig() : (CONFIG.DEFAULT_ACCOUNTS || []));
+      return accts.map(a => _toAccountContractRecord(a, c.holdings));
+    },
+    getBalances() {
+      return [];
+    },
+    getTransactions() {
+      return [];
+    },
+    getLots(accountId, ctx) {
+      const c = Object.assign({}, opts, ctx || {});
+      const targetAcct = String(accountId || '').trim().toUpperCase();
+      let rawLots = [];
+      if (c.csvText && typeof parseCustodianLotCsv === 'function') {
+        const parsed = parseCustodianLotCsv(String(c.csvText), c.fileName || 'csv_upload.csv', {
+          accountIdOverride: c.accountIdOverride || accountId || '',
+          tickerOverride: c.tickerOverride || '',
+          accounts: c.accounts,
+          holdings: c.holdings
+        });
+        rawLots = Array.isArray(parsed && parsed.lots) ? parsed.lots : [];
+      } else if (Array.isArray(c.holdings)) {
+        rawLots = c.holdings;
+      } else if (c.holdingsSheet && typeof _getLiveHoldings === 'function') {
+        rawLots = _getLiveHoldings(c.holdingsSheet);
+      }
+      return rawLots
+        .map(_toLotContractRecord)
+        .filter(l => !targetAcct || l.accountId.toUpperCase() === targetAcct);
+    }
+  };
+  return source;
+}
+
+function createIngestionSourceRegistry(options) {
+  const sf = createSimpleFinIngestionSource(options);
+  const csv = createCustodianCsvIngestionSource(options);
+  return {
+    SIMPLEFIN_BRIDGE: sf,
+    CUSTODIAN_CSV: csv
+  };
+}
+
+

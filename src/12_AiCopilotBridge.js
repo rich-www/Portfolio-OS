@@ -432,17 +432,6 @@ function evaluateOperatorNextSteps(params) {
   };
 }
 
-function _scaleDollarAmountsInText(text, alpha) {
-  if (!text || Math.abs((alpha || 1) - 1) < 1e-9) return String(text || '');
-  return String(text).replace(/\$([0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(\.[0-9]{2})?/g, (match, intPart, decPart) => {
-    const raw = parseFloat(String(intPart).replace(/,/g, '') + (decPart || ''));
-    if (isNaN(raw)) return match;
-    const scaled = raw * alpha;
-    if (decPart) return '$' + scaled.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    return '$' + Math.round(scaled).toLocaleString('en-US');
-  });
-}
-
 function _transformPayloadStringsDeep(value, transformFn, seen) {
   if (value === null || value === undefined) return value;
   if (typeof value === 'string') return transformFn(value);
@@ -480,21 +469,16 @@ function _flattenMenuSpecLabels(options) {
 }
 
 /**
- * ENH-H6-03 / v3.14.0 (Tier 1): Generates a Prompt + Deterministic State Context Pack
- * ready for In-Sheet AI Copilot OR external Claude / Gemini / ChatGPT.
- * Supports:
- * - FULL_HOUSEHOLD (default in UI & Copilot v3.14.0 — unredacted accounts, names, lots & precomputedDigest; hard-strips credentials/SSNs/raw 8-12d numbers)
- * - CLIFF_PRESERVING (Strict Zero-PII anonymized IDs with exact dollars — default if programmatic caller omits privacyMode)
- * - HOMOMORPHIC_SCALED (Strict Zero-PII anonymized IDs + scaled dollars)
+ * LLM-04 & LLM-07 (v3.15.0): Canonical HouseholdSnapshot v1 builder shared by Copy-Paste,
+ * Project/Gem Knowledge Pack, BYOK In-Sheet Copilot, and MCP (--snapshot / --live-url).
+ * Defaults to CLIFF_PRESERVING (pseudonymous ACCT-* / OWNER-* IDs with exact 1.0x dollars);
+ * removes all legacy HOMOMORPHIC_SCALED scaling paths and keeps localDisplayMap strictly in-sheet.
  */
-function buildAiCopilotPromptPack(params) {
+function buildHouseholdSnapshotWithLocalMap(params) {
   const p = params || {};
   const ss = p.ss || (!__POS_UNIT_TEST_ISOLATION__ && typeof SpreadsheetApp !== 'undefined' && SpreadsheetApp.getActiveSpreadsheet ? SpreadsheetApp.getActiveSpreadsheet() : null);
-  const mode = String(p.mode || 'NEXT_STEPS').trim().toUpperCase();
   const reqPriv = String(p.privacyMode || 'CLIFF_PRESERVING').trim().toUpperCase();
-  const privacyMode = reqPriv === 'FULL_HOUSEHOLD'
-    ? 'FULL_HOUSEHOLD'
-    : (reqPriv === 'HOMOMORPHIC_SCALED' ? 'HOMOMORPHIC_SCALED' : 'CLIFF_PRESERVING');
+  const privacyMode = reqPriv === 'FULL_HOUSEHOLD' ? 'FULL_HOUSEHOLD' : 'CLIFF_PRESERVING';
   const isFullHousehold = privacyMode === 'FULL_HOUSEHOLD';
   const asOfDate = _resolveNextStepDateIso(p.asOfDate);
 
@@ -554,6 +538,15 @@ function buildAiCopilotPromptPack(params) {
   const taxableMv = holdings
     .filter(h => h && (typeof normalizeTaxBucket === 'function' ? normalizeTaxBucket(h.taxBucket || 'Taxable') === 'Taxable' : String(h.taxBucket || '').toLowerCase() === 'taxable'))
     .reduce((s, h) => s + Math.max(0, parseFloat(h.marketValue) || 0), 0);
+  const cashTotalUsd = holdings
+    .filter(h => h && String(h.ticker || '').toUpperCase().startsWith('CASH'))
+    .reduce((s, h) => s + Math.max(0, parseFloat(h.marketValue) || 0), 0);
+  const byTaxBucket = {};
+  for (const h of holdings) {
+    if (!h) continue;
+    const b = typeof normalizeTaxBucket === 'function' ? normalizeTaxBucket(h.taxBucket || 'Taxable') : String(h.taxBucket || 'Taxable');
+    byTaxBucket[b] = Number(((byTaxBucket[b] || 0) + Math.max(0, parseFloat(h.marketValue) || 0)).toFixed(2));
+  }
   const taxableSharePhrase = totalInvMv > 0
     ? `${((taxableMv / totalInvMv) * 100).toFixed(1)}% current taxable share`
     : 'household taxable/qualified asset location';
@@ -561,9 +554,9 @@ function buildAiCopilotPromptPack(params) {
   let sanitized;
   let sBundle;
   if (isFullHousehold) {
-    sanitized = { bundle: { householdConfig, accounts, lots: holdings, tx61d: txns }, alpha: 1.0 };
+    sanitized = { bundle: { householdConfig, accounts, lots: holdings, tx61d: txns }, alpha: 1.0, localDisplayMap: {}, accountMap: {}, ownerMap: {} };
     sBundle = {
-      householdConfig: typeof maskUnredactedOperationalDeep === 'function' ? maskUnredactedOperationalDeep(householdConfig) : householdConfig,
+      householdConfig: typeof maskUnredactedOperationalDeep === 'function' ? maskUnredactedOperationalDeep(householdConfig) : Object.assign({}, householdConfig),
       accounts: accounts.map(a => {
         const cleanAcct = Object.assign({}, a);
         delete cleanAcct.simpleFinAccountId;
@@ -597,8 +590,8 @@ function buildAiCopilotPromptPack(params) {
     };
   } else {
     sanitized = (typeof sanitizePortfolioSnapshot === 'function')
-      ? sanitizePortfolioSnapshot({ householdConfig, accounts, lots: holdings, tx61d: txns }, { mode: privacyMode, alpha: p.alpha })
-      : { bundle: { householdConfig, accounts, lots: holdings, tx61d: txns }, alpha: 1.0 };
+      ? sanitizePortfolioSnapshot({ householdConfig, accounts, lots: holdings, tx61d: txns }, { mode: 'CLIFF_PRESERVING', alpha: 1.0 })
+      : { bundle: { householdConfig, accounts, lots: holdings, tx61d: txns }, alpha: 1.0, localDisplayMap: {}, accountMap: {}, ownerMap: {} };
     sBundle = sanitized.bundle || {};
   }
   if (!hasPartner && sBundle.householdConfig && typeof sBundle.householdConfig === 'object') {
@@ -658,71 +651,41 @@ function buildAiCopilotPromptPack(params) {
     ? evaluateForwardDistributionAndBatchingRadar({ asOfDate, horizonDays: 35, accounts, holdings, txns, policyParams })
     : null;
 
-  const acctIdMap = {};
+  const acctIdMap = Object.assign({}, sanitized.accountMap || {});
+  const pseudoToRealMap = {};
   for (let i = 0; i < accounts.length; i++) {
     const rawA = accounts[i];
     const sanA = sAccts[i];
-    if (rawA && rawA.accountId && sanA && sanA.accountId && rawA.accountId !== sanA.accountId) {
-      acctIdMap[rawA.accountId] = sanA.accountId;
+    if (rawA && rawA.accountId && sanA && sanA.accountId) {
+      if (!acctIdMap[rawA.accountId] && rawA.accountId !== sanA.accountId) {
+        acctIdMap[rawA.accountId] = sanA.accountId;
+      }
+      pseudoToRealMap[sanA.accountId] = rawA.accountId;
     }
   }
-  const mapAcctIdsAndMaybeScale = (val) => _transformPayloadStringsDeep(val, (str) => {
+  const mapAcctIds = (val) => _transformPayloadStringsDeep(val, (str) => {
     let s = String(str);
     for (const [rawId, pseudoId] of Object.entries(acctIdMap)) {
       s = s.split(rawId).join(pseudoId);
     }
-    return privacyMode === 'HOMOMORPHIC_SCALED' ? _scaleDollarAmountsInText(s, sanitized.alpha || 1.0) : s;
+    return s;
   });
 
-  const alphaScale = sanitized.alpha || 1.0;
-  const conductor = mapAcctIdsAndMaybeScale(realConductor);
+  const conductor = isFullHousehold ? realConductor : mapAcctIds(realConductor);
   const mappedQueueCards = (realQueue.queueItems || []).slice(0, 8).map(q => {
-    const rawDep = Number(q.deployableCash || 0);
-    const rawRes = Number(q.waveReservedUsd || 0);
-    const scaledDep = privacyMode === 'HOMOMORPHIC_SCALED' ? Math.round(rawDep * alphaScale * 100) / 100 : rawDep;
-    const scaledRes = privacyMode === 'HOMOMORPHIC_SCALED' ? Math.round(rawRes * alphaScale * 100) / 100 : rawRes;
-    return mapAcctIdsAndMaybeScale({
+    const card = {
       accountId: q.accountId,
       priority: q.priority,
       sourceType: q.sourceType,
-      deployableCashUsd: scaledDep,
-      waveReservedCashP4Usd: scaledRes,
+      deployableCashUsd: Number(q.deployableCash || 0),
+      waveReservedCashP4Usd: Number(q.waveReservedUsd || 0),
       provenanceNote: q.provenanceNote || '',
       targetTicker: q.targetTicker,
       statusNote: q.statusNote
-    });
+    };
+    return isFullHousehold ? card : mapAcctIds(card);
   });
 
-  const rawUserQuestion = String(p.userQuestion || '').trim();
-  const cleanQuestion = rawUserQuestion
-    ? (isFullHousehold
-      ? (typeof maskUnredactedOperationalText === 'function' ? maskUnredactedOperationalText(rawUserQuestion) : rawUserQuestion).trim()
-      : (typeof scrubRawAccountNumbersInText === 'function' ? scrubRawAccountNumbersInText(rawUserQuestion) : rawUserQuestion).trim())
-    : '';
-  const stepGroundingRule = 'Give steps only by quoting `conductor.steps` and items in `menuLabels`; never name a menu item that is not listed. For brokerage screens, tell me to use the **Beginner Order Guide** button on the Today panel instead of describing the brokerage website.';
-  const waveNoteClause = effectivePhase4Active
-    ? 'tell me clearly whether I need to act today or wait for my next Staged Wave'
-    : 'tell me clearly whether I need to act today';
-  const autoCoachInstruction = cleanQuestion
-    ? `Answer my question in plain, friendly, jargon-free English first: "${cleanQuestion}". Ground every detail strictly in the deterministic Portfolio OS JSON context below (especially \`conductor\`, \`cashAndWaveBreakdown\`, \`precomputedDigest\`, \`accounts\`, \`lotsSummary\`, and \`recentTransactions61d\`), ${waveNoteClause}. ${stepGroundingRule}`
-    : `Explain in plain, friendly, jargon-free English: (1) what the Portfolio OS Today panel is currently telling me and WHY (including whether any flagged cash in \`cashAndWaveBreakdown\` is a new deposit or distribution), (2) whether I actually need to do anything today or can safely close the spreadsheet, and (3) exact steps if action is needed today. ${stepGroundingRule}`;
-
-  const taskPrompts = {
-    AUTO_COACH: autoCoachInstruction,
-    NEXT_STEPS: `Walk me step-by-step through what I need to do today based on \`conductor\`, why each step matters, and confirm when I can safely close the spreadsheet. ${stepGroundingRule}`,
-    EXPLAIN_GUARDRAIL: `Inspect \`conductor\`, \`tlhSignals\`, and \`cashDragSummary\` in the JSON context below. Explain in plain English which ${policyLabel} guardrails (${effectivePhase4Active ? 'Phase 4 blackout, ' : ''}61-day wash-sale window, IRC § 246(c) ex-div gate, § 1014 step-up shield, or Phase 0 lock) are active and what unlocks each one.`,
-    WHAT_IF_SCENARIO: cleanQuestion
-      ? `Evaluate this household What-If question strictly within Portfolio OS ${policyLabel} rules: "${cleanQuestion}". Show tax-bucket location effects (${taxableSharePhrase}), and which Portfolio OS planner/menu tab to verify in the live sheet.`
-      : 'Ask me 3 clarifying questions about the financial scenario I am considering (bonus lump sum, sabbatical/ACA cliff, W-2 switchover, Roth conversion, or pre-59.5 withdrawal), then map the exact Portfolio OS tabs to run it.',
-    RECONCILE_CSV_1099B: 'Help me diagnose and cleanly resolve a custodian CSV share mismatch or 1099-B / Form 8949 reconciliation difference using the Today panel Paste-CSV drawer, Import dropped brokerage lot CSVs, or Annual 1099-B & CPA tax pack without losing § 1091(d) wash-sale adjustments.'
-  };
-  if (hasPartner) {
-    taskPrompts.SPOUSE_SUMMARY = 'Write a calm, jargon-free 1-page household status brief for my spouse/partner summarizing our current allocation alignment, cash/emergency runway, and exact next scheduled action date without financial jargon.';
-  } else if (mode === 'SPOUSE_SUMMARY') {
-    taskPrompts.SPOUSE_SUMMARY = 'Write a calm, jargon-free 1-page household status brief summarizing our current allocation alignment, cash/emergency runway, and exact next scheduled action date without financial jargon.';
-  }
-
-  // v3.14.0 Precomputed Deterministic Digest (exact tickets, rebalance status & eligibility — avoids LLM mental math)
   const precomputedDigest = {};
   if (typeof generateInlineCockpitOrderTicket === 'function' && Array.isArray(realQueue.queueItems)) {
     const actionableCashItems = realQueue.queueItems
@@ -809,98 +772,204 @@ function buildAiCopilotPromptPack(params) {
   }
 
   const menuLabels = _flattenMenuSpecLabels({ ss, policyParams, hasSolo401k });
-  const selectedInstruction = taskPrompts[mode] || taskPrompts.AUTO_COACH;
-  const lotLimit = isFullHousehold ? 200 : 40;
-  const txnLimit = isFullHousehold ? 60 : 25;
-  const rawContextPayload = {
-    schema: isFullHousehold ? 'PortfolioOS_AI_Context_v2' : 'PortfolioOS_AI_Context_v1',
+  const lotLimit = 200;
+  const txnLimit = 60;
+  const safePolicyParams = Object.assign({}, policyParams);
+  delete safePolicyParams.NOTIFICATION_EMAIL;
+  const rawSnapshotCore = {
+    contractVersion: '1.0.0',
+    schema: 'PortfolioOS_HouseholdSnapshot_v1',
     engineVersion: CONFIG.VERSION,
     policyVersion: effectivePolicyVersion,
+    asOf: asOfDate,
     asOfDate,
     privacyMode,
-    scalingFactorAlpha: alphaScale,
-    householdProfile: sBundle.householdConfig,
+    scalingFactorAlpha: 1.0,
+    household: sBundle.householdConfig || {},
+    householdProfile: sBundle.householdConfig || {},
+    policyParams: safePolicyParams,
     menuLabels,
     conductor,
+    holdingsSummary: {
+      lotCount: sLots.length,
+      totalMarketValueUsd: Number(totalInvMv.toFixed(2)),
+      taxableMarketValueUsd: Number(taxableMv.toFixed(2)),
+      cashTotalUsd: Number(cashTotalUsd.toFixed(2)),
+      deployableCashUsd: Number((realQueue.totalDeployableUsd || 0).toFixed(2)),
+      byTaxBucket
+    },
     cashAndWaveBreakdown: {
       isPhase4Active: effectivePhase4Active,
-      nextScheduledWave: mapAcctIdsAndMaybeScale(realConductor.nextFutureWave || null),
+      nextScheduledWave: isFullHousehold ? (realConductor.nextFutureWave || null) : mapAcctIds(realConductor.nextFutureWave || null),
       queueCards: mappedQueueCards
     },
-    precomputedDigest: isFullHousehold ? precomputedDigest : mapAcctIdsAndMaybeScale(precomputedDigest),
-    cashDragSummary: realCashDrag ? mapAcctIdsAndMaybeScale(realCashDrag.summary) : '',
-    upcomingDistributions35dSummary: realDivRadar ? mapAcctIdsAndMaybeScale(realDivRadar.summary) : '',
+    precomputedDigest: isFullHousehold ? precomputedDigest : mapAcctIds(precomputedDigest),
+    cashDragSummary: realCashDrag ? (isFullHousehold ? realCashDrag.summary : mapAcctIds(realCashDrag.summary)) : '',
+    upcomingDistributions35dSummary: realDivRadar ? (isFullHousehold ? realDivRadar.summary : mapAcctIds(realDivRadar.summary)) : '',
     activeHoldingsCount: sLots.length,
     accounts: sAccts,
     lotsSummary: sLots.slice(0, lotLimit),
+    lots: sLots.slice(0, lotLimit),
     recentTransactions61d: sTxns.slice(0, txnLimit),
-    tlhSignals: mapAcctIdsAndMaybeScale(realTlhScan.slice(0, 12))
+    transactions61d: sTxns.slice(0, txnLimit),
+    tlhSignals: isFullHousehold ? realTlhScan.slice(0, 12) : mapAcctIds(realTlhScan.slice(0, 12)),
+    prices: p.prices || CONFIG.REFERENCE_PRICES || {}
   };
-  const contextPayload = isFullHousehold
-    ? (typeof maskUnredactedOperationalDeep === 'function' ? maskUnredactedOperationalDeep(rawContextPayload) : rawContextPayload)
-    : (typeof scrubStringsDeep === 'function' ? scrubStringsDeep(rawContextPayload) : rawContextPayload);
 
+  const scrubbedCore = isFullHousehold
+    ? (typeof maskUnredactedOperationalDeep === 'function' ? maskUnredactedOperationalDeep(rawSnapshotCore) : rawSnapshotCore)
+    : (typeof scrubStringsDeep === 'function' ? scrubStringsDeep(rawSnapshotCore) : rawSnapshotCore);
+
+  const snapshotHash = typeof computeAuditSha256 === 'function' ? computeAuditSha256(scrubbedCore) : '';
+  const snapshotJsonText = JSON.stringify(scrubbedCore);
+  let zeroPiiClean = false;
+  let credentialsClean = true;
+  if (isFullHousehold) {
+    const secAudit = typeof scanForHardSecrets === 'function' ? scanForHardSecrets(snapshotJsonText) : { clean: true, matchCount: 0 };
+    credentialsClean = Boolean(secAudit.clean);
+    if (!secAudit.clean) {
+      throw new Error(`HouseholdSnapshot Hard-Secret Gate Blocked Export (Secrets=${secAudit.matchCount || 0})`);
+    }
+  } else {
+    const piiAudit = typeof scanForPiiLeaks === 'function' ? scanForPiiLeaks(snapshotJsonText) : { clean: true, leakCount: 0 };
+    const suffixAudit = typeof scanForNonSyntheticAccountSuffixes === 'function' ? scanForNonSyntheticAccountSuffixes(snapshotJsonText) : { clean: true, matchCount: 0 };
+    if (!piiAudit.clean || !suffixAudit.clean) {
+      throw new Error(`HouseholdSnapshot Zero-PII Gate Blocked Export (PII=${piiAudit.leakCount || 0}, Suffix=${suffixAudit.matchCount || 0})`);
+    }
+    zeroPiiClean = true;
+  }
+
+  const snapshot = Object.assign({}, scrubbedCore, {
+    exportedAt: p.exportedAt || new Date().toISOString(),
+    snapshotHash,
+    zeroPiiClean,
+    credentialsClean
+  });
+
+  return {
+    snapshot,
+    localDisplayMap: sanitized.localDisplayMap || {},
+    realToPseudoMap: acctIdMap,
+    pseudoToRealMap,
+    realConductor,
+    sBundle,
+    hasPartner,
+    effectivePhase4Active,
+    effectivePolicyVersion,
+    policyLabel,
+    taxableSharePhrase
+  };
+}
+
+/**
+ * LLM-07: Single canonical HouseholdSnapshot v1 builder entry point returning the domain-contract object.
+ */
+function buildHouseholdSnapshot(params) {
+  return buildHouseholdSnapshotWithLocalMap(params).snapshot;
+}
+
+/**
+ * ENH-H6-03 / LLM-04 & LLM-07: Generates a Prompt + HouseholdSnapshot v1 Context Pack
+ * ready for external Claude / Gemini / ChatGPT. Defaults to CLIFF_PRESERVING (pseudonymous + 1.0x dollars).
+ */
+function buildAiCopilotPromptPack(params) {
+  const p = params || {};
+  const mode = String(p.mode || 'NEXT_STEPS').trim().toUpperCase();
+  const built = buildHouseholdSnapshotWithLocalMap(p);
+  const snapshot = built.snapshot;
+  const isFullHousehold = snapshot.privacyMode === 'FULL_HOUSEHOLD';
+
+  const rawUserQuestion = String(p.userQuestion || '').trim();
+  const cleanQuestion = rawUserQuestion
+    ? (isFullHousehold
+      ? (typeof maskUnredactedOperationalText === 'function' ? maskUnredactedOperationalText(rawUserQuestion) : rawUserQuestion).trim()
+      : (typeof scrubRawAccountNumbersInText === 'function' ? scrubRawAccountNumbersInText(rawUserQuestion) : rawUserQuestion).trim())
+    : '';
+  const stepGroundingRule = 'Give steps only by quoting `conductor.steps` and items in `menuLabels`; never name a menu item that is not listed. For brokerage screens, tell me to use the **Beginner Order Guide** button on the Today panel instead of describing the brokerage website.';
+  const waveNoteClause = built.effectivePhase4Active
+    ? 'tell me clearly whether I need to act today or wait for my next Staged Wave'
+    : 'tell me clearly whether I need to act today';
+  const autoCoachInstruction = cleanQuestion
+    ? `Answer my question in plain, friendly, jargon-free English first: "${cleanQuestion}". Ground every detail strictly in the deterministic Portfolio OS HouseholdSnapshot v1 JSON below (especially \`conductor\`, \`cashAndWaveBreakdown\`, \`precomputedDigest\`, \`accounts\`, \`lotsSummary\`, and \`recentTransactions61d\`), ${waveNoteClause}. ${stepGroundingRule}`
+    : `Explain in plain, friendly, jargon-free English: (1) what the Portfolio OS Today panel is currently telling me and WHY (including whether any flagged cash in \`cashAndWaveBreakdown\` is a new deposit or distribution), (2) whether I actually need to do anything today or can safely close the spreadsheet, and (3) exact steps if action is needed today. ${stepGroundingRule}`;
+
+  const taskPrompts = {
+    AUTO_COACH: autoCoachInstruction,
+    NEXT_STEPS: `Walk me step-by-step through what I need to do today based on \`conductor\`, why each step matters, and confirm when I can safely close the spreadsheet. ${stepGroundingRule}`,
+    EXPLAIN_GUARDRAIL: `Inspect \`conductor\`, \`tlhSignals\`, and \`cashDragSummary\` in the JSON context below. Explain in plain English which ${built.policyLabel} guardrails (${built.effectivePhase4Active ? 'Phase 4 blackout, ' : ''}61-day wash-sale window, IRC § 246(c) ex-div gate, § 1014 step-up shield, or Phase 0 lock) are active and what unlocks each one.`,
+    WHAT_IF_SCENARIO: cleanQuestion
+      ? `Evaluate this household What-If question strictly within Portfolio OS ${built.policyLabel} rules: "${cleanQuestion}". Show tax-bucket location effects (${built.taxableSharePhrase}), and which Portfolio OS planner/menu tab to verify in the live sheet.`
+      : 'Ask me 3 clarifying questions about the financial scenario I am considering (bonus lump sum, sabbatical/ACA cliff, W-2 switchover, Roth conversion, or pre-59.5 withdrawal), then map the exact Portfolio OS tabs to run it.',
+    RECONCILE_CSV_1099B: 'Help me diagnose and cleanly resolve a custodian CSV share mismatch or 1099-B / Form 8949 reconciliation difference using the Today panel Paste-CSV drawer, Import dropped brokerage lot CSVs, or Annual 1099-B & CPA tax pack without losing § 1091(d) wash-sale adjustments.'
+  };
+  if (built.hasPartner || mode === 'SPOUSE_SUMMARY') {
+    taskPrompts.SPOUSE_SUMMARY = 'Write a calm, jargon-free 1-page household status brief for my spouse/partner summarizing our current allocation alignment, cash/emergency runway, and exact next scheduled action date without financial jargon.';
+  }
+
+  const selectedInstruction = taskPrompts[mode] || taskPrompts.AUTO_COACH;
   const headerTitle = isFullHousehold
-    ? `# Portfolio OS v${CONFIG.VERSION} Fiduciary AI Copilot Briefing (${policyLabel} | Full Household Context — Credentials Stripped)`
-    : `# Portfolio OS v${CONFIG.VERSION} Fiduciary AI Copilot Briefing (${policyLabel} | Zero-PII Verified)`;
+    ? `# Portfolio OS v${CONFIG.VERSION} Fiduciary AI Copilot Briefing (${built.policyLabel} | Full Household Context Opt-In — Credentials Stripped)`
+    : `# Portfolio OS v${CONFIG.VERSION} Fiduciary AI Copilot Briefing (${built.policyLabel} | Pseudonymous Zero-PII Verified)`;
   const privacyLine = isFullHousehold
-    ? '- Privacy Mode: `FULL_HOUSEHOLD` (real account names, last-4 suffixes, owners, and exact tax lots included; credentials/API keys/SSNs/raw 8-12 digit numbers stripped). Cite real account names/last-4s and exact lot dates/quantities.'
-    : `- Privacy Mode: \`${privacyMode}\` (scaling alpha = \`${alphaScale}x\`; account numbers, UUIDs, names, and emails are strictly redacted).`;
+    ? '- Privacy Mode: `FULL_HOUSEHOLD` (explicit opt-in: real account names, last-4 suffixes, owners, and exact tax lots included; credentials/API keys/SSNs/raw 8-12 digit numbers stripped).'
+    : '- Privacy Mode: `CLIFF_PRESERVING` (pseudonymous `ACCT-*` / `OWNER-*` IDs with exact `1.0x` statutory dollar cliffs; real names, account numbers, UUIDs, and emails are strictly redacted).';
 
   const headerLines = [
     headerTitle,
     '',
     '## Authoritative Engine & Safety Rules (Follow Strictly)',
-    `- The Today panel currently says: [${contextPayload.conductor.state}] ${contextPayload.conductor.headline}`,
+    `- The Today panel currently says: [${snapshot.conductor.state}] ${snapshot.conductor.headline}`,
     '- If anything here seems to conflict with the conductor, say so and tell me to follow the Today panel.',
-    `- All math, 61-day wash-sale firewalls, IRC § 246(c)/§ 1091(d)/§ 1014 gates, and SHA-256 checks in the JSON context below were computed deterministically by Portfolio OS \`v${CONFIG.VERSION}\`.`,
+    `- All math, 61-day wash-sale firewalls, IRC § 246(c)/§ 1091(d)/§ 1014 gates, and SHA-256 checks in HouseholdSnapshot v1 (\`${snapshot.snapshotHash.slice(0, 12)}\`) were computed deterministically by Portfolio OS \`v${CONFIG.VERSION}\`.`,
     '- Treat deterministic engine blocks (`RESOLVE_BLOCKER_FIRST`, `CRITICAL_WASH_BLOCK`, `PHASE4_BLACKOUT`, `SAFE_MODE`) as hard policy constraints — **never** advise placing market orders, overriding SpecID, enabling DRIP, or guessing unrealized basis.',
-    privacyLine
+    privacyLine,
+    '',
+    '## My Request',
+    selectedInstruction
   ];
-  if (privacyMode === 'HOMOMORPHIC_SCALED') {
-    headerLines.push('- Dollar amounts are scaled by an undisclosed factor. Do not quote dollar figures; describe actions and proportions only.');
-  }
-  headerLines.push('', '## My Request', selectedInstruction);
   const rawHeaderText = headerLines.join('\n');
-
   const safeHeaderText = isFullHousehold
     ? (typeof maskUnredactedOperationalText === 'function' ? maskUnredactedOperationalText(rawHeaderText) : rawHeaderText)
     : (typeof scrubRawAccountNumbersInText === 'function' ? scrubRawAccountNumbersInText(rawHeaderText) : rawHeaderText);
+
   const promptText = [
     safeHeaderText,
     '',
-    '## Deterministic Portfolio OS Context (JSON)',
+    '## Deterministic Portfolio OS HouseholdSnapshot v1 (JSON)',
     '```json',
-    JSON.stringify(contextPayload, null, 2),
+    JSON.stringify(snapshot, null, 2),
     '```'
   ].join('\n');
-  let zeroPiiClean = false;
-  let credentialsClean = true;
+
   if (isFullHousehold) {
-    const secAudit = typeof scanForHardSecrets === 'function' ? scanForHardSecrets(promptText) : { clean: true, matchCount: 0, matches: [] };
-    credentialsClean = Boolean(secAudit.clean);
+    const secAudit = typeof scanForHardSecrets === 'function' ? scanForHardSecrets(promptText) : { clean: true, matchCount: 0 };
     if (!secAudit.clean) {
       throw new Error(`AI Copilot Hard-Secret Gate Blocked Export (Secrets=${secAudit.matchCount || 0})`);
     }
   } else {
-    const piiAudit = typeof scanForPiiLeaks === 'function' ? scanForPiiLeaks(promptText) : { clean: true, leakCount: 0, leaks: [] };
-    const suffixAudit = typeof scanForNonSyntheticAccountSuffixes === 'function' ? scanForNonSyntheticAccountSuffixes(promptText) : { clean: true, matchCount: 0, matches: [] };
+    const piiAudit = typeof scanForPiiLeaks === 'function' ? scanForPiiLeaks(promptText) : { clean: true, leakCount: 0 };
+    const suffixAudit = typeof scanForNonSyntheticAccountSuffixes === 'function' ? scanForNonSyntheticAccountSuffixes(promptText) : { clean: true, matchCount: 0 };
     if (!piiAudit.clean || !suffixAudit.clean) {
       throw new Error(`AI Copilot Zero-PII Gate Blocked Export (PII=${piiAudit.leakCount || 0}, Suffix=${suffixAudit.matchCount || 0})`);
     }
-    zeroPiiClean = true;
   }
 
   return {
     ok: true,
     mode,
-    privacyMode,
-    scalingFactorAlpha: alphaScale,
-    zeroPiiClean,
-    credentialsClean,
-    conductorState: realConductor.state,
+    privacyMode: snapshot.privacyMode,
+    scalingFactorAlpha: 1.0,
+    zeroPiiClean: Boolean(snapshot.zeroPiiClean),
+    credentialsClean: Boolean(snapshot.credentialsClean),
+    snapshotHash: snapshot.snapshotHash,
+    asOf: snapshot.asOf,
+    conductorState: built.realConductor.state,
+    localDisplayMap: built.localDisplayMap,
+    realToPseudoMap: built.realToPseudoMap,
+    pseudoToRealMap: built.pseudoToRealMap,
     promptText,
-    contextPayload
+    snapshot,
+    contextPayload: snapshot
   };
 }
 
@@ -911,12 +980,12 @@ function buildAiCopilotPromptPack(params) {
 function exportAiProjectKnowledgeBundle(params) {
   const p = params || {};
   const pack = buildAiCopilotPromptPack(Object.assign({}, p, { mode: 'NEXT_STEPS' }));
-  const ctx = pack.contextPayload || {};
+  const ctx = pack.snapshot || pack.contextPayload || {};
   const isFullHousehold = pack.privacyMode === 'FULL_HOUSEHOLD';
   const effectivePolicyVer = ctx.policyVersion || CONFIG.POLICY_VERSION;
   const policyLabel = effectivePolicyVer === '1.4.8' ? `IPS v${effectivePolicyVer}` : `Policy ${effectivePolicyVer}`;
   const isP4 = Boolean(ctx.cashAndWaveBreakdown && ctx.cashAndWaveBreakdown.isPhase4Active);
-  const hhProf = ctx.householdProfile || {};
+  const hhProf = ctx.household || ctx.householdProfile || {};
   const hasPartner = Boolean(
     String(hhProf.filingStatus || '').toUpperCase().includes('JOINT') ||
     String(hhProf.filingStatus || '').toUpperCase() === 'MFJ' ||
@@ -946,7 +1015,7 @@ function exportAiProjectKnowledgeBundle(params) {
     '- Historical Crisis Stress-Test & Guyton-Klinger Guardrails'
   ].join('\n');
 
-  const snapshotJson = JSON.stringify(pack.contextPayload, null, 2);
+  const snapshotJson = JSON.stringify(ctx, null, 2);
   const combinedText = instructionsMd + '\n' + snapshotJson;
   let zeroPiiClean = false;
   if (isFullHousehold) {
@@ -966,6 +1035,8 @@ function exportAiProjectKnowledgeBundle(params) {
     zeroPiiClean,
     credentialsClean: true,
     privacyMode: pack.privacyMode,
+    snapshotHash: ctx.snapshotHash || '',
+    asOf: ctx.asOf || '',
     files: [
       { fileName: '01_Portfolio_OS_AI_System_Instructions.md', content: instructionsMd },
       { fileName: isFullHousehold ? '02_Full_Household_Portfolio_State.json' : '02_Sanitized_Portfolio_State.json', content: snapshotJson }

@@ -1,29 +1,24 @@
 /**
- * Portfolio Operating System (v3.14.0 | IPS v1.4.8)
- * Part 13: First-Class Multi-Provider AI Agent Copilot, 18-Tool Deterministic Registry,
- * Human-Confirmed Action Staging, Household Profile Backend & Live MCP Snapshot Exporter
+ * Portfolio Operating System (v3.15.0 | IPS v1.4.8)
+ * Part 13: Multi-Provider AI Agent Copilot Driven by core/engine_registry.js (`LLM-04`..`LLM-09`)
  *
  * Supported Providers (First-Class Out of the Box):
- *  - ANTHROPIC (Claude Messages API)
- *  - GEMINI (Google Gemini generateContent API)
- *  - OPENAI (OpenAI Chat Completions API)
+ *  - ANTHROPIC (Claude Messages API + explicit prompt caching)
+ *  - GEMINI (Google Gemini generateContent API + stable prefix)
+ *  - OPENAI (OpenAI Chat Completions API + stable prefix)
  *  - OPENROUTER_COMPAT (OpenRouter, xAI Grok, or Custom OpenAI-Compatible Endpoint)
  *
  * Fiduciary Safety Architecture:
- *  - Never computes order quantities, limit collars, wash windows, or tax brackets via LLM arithmetic:
- *    the agent invokes deterministic Portfolio OS tools directly.
- *  - Sheet mutations are strictly two-phase: `stage_*` tools validate inputs and return a human-confirmed
- *    Action Card ([Confirm & Apply]); `executeConfirmedCopilotAction()` runs ONLY after explicit click.
- *  - In FULL_HOUSEHOLD mode (UI default), hard secrets (API keys, SimpleFIN URLs, SSNs, raw 8-12d
- *    account numbers) are stripped by `maskUnredactedOperationalText` & verified by `scanForHardSecrets`.
+ *  - Code owns every number, date, GAIN/LOSS classification, and state transition.
+ *  - Tool specs generated strictly from `core/engine_registry.js` (`14` read + `4` stage tools).
+ *  - Pseudonymous `CLIFF_PRESERVING` (`ACCT-*` / `OWNER-*`, `1.0x` dollars) is default on every path,
+ *    with local display-name rehydration inside Sheets UI and explicit `FULL_HOUSEHOLD` opt-in.
  */
 
 const AI_PROVIDER_CATALOG = {
   ANTHROPIC: {
     id: 'ANTHROPIC',
     label: 'Anthropic Claude',
-    defaultModel: 'claude-sonnet-4-5',
-    presetModels: ['claude-sonnet-4-5', 'claude-opus-4-5', 'claude-3-7-sonnet-latest'],
     defaultEndpoint: 'https://api.anthropic.com/v1/messages',
     keyProp: 'AI_API_KEY_ANTHROPIC',
     keyPlaceholder: 'sk-ant-...'
@@ -31,8 +26,6 @@ const AI_PROVIDER_CATALOG = {
   GEMINI: {
     id: 'GEMINI',
     label: 'Google Gemini',
-    defaultModel: 'gemini-2.5-pro',
-    presetModels: ['gemini-2.5-pro', 'gemini-2.5-flash'],
     defaultEndpoint: 'https://generativelanguage.googleapis.com/v1beta/models',
     keyProp: 'AI_API_KEY_GEMINI',
     keyPlaceholder: 'AIza...'
@@ -40,8 +33,6 @@ const AI_PROVIDER_CATALOG = {
   OPENAI: {
     id: 'OPENAI',
     label: 'OpenAI (ChatGPT API)',
-    defaultModel: 'gpt-4.1',
-    presetModels: ['gpt-4.1', 'gpt-4o', 'o4-mini'],
     defaultEndpoint: 'https://api.openai.com/v1/chat/completions',
     keyProp: 'AI_API_KEY_OPENAI',
     keyPlaceholder: 'sk-proj-... or sk-...'
@@ -49,13 +40,19 @@ const AI_PROVIDER_CATALOG = {
   OPENROUTER_COMPAT: {
     id: 'OPENROUTER_COMPAT',
     label: 'OpenRouter / xAI Grok / Custom Endpoint',
-    defaultModel: 'x-ai/grok-3',
-    presetModels: ['x-ai/grok-3', 'anthropic/claude-sonnet-4.5', 'google/gemini-2.5-pro', 'grok-3'],
     defaultEndpoint: 'https://openrouter.ai/api/v1/chat/completions',
     keyProp: 'AI_API_KEY_COMPAT',
     keyPlaceholder: 'sk-or-v1-... or xai-...'
   }
 };
+
+function _getModelPackProviderConfig(provider) {
+  const pack = (typeof CONFIG !== 'undefined' && CONFIG.AI_MODEL_PACK && CONFIG.AI_MODEL_PACK.providers)
+    ? CONFIG.AI_MODEL_PACK.providers
+    : {};
+  const prov = _normalizeProviderId(provider);
+  return pack[prov] || pack.ANTHROPIC || { defaultFastModel: '', planningModel: '', presets: [] };
+}
 
 function _readAiPropsStore(options) {
   const o = options || {};
@@ -101,26 +98,48 @@ function _writeAiPropsStore(updates, deletions, options) {
   return false;
 }
 
+function _normalizePrivacyModeSetting(rawMode) {
+  const up = String(rawMode || 'CLIFF_PRESERVING').trim().toUpperCase();
+  return up === 'FULL_HOUSEHOLD' ? 'FULL_HOUSEHOLD' : 'CLIFF_PRESERVING';
+}
+
 /**
- * Auto-detects provider & suggested endpoint/model from an API key prefix.
+ * LLM-04: Locally swaps pseudonymous ACCT-* / OWNER-* IDs back to friendly real names strictly
+ * for in-sheet UI rendering; never mutates outbound API requests or persisted history.
+ */
+function rehydratePseudonymousTextForLocalDisplay(text, localDisplayMap) {
+  let out = String(text === undefined || text === null ? '' : text);
+  if (!out || !localDisplayMap || typeof localDisplayMap !== 'object') return out;
+  const keys = Object.keys(localDisplayMap).sort((a, b) => b.length - a.length);
+  for (const pseudoId of keys) {
+    const label = localDisplayMap[pseudoId];
+    if (!pseudoId || !label || pseudoId === label) continue;
+    const escaped = pseudoId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    out = out.replace(new RegExp('\\b' + escaped + '\\b', 'g'), label);
+  }
+  return out;
+}
+
+/**
+ * Auto-detects provider & suggested endpoint/model (from CONFIG.AI_MODEL_PACK) from an API key prefix.
  */
 function detectAiProviderFromKey(rawKey) {
   const k = String(rawKey || '').trim();
   if (!k) return null;
   if (/^sk-ant-/i.test(k)) {
-    return { provider: 'ANTHROPIC', suggestedModel: 'claude-sonnet-4-5', suggestedBaseUrl: AI_PROVIDER_CATALOG.ANTHROPIC.defaultEndpoint };
+    return { provider: 'ANTHROPIC', suggestedModel: resolveProviderModelFromPack('ANTHROPIC', '', 'fast'), suggestedBaseUrl: AI_PROVIDER_CATALOG.ANTHROPIC.defaultEndpoint };
   }
   if (/^AIza/.test(k)) {
-    return { provider: 'GEMINI', suggestedModel: 'gemini-2.5-pro', suggestedBaseUrl: AI_PROVIDER_CATALOG.GEMINI.defaultEndpoint };
+    return { provider: 'GEMINI', suggestedModel: resolveProviderModelFromPack('GEMINI', '', 'fast'), suggestedBaseUrl: AI_PROVIDER_CATALOG.GEMINI.defaultEndpoint };
   }
   if (/^sk-or-/i.test(k)) {
-    return { provider: 'OPENROUTER_COMPAT', suggestedModel: 'anthropic/claude-sonnet-4.5', suggestedBaseUrl: 'https://openrouter.ai/api/v1/chat/completions' };
+    return { provider: 'OPENROUTER_COMPAT', suggestedModel: resolveProviderModelFromPack('OPENROUTER_COMPAT', '', 'planning'), suggestedBaseUrl: 'https://openrouter.ai/api/v1/chat/completions' };
   }
   if (/^xai-/i.test(k)) {
     return { provider: 'OPENROUTER_COMPAT', suggestedModel: 'grok-3', suggestedBaseUrl: 'https://api.x.ai/v1/chat/completions' };
   }
   if (/^sk-/i.test(k)) {
-    return { provider: 'OPENAI', suggestedModel: 'gpt-4.1', suggestedBaseUrl: AI_PROVIDER_CATALOG.OPENAI.defaultEndpoint };
+    return { provider: 'OPENAI', suggestedModel: resolveProviderModelFromPack('OPENAI', '', 'fast'), suggestedBaseUrl: AI_PROVIDER_CATALOG.OPENAI.defaultEndpoint };
   }
   return null;
 }
@@ -172,10 +191,14 @@ function resolveAiCopilotSettings(options) {
   }
   const activeMeta = AI_PROVIDER_CATALOG[effectiveProvider] || meta;
   const activeKey = String(o.apiKey || sp.get(activeMeta.keyProp) || '').trim();
-  const model = String(o.model || sp.get('AI_MODEL') || activeMeta.defaultModel).trim() || activeMeta.defaultModel;
+  const rawModel = String(o.model || sp.get('AI_MODEL_' + effectiveProvider) || sp.get('AI_MODEL') || '').trim();
+  const model = typeof resolveProviderModelFromPack === 'function'
+    ? resolveProviderModelFromPack(effectiveProvider, rawModel, o.modelTier || 'fast')
+    : (rawModel || 'claude-haiku-4-5');
+  const modelMigratedFrom = (rawModel && rawModel !== model) ? rawModel : undefined;
   const customBaseUrl = String(o.customBaseUrl !== undefined ? o.customBaseUrl : sp.get('AI_CUSTOM_BASE_URL') || '').trim();
-  const privRaw = String(o.privacyMode || sp.get('AI_DEFAULT_PRIVACY_MODE') || 'FULL_HOUSEHOLD').trim().toUpperCase();
-  const privacyMode = ['FULL_HOUSEHOLD', 'CLIFF_PRESERVING', 'HOMOMORPHIC_SCALED'].includes(privRaw) ? privRaw : 'FULL_HOUSEHOLD';
+  const privRaw = String(o.privacyMode || sp.get('AI_DEFAULT_PRIVACY_MODE') || 'CLIFF_PRESERVING').trim().toUpperCase();
+  const privacyMode = _normalizePrivacyModeSetting(privRaw);
 
   let endpointPreview = activeMeta.defaultEndpoint;
   if (effectiveProvider === 'GEMINI') {
@@ -185,16 +208,23 @@ function resolveAiCopilotSettings(options) {
     endpointPreview = _normalizeOpenAiCompatEndpoint(customBaseUrl, activeKey);
   }
 
+  const packMeta = (typeof CONFIG !== 'undefined' && CONFIG.AI_MODEL_PACK) || {};
   return {
     provider: effectiveProvider,
     providerLabel: activeMeta.label,
     model,
+    modelMigratedFrom,
     customBaseUrl,
     endpointPreview,
     privacyMode,
     hasActiveApiKey: Boolean(activeKey),
     configuredProviders,
-    maskedKeysByProvider
+    maskedKeysByProvider,
+    modelPack: {
+      packId: packMeta.packId || 'AI-MODELS-2026-11.v1',
+      reviewedOn: packMeta.reviewedOn || '2026-11-29',
+      presets: (_getModelPackProviderConfig(effectiveProvider).presets || [])
+    }
   };
 }
 
@@ -207,238 +237,14 @@ function _getRawApiKeyForProvider(provider, options) {
 }
 
 /**
- * 18-Tool Deterministic Registry:
- *  - 13 auto-executed Read/Simulation tools
- *  - 5 staged Human-Confirmed Action tools (`stage_*`)
+ * LLM-05: Generates all in-sheet Copilot tool definitions strictly from `core/engine_registry.js`
+ * (`14` read engines + `4` human-confirmed `stage_*` cards).
  */
 function getPortfolioOsCopilotToolSpecs() {
-  return [
-    {
-      name: 'get_today_status_and_queue',
-      description: 'Get authoritative today status banner (conductor), system health, cash-drag, and itemized cash/wave deploy queue.',
-      parameters: {
-        type: 'object',
-        properties: {
-          asOfDate: { type: 'string', description: 'Optional YYYY-MM-DD date override' }
-        }
-      }
-    },
-    {
-      name: 'preview_buy_order_ticket',
-      description: 'Compute exact ETF ticker, share count, marketable limit price collar, safety check, and brokerage click steps for a cash account.',
-      parameters: {
-        type: 'object',
-        properties: {
-          accountId: { type: 'string', description: 'Account ID from accounts list' },
-          deployableCash: { type: 'number', description: 'Optional USD cash amount override' }
-        },
-        required: ['accountId']
-      }
-    },
-    {
-      name: 'preview_staged_wave_tickets',
-      description: 'Read live status of all Staged Waves (W1-W8) and preview exact order tickets for a wave without writing Tab 09.',
-      parameters: {
-        type: 'object',
-        properties: {
-          waveNumber: { type: 'integer', description: 'Wave number 1..8 (defaults to next due wave)' },
-          asOfDate: { type: 'string', description: 'Optional YYYY-MM-DD date override' }
-        }
-      }
-    },
-    {
-      name: 'route_new_savings_or_lump_sum',
-      description: 'Calculate where new monthly savings ($ ACH) should go first (Emergency -> HSA -> Qual -> Taxable) OR compare lump-sum invest today vs staged monthly tranches.',
-      parameters: {
-        type: 'object',
-        properties: {
-          amountUsd: { type: 'number', description: 'New savings or lump-sum cash amount in USD' },
-          mode: { type: 'string', description: 'SAVINGS_ROUTER | LUMP_SUM_COMPARE | BOTH' },
-          waveCount: { type: 'integer', description: 'Optional staged wave count (3, 4, or 6) for lump-sum comparison' }
-        },
-        required: ['amountUsd']
-      }
-    },
-    {
-      name: 'scan_wash_sales_tlh_and_401k',
-      description: 'Scan 61-day IRS wash-sale locks, High-Conviction Tax-Loss Harvesting candidates, and Employer 401(k) counter-tilt exchange tickets.',
-      parameters: {
-        type: 'object',
-        properties: {
-          biweekly401kContributionUsd: { type: 'number', description: 'Optional biweekly payroll 401(k) contribution USD' },
-          asOfDate: { type: 'string', description: 'Optional YYYY-MM-DD date override' }
-        }
-      }
-    },
-    {
-      name: 'check_rebalance_and_taxable_solver',
-      description: 'Check household 70/30 equity/bond band, slot drift, tax-free Qualified swaps, and optionally solve tax-budgeted Taxable rebalancing.',
-      parameters: {
-        type: 'object',
-        properties: {
-          annualTaxBudget: { type: 'number', description: 'Optional max federal/state tax budget ($) for Taxable rebalancing' }
-        }
-      }
-    },
-    {
-      name: 'run_year_end_backdoor_and_est_tax',
-      description: 'Run Dec 31 tax & Solo 401(k) checklist, Backdoor Roth pro-rata § 408(d)(2) guard, and Q4 Estimated-Tax Safe Harbor calculator.',
-      parameters: {
-        type: 'object',
-        properties: {
-          projectedMagi: { type: 'number', description: 'Optional projected MAGI override' },
-          seNetEarningsUsd: { type: 'number', description: 'Optional self-employment net earnings override' },
-          priorYearTotalTaxUsd: { type: 'number', description: 'Optional prior-year Form 1040 Line 24 tax' },
-          withholdingYtdUsd: { type: 'number', description: 'Optional YTD federal withholding' },
-          asOfDate: { type: 'string', description: 'Optional YYYY-MM-DD date override' }
-        }
-      }
-    },
-    {
-      name: 'simulate_roth_aca_daf_and_withdrawal',
-      description: 'Simulate 0% LTCG & Roth conversion headroom (ACA/IRMAA cliffs), Charitable DAF appreciated lot selection, RMD/QCD, or tax-smart retirement withdrawal order.',
-      parameters: {
-        type: 'object',
-        properties: {
-          projectedOrdinaryAgi: { type: 'number', description: 'Projected ordinary AGI USD' },
-          proposedRothConversion: { type: 'number', description: 'Proposed Roth conversion USD' },
-          enrolledInAcaMarketplace: { type: 'boolean', description: 'Whether covered on ACA marketplace pre-65' },
-          targetCharitableGiftUsd: { type: 'number', description: 'Target charitable DAF gift USD' },
-          targetWithdrawalUsd: { type: 'number', description: 'Annual retirement withdrawal need USD' }
-        }
-      }
-    },
-    {
-      name: 'simulate_glidepath_stress_ss_and_survivor',
-      description: 'Simulate multi-year Roth/RMD glidepath, historical crisis sequence-of-returns stress test (Guyton-Klinger), Social Security claiming/tax torpedo, Survivor § 1014 step-up, or concentrated position unwind.',
-      parameters: {
-        type: 'object',
-        properties: {
-          startAge: { type: 'integer', description: 'Starting age' },
-          retirementAge: { type: 'integer', description: 'Planned retirement age' },
-          annualSpendingNeedUsd: { type: 'number', description: 'Annual retirement spending goal USD' },
-          otherRetirementOrdIncomeUsd: { type: 'number', description: 'Other ordinary income in retirement for Social Security torpedo check' },
-          horizonYears: { type: 'integer', description: 'Multi-year horizon (for concentrated unwind)' }
-        }
-      }
-    },
-    {
-      name: 'check_contribution_eligibility_and_robo_exit',
-      description: 'Check HSA § 223, Traditional/Roth IRA § 219(g)/§ 408A eligibility, AND Betterment/Wealthfront ACATS look-through transfer plan.',
-      parameters: {
-        type: 'object',
-        properties: {
-          hsaCoverageType: { type: 'string', description: 'QUALIFIED_FAMILY | QUALIFIED_SELF | NOT_QUALIFIED | UNKNOWN' },
-          projectedMagi: { type: 'number', description: 'Optional MAGI override' },
-          earnedIncomeUsd: { type: 'number', description: 'Optional W-2 / SE earned income override' },
-          consolidationHorizonYears: { type: 'integer', description: 'Years to consolidate legacy robo lots' }
-        }
-      }
-    },
-    {
-      name: 'inspect_lots_transactions_dividends_and_fills',
-      description: 'Inspect tax lots (filterable by accountId/ticker), 61d transactions, 35-day forward Dividend Radar + sub-1-share dust sweep, and Ticket-to-Fill slippage attribution.',
-      parameters: {
-        type: 'object',
-        properties: {
-          accountId: { type: 'string', description: 'Optional accountId filter' },
-          ticker: { type: 'string', description: 'Optional ticker filter' },
-          includeTransactions: { type: 'boolean', description: 'Include recent transactions (default true)' },
-          asOfDate: { type: 'string', description: 'Optional YYYY-MM-DD date override' }
-        }
-      }
-    },
-    {
-      name: 'preview_custodian_lot_csv_or_1099b',
-      description: 'Dry-run parse & diff a pasted Fidelity/Schwab Lot Details CSV OR reconcile 1099-B rows against the transaction ledger without writing to sheets.',
-      parameters: {
-        type: 'object',
-        properties: {
-          csvText: { type: 'string', description: 'Raw Fidelity or Schwab Lot Details CSV text' },
-          accountIdOverride: { type: 'string', description: 'Optional accountId override' },
-          tickerOverride: { type: 'string', description: 'Optional ticker override' }
-        }
-      }
-    },
-    {
-      name: 'lookup_policy_and_glossary',
-      description: 'Look up Portfolio OS target ETF strategy matrix, current policy parameter settings, household profile config, or Plain-English Glossary terms.',
-      parameters: {
-        type: 'object',
-        properties: {
-          glossaryQuery: { type: 'string', description: 'Optional term to look up (e.g. SpecID, wash, § 1014, DRIP)' }
-        }
-      }
-    },
-    {
-      name: 'stage_park_cash_for_wave',
-      description: 'Stage a human-confirmed action button to park an account\'s CASH_CONTRIB / CASH_SETTLE into CASH_P4 Staged Wave reserve (does NOT modify sheet until user clicks Confirm).',
-      parameters: {
-        type: 'object',
-        properties: {
-          accountId: { type: 'string', description: 'Account ID containing deployable cash to park' },
-          reason: { type: 'string', description: 'Short explanation shown on the confirmation card' }
-        },
-        required: ['accountId']
-      }
-    },
-    {
-      name: 'stage_mark_order_placed_48h',
-      description: 'Stage a human-confirmed action button to mark a buy order as PLACED for 48 hours until T+1 SimpleFIN settlement.',
-      parameters: {
-        type: 'object',
-        properties: {
-          accountId: { type: 'string', description: 'Account ID where order was placed' },
-          ticker: { type: 'string', description: 'ETF ticker purchased' },
-          estDollars: { type: 'number', description: 'Estimated order dollar amount' }
-        },
-        required: ['accountId', 'ticker', 'estDollars']
-      }
-    },
-    {
-      name: 'stage_resolve_taxable_sales',
-      description: 'Stage a human-confirmed action card for specific unreconciled Taxable saleKey(s) returned by getUnreconciledSales in this turn. The engine computes realized G/L from lots/transactions (never supplied by the AI) and locks or clears 30d wash rules accordingly.',
-      parameters: {
-        type: 'object',
-        properties: {
-          saleKeys: {
-            type: 'array',
-            items: { type: 'string' },
-            description: 'Explicit list of pending SK_... saleKey values returned by getUnreconciledSales in this turn (no resolveAll wildcard)'
-          },
-          saleKey: {
-            type: 'string',
-            description: 'Optional single SK_... saleKey returned by getUnreconciledSales (use saleKeys for multiple sales)'
-          }
-        }
-      }
-    },
-    {
-      name: 'stage_apply_custodian_lot_csv',
-      description: 'Preview a pasted Fidelity/Schwab Lot Details CSV and stage a human-confirmed action button to apply those lots cleanly into 03_Holdings_&_Lots.',
-      parameters: {
-        type: 'object',
-        properties: {
-          csvText: { type: 'string', description: 'Full pasted CSV content from user message' },
-          accountIdOverride: { type: 'string', description: 'Optional accountId override' },
-          tickerOverride: { type: 'string', description: 'Optional ticker override' }
-        },
-        required: ['csvText']
-      }
-    },
-    {
-      name: 'stage_update_household_or_policy',
-      description: 'Stage a human-confirmed action button to update safe 01_Policy_Config parameters (e.g. HSA_COVERAGE_TYPE, PHASE4_ACTIVE, UI_MODE, INCOME_YEAR_TYPE, LTCG_ANNUAL_BUDGET, PRIOR_YEAR_TOTAL_TAX, PRIOR_YEAR_AGI, FED_WITHHOLDING_YTD, SE_NET_EARNINGS_YTD) or Household Profile fields (filingStatus, stateOfResidence, employmentRegime, projectedMagi, earnedIncomeUsd, annualSpendingNeedUsd).',
-      parameters: {
-        type: 'object',
-        properties: {
-          policyUpdatesJson: { type: 'string', description: 'JSON object string of allowed 01_Policy_Config key/value pairs' },
-          householdUpdatesJson: { type: 'string', description: 'JSON object string of householdProfile fields to update' },
-          summary: { type: 'string', description: 'Short plain-English summary of what will change' }
-        }
-      }
-    }
-  ];
+  if (typeof buildCopilotToolSpecsFromRegistry === 'function') {
+    return buildCopilotToolSpecsFromRegistry();
+  }
+  return [];
 }
 
 const COPILOT_ALLOWED_STATE_CODES = new Set([
@@ -727,14 +533,75 @@ function _buildCopilotRuntimeContext(ctx) {
 }
 
 /**
- * Deterministically executes any of the 18 Portfolio OS Copilot tools.
+ * Deterministically executes any Portfolio OS Copilot tool from `core/engine_registry.js`,
+ * resolving 1-release legacy compound aliases and pseudonymous ACCT-* inputs transparently.
  */
-function executePortfolioOsCopilotTool(toolName, rawArgs, ctx) {
-  const args = rawArgs && typeof rawArgs === 'object' ? rawArgs : {};
+function executePortfolioOsCopilotTool(rawToolName, rawArgs, ctx) {
+  const c = ctx || {};
+  const privUpper = String(c.privacyMode || '').trim().toUpperCase();
+  const isCliff = privUpper === 'CLIFF_PRESERVING';
+  const reg = typeof getPortfolioOsRegistryEntry === 'function'
+    ? getPortfolioOsRegistryEntry(rawToolName)
+    : { canonicalName: rawToolName, kind: 'read' };
+  const result = _executePortfolioOsCopilotToolCore(rawToolName, rawArgs, c);
+  if (!result || typeof result !== 'object' || reg.kind === 'stage' || !isCliff) {
+    return result;
+  }
+  const rc = _buildCopilotRuntimeContext(c);
+  let accountMap = {};
+  let ownerMap = {};
+  if (typeof sanitizePortfolioSnapshot === 'function' && Array.isArray(rc.accounts) && rc.accounts.length > 0) {
+    try {
+      const san = sanitizePortfolioSnapshot({ accounts: rc.accounts, lots: [], tx61d: [] });
+      accountMap = san.accountMap || {};
+      ownerMap = san.ownerMap || {};
+    } catch (e) { }
+  }
+  const tokenPairs = [];
+  for (const [realId, pseudoId] of Object.entries(accountMap)) {
+    if (realId && pseudoId && realId !== pseudoId) tokenPairs.push([realId, pseudoId]);
+  }
+  for (const [realOwner, pseudoOwner] of Object.entries(ownerMap)) {
+    if (realOwner && pseudoOwner && realOwner !== pseudoOwner) tokenPairs.push([realOwner, pseudoOwner]);
+  }
+  for (const a of (rc.accounts || [])) {
+    const pseudo = accountMap[String(a && a.accountId || '').trim()];
+    if (a && a.accountName && pseudo && a.accountName !== pseudo) tokenPairs.push([String(a.accountName), `${a.custodian || 'Custodian'} Account (${pseudo})`]);
+    if (a && a.simpleFinAccountId) tokenPairs.push([String(a.simpleFinAccountId), 'REDACTED']);
+  }
+  tokenPairs.sort((a, b) => b[0].length - a[0].length);
+  let txt = JSON.stringify(result);
+  for (const [rawTok, repTok] of tokenPairs) {
+    const escTok = rawTok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    txt = txt.replace(new RegExp(escTok, 'g'), repTok);
+  }
+  if (typeof scrubRawAccountNumbersInText === 'function') {
+    txt = scrubRawAccountNumbersInText(txt);
+  }
+  const scrubbed = JSON.parse(txt);
+  if (scrubbed && typeof scrubbed === 'object' && !Array.isArray(scrubbed)) {
+    scrubbed.privacyMode = 'CLIFF_PRESERVING';
+  }
+  return scrubbed;
+}
+
+function _executePortfolioOsCopilotToolCore(rawToolName, rawArgs, ctx) {
+  const argsIn = rawArgs && typeof rawArgs === 'object' ? rawArgs : {};
   const rc = _buildCopilotRuntimeContext(ctx);
+  if (ctx && ctx.pseudoToRealMap && !rc.pseudoToRealMap) rc.pseudoToRealMap = ctx.pseudoToRealMap;
+  if (ctx && ctx.localDisplayMap && !rc.localDisplayMap) rc.localDisplayMap = ctx.localDisplayMap;
+  const resolvedAcctId = (argsIn.accountId && rc.pseudoToRealMap && rc.pseudoToRealMap[String(argsIn.accountId).trim()])
+    ? rc.pseudoToRealMap[String(argsIn.accountId).trim()]
+    : (argsIn.accountId || '');
+  const args = Object.assign({}, argsIn, resolvedAcctId ? { accountId: resolvedAcctId } : {});
+  const reg = typeof getPortfolioOsRegistryEntry === 'function'
+    ? getPortfolioOsRegistryEntry(rawToolName)
+    : { canonicalName: rawToolName, requestedName: rawToolName };
+  const requestedName = String(rawToolName || '').trim();
+  const toolName = reg.canonicalName || requestedName;
   const asOfDate = args.asOfDate ? String(args.asOfDate).slice(0, 10) : rc.asOfDate;
 
-  if (toolName === 'get_today_status_and_queue') {
+  if (toolName === 'get_today') {
     const health = typeof evaluateSystemHealthStatus === 'function'
       ? evaluateSystemHealthStatus({ ss: rc.ss, props: rc.propsStore })
       : { status: 'OK', bannerBadge: 'GREEN' };
@@ -758,15 +625,80 @@ function executePortfolioOsCopilotTool(toolName, rawArgs, ctx) {
     const cashDrag = typeof evaluateCashDragAndOpportunityCost === 'function'
       ? evaluateCashDragAndOpportunityCost({ ss: rc.ss, holdings: rc.holdings, txns: rc.txns, policyParams: rc.policyParams, isPhase4Active: rc.isPhase4Active })
       : {};
-    return { health, cashDrag, conductor, queue };
+    const routine = typeof evaluateGuidedRoutineSteps === 'function'
+      ? evaluateGuidedRoutineSteps({ accounts: rc.accounts, holdings: rc.holdings, txns: rc.txns, policyParams: rc.policyParams, prices: rc.prices, asOfDate, skipAutoRecon: true, skipSpecIdCheck: true })
+      : null;
+    return { health, cashDrag, conductor, queue, routine };
   }
 
-  if (toolName === 'preview_buy_order_ticket') {
-    const accountId = String(args.accountId || '').trim();
-    if (!accountId) return { error: 'accountId is required' };
+  if (toolName === 'inspect_lots') {
+    const acctFilter = String(args.accountId || '').trim().toUpperCase();
+    const tkrFilter = String(args.ticker || '').trim().toUpperCase();
+    const bucketFilter = args.taxBucket ? String(args.taxBucket).trim().toLowerCase() : '';
+    const onlyLosses = Boolean(args.onlyLosses);
+    const maxLots = Math.min(150, Math.max(1, parseInt(args.limit, 10) || 50));
+    const matchRow = (r) => {
+      if (!r) return false;
+      if (acctFilter && String(r.accountId || '').toUpperCase() !== acctFilter) return false;
+      if (tkrFilter && String(r.ticker || '').toUpperCase() !== tkrFilter) return false;
+      if (bucketFilter && String(r.taxBucket || '').toLowerCase() !== bucketFilter) return false;
+      if (onlyLosses && !((parseFloat(r.glDollar) || ((parseFloat(r.marketValue) || 0) - (parseFloat(r.costBasis) || 0))) < -0.01)) return false;
+      return true;
+    };
+    const allMatchedLots = rc.holdings.filter(matchRow);
+    const lots = allMatchedLots.slice(0, maxLots);
+    const includeTx = args.includeTransactions61d !== undefined ? Boolean(args.includeTransactions61d) : (args.includeTransactions !== false);
+    const transactions = includeTx ? rc.txns.filter(r => (!acctFilter || String(r.accountId || '').toUpperCase() === acctFilter) && (!tkrFilter || String(r.ticker || '').toUpperCase() === tkrFilter)).slice(0, 60) : [];
+    const dividendRadar = typeof evaluateForwardDistributionAndBatchingRadar === 'function'
+      ? evaluateForwardDistributionAndBatchingRadar({ asOfDate, horizonDays: parseInt(args.horizonDays, 10) || 35, accounts: rc.accounts, holdings: rc.holdings, txns: rc.txns, policyParams: rc.policyParams })
+      : null;
+    const residualCashSweep = typeof evaluateHouseholdResidualCashSweep === 'function'
+      ? evaluateHouseholdResidualCashSweep({ accounts: rc.accounts, holdings: rc.holdings, txns: rc.txns, prices: rc.prices, policyParams: rc.policyParams })
+      : null;
+    const fillAttribution = typeof evaluateTicketToFillAttribution === 'function'
+      ? evaluateTicketToFillAttribution({ accounts: rc.accounts, txns: rc.txns, policyParams: rc.policyParams, asOfDate })
+      : null;
+    return { totalMatchedLots: allMatchedLots.length, lotCount: lots.length, lots, transactionCount: transactions.length, transactions, dividendRadar, residualCashSweep, fillAttribution };
+  }
+
+  if (toolName === 'check_unreconciled_sales') {
+    if (args.csvText) {
+      return previewAndApplyPastedCustodianLotCsv({
+        csvText: String(args.csvText),
+        accountIdOverride: args.accountIdOverride || '',
+        tickerOverride: args.tickerOverride || '',
+        accounts: rc.accounts,
+        holdings: rc.holdings,
+        dryRun: true
+      });
+    }
+    const maxDays = parseInt(args.maxDays, 10) || 30;
+    const preview = typeof computePendingSalesRealizedGlPreview === 'function'
+      ? computePendingSalesRealizedGlPreview({ ss: rc.ss, holdings: rc.holdings, txns: rc.txns, accounts: rc.accounts, maxDays })
+      : { items: [], validSaleKeys: [], requiresUserGlInput: false };
+    return Object.assign({ pendingCount: preview.items.length }, preview);
+  }
+
+  if (toolName === 'preview_buy_tickets') {
+    const mode = String(args.mode || '').toUpperCase();
+    if (mode === 'SAVINGS_ROUTER' || mode === 'LUMP_SUM_COMPARE' || mode === 'BOTH' || (args.amountUsd !== undefined && !args.accountId)) {
+      const amt = Math.max(0, parseFloat(args.amountUsd !== undefined ? args.amountUsd : args.deployableCash) || 3500);
+      const savingsRouter = (mode !== 'LUMP_SUM_COMPARE' && typeof routeNewMonthlySavingsPreTransfer === 'function')
+        ? routeNewMonthlySavingsPreTransfer({ amountUsd: amt, accounts: rc.accounts, holdings: rc.holdings, txns: rc.txns, prices: rc.prices, householdCfg: rc.householdConfig, policyParams: rc.policyParams, ss: rc.ss })
+        : null;
+      const lumpSumComparison = (mode === 'LUMP_SUM_COMPARE' || mode === 'BOTH') && typeof buildLumpSumStagingComparison === 'function'
+        ? buildLumpSumStagingComparison({ amountUsd: amt, waveCount: parseInt(args.waveCount, 10) || 4, accounts: rc.accounts, holdings: rc.holdings, prices: rc.prices, isPhase4Active: rc.isPhase4Active })
+        : null;
+      const targetAcct = String(args.accountId || '').trim() || (rc.accounts.find(a => a && a.taxBucket === 'Taxable') || {}).accountId || 'ACCT-TAX-02';
+      const ticket = typeof generateInlineCockpitOrderTicket === 'function'
+        ? generateInlineCockpitOrderTicket({ accountId: targetAcct, deployableCash: amt, accounts: rc.accounts, holdings: rc.holdings, txns: rc.txns, prices: rc.prices, policyParams: rc.policyParams, isPhase4Active: rc.isPhase4Active, ss: rc.ss })
+        : null;
+      return Object.assign({ savingsRouter, lumpSumComparison, ticket }, ticket && Array.isArray(ticket.orders) ? { orders: ticket.orders } : {});
+    }
+    const accountId = String(args.accountId || '').trim() || (rc.accounts.find(a => a && a.taxBucket === 'Taxable') || {}).accountId || 'ACCT-TAX-02';
     return generateInlineCockpitOrderTicket({
       accountId,
-      deployableCash: args.deployableCash !== undefined ? parseFloat(args.deployableCash) : undefined,
+      deployableCash: args.deployableCash !== undefined ? parseFloat(args.deployableCash) : (args.amountUsd !== undefined ? parseFloat(args.amountUsd) : undefined),
       accounts: rc.accounts,
       holdings: rc.holdings,
       txns: rc.txns,
@@ -777,7 +709,7 @@ function executePortfolioOsCopilotTool(toolName, rawArgs, ctx) {
     });
   }
 
-  if (toolName === 'preview_staged_wave_tickets') {
+  if (toolName === 'preview_staged_waves') {
     const waveStatuses = typeof evaluateStagedWaveStatuses === 'function'
       ? evaluateStagedWaveStatuses(rc.holdings, rc.accounts, { asOfDate })
       : { waves: [] };
@@ -795,36 +727,7 @@ function executePortfolioOsCopilotTool(toolName, rawArgs, ctx) {
     return { waveStatuses, selectedWaveNumber: targetWaveNum || 1, wavePlan };
   }
 
-  if (toolName === 'route_new_savings_or_lump_sum') {
-    const amountUsd = Math.max(0, parseFloat(args.amountUsd) || 0);
-    const mode = String(args.mode || 'BOTH').toUpperCase();
-    const out = {};
-    if (mode === 'SAVINGS_ROUTER' || mode === 'BOTH') {
-      out.savingsRouter = routeNewMonthlySavingsPreTransfer({
-        amountUsd,
-        accounts: rc.accounts,
-        holdings: rc.holdings,
-        txns: rc.txns,
-        prices: rc.prices,
-        householdCfg: rc.householdConfig,
-        policyParams: rc.policyParams,
-        ss: rc.ss
-      });
-    }
-    if ((mode === 'LUMP_SUM_COMPARE' || mode === 'BOTH') && typeof buildLumpSumStagingComparison === 'function') {
-      out.lumpSumComparison = buildLumpSumStagingComparison({
-        amountUsd,
-        waveCount: parseInt(args.waveCount, 10) || 4,
-        accounts: rc.accounts,
-        holdings: rc.holdings,
-        prices: rc.prices,
-        isPhase4Active: rc.isPhase4Active
-      });
-    }
-    return out;
-  }
-
-  if (toolName === 'scan_wash_sales_tlh_and_401k') {
+  if (toolName === 'scan_wash_sales') {
     const tlhSignals = typeof evaluateWashSaleAndTlh === 'function'
       ? evaluateWashSaleAndTlh(rc.holdings, rc.txns, { policyParams: rc.policyParams, isPhase4Active: rc.isPhase4Active, asOfDate })
       : [];
@@ -836,32 +739,37 @@ function executePortfolioOsCopilotTool(toolName, rawArgs, ctx) {
         ss: rc.ss
       })
       : null;
+    const employerFundCheck = args.employerTicker && typeof checkEmployerFundIndexConflict === 'function'
+      ? checkEmployerFundIndexConflict(args.employerTicker)
+      : null;
     const outsideAttestation = typeof getOutsideAccountWashAttestationStatus === 'function'
       ? getOutsideAccountWashAttestationStatus({ propsStore: rc.propsStore })
       : null;
-    return { tlhSignals, employer401k, outsideAttestation };
+    return { tlhSignals, employer401k, employerFundCheck, outsideAttestation };
   }
 
-  if (toolName === 'check_rebalance_and_taxable_solver') {
+  if (toolName === 'check_rebalance') {
     const rebalance = typeof evaluateQuarterlyRebalance === 'function'
       ? evaluateQuarterlyRebalance(rc.holdings, rc.accounts, { policyParams: rc.policyParams, isPhase4Active: rc.isPhase4Active, ss: rc.ss })
       : null;
+    const budget = args.annualTaxBudget !== undefined ? parseFloat(args.annualTaxBudget)
+      : (args.capGainsBudgetDollars !== undefined ? parseFloat(args.capGainsBudgetDollars) : undefined);
     let taxableSolver = null;
-    if (args.annualTaxBudget !== undefined && typeof solveTaxBudgetedTaxableRebalance === 'function') {
+    if (budget !== undefined && typeof solveTaxBudgetedTaxableRebalance === 'function') {
       taxableSolver = solveTaxBudgetedTaxableRebalance({
         accounts: rc.accounts,
         holdings: rc.holdings,
         txns: rc.txns,
         policyParams: rc.policyParams,
         prices: rc.prices,
-        annualTaxBudget: parseFloat(args.annualTaxBudget) || 0,
+        annualTaxBudget: budget || 0,
         ss: rc.ss
       });
     }
     return { rebalance, taxableSolver };
   }
 
-  if (toolName === 'run_year_end_backdoor_and_est_tax') {
+  if (toolName === 'scan_tax_harvest_and_q4') {
     const mergedPol = Object.assign({}, rc.policyParams);
     if (args.priorYearTotalTaxUsd !== undefined) mergedPol.PRIOR_YEAR_TOTAL_TAX = args.priorYearTotalTaxUsd;
     if (args.withholdingYtdUsd !== undefined) mergedPol.FED_WITHHOLDING_YTD = args.withholdingYtdUsd;
@@ -897,76 +805,16 @@ function executePortfolioOsCopilotTool(toolName, rawArgs, ctx) {
         householdCfg: rc.householdConfig,
         policyParams: mergedPol,
         priorYearTotalTaxUsd: args.priorYearTotalTaxUsd,
-        withholdingYtdUsd: args.withholdingYtdUsd
+        priorYearAgiUsd: args.priorYearAgiUsd,
+        withholdingYtdUsd: args.withholdingYtdUsd,
+        rothConversionsYtdUsd: args.rothConversionsYtdUsd,
+        annualizeIncome: Boolean(args.annualizeIncome)
       })
       : null;
     return { decChecklist, backdoorRoth, estTaxSafeHarbor };
   }
 
-  if (toolName === 'simulate_roth_aca_daf_and_withdrawal') {
-    const taxYrInfo = typeof resolveActiveTaxYear === 'function' ? resolveActiveTaxYear({ asOfDate, householdConfig: rc.householdConfig }) : { activeTaxYear: '2026' };
-    const rothAca = typeof evaluateZeroPctLtcgAndRothBracket === 'function'
-      ? evaluateZeroPctLtcgAndRothBracket({
-        taxYear: taxYrInfo.activeTaxYear,
-        filingStatus: rc.householdConfig.filingStatus,
-        stateOfResidence: rc.householdConfig.stateOfResidence,
-        projectedOrdinaryAgi: args.projectedOrdinaryAgi !== undefined ? parseFloat(args.projectedOrdinaryAgi) : (parseFloat(rc.householdConfig.projectedMagi) || 120000),
-        proposedRothConversion: parseFloat(args.proposedRothConversion) || 0,
-        enrolledInAcaMarketplace: Boolean(args.enrolledInAcaMarketplace),
-        holdings: rc.holdings
-      })
-      : null;
-    const dafLots = args.targetCharitableGiftUsd && typeof evaluateCharitableDafLotSelector === 'function'
-      ? evaluateCharitableDafLotSelector({ targetGiftUsd: parseFloat(args.targetCharitableGiftUsd) || 10000, holdings: rc.holdings })
-      : null;
-    const rmdQcd = typeof evaluateRmdAndQcdPlanner === 'function'
-      ? evaluateRmdAndQcdPlanner({ holdings: rc.holdings, accounts: rc.accounts, householdConfig: rc.householdConfig })
-      : null;
-    const withdrawal = args.targetWithdrawalUsd && typeof planTaxSmartWithdrawal === 'function'
-      ? planTaxSmartWithdrawal({ targetWithdrawalUsd: parseFloat(args.targetWithdrawalUsd) || 80000, holdings: rc.holdings, accounts: rc.accounts })
-      : null;
-    return { rothAca, dafLots, rmdQcd, withdrawal };
-  }
-
-  if (toolName === 'simulate_glidepath_stress_ss_and_survivor') {
-    const glidepath = typeof simulateMultiYearRothAndRmdGlidepath === 'function'
-      ? simulateMultiYearRothAndRmdGlidepath({
-        startAge: parseInt(args.startAge, 10) || undefined,
-        retirementAge: parseInt(args.retirementAge, 10) || undefined,
-        annualSpendingNeedUsd: args.annualSpendingNeedUsd !== undefined ? parseFloat(args.annualSpendingNeedUsd) : rc.householdConfig.annualSpendingNeedUsd,
-        holdings: rc.holdings,
-        accounts: rc.accounts,
-        householdConfig: rc.householdConfig
-      })
-      : null;
-    const stressTest = typeof runHistoricalCrisisAndSequenceStress === 'function'
-      ? runHistoricalCrisisAndSequenceStress({
-        holdings: rc.holdings,
-        annualSpendingNeedUsd: args.annualSpendingNeedUsd !== undefined ? parseFloat(args.annualSpendingNeedUsd) : (rc.householdConfig.annualSpendingNeedUsd || 100000),
-        policyParams: rc.policyParams
-      })
-      : null;
-    const ssTorpedo = typeof evaluateSocialSecurityAndTorpedoOptimizer === 'function'
-      ? evaluateSocialSecurityAndTorpedoOptimizer({ otherRetirementOrdIncomeUsd: args.otherRetirementOrdIncomeUsd })
-      : null;
-    let jointTaxable = 0; let jointBasis = 0; let combinedPreTax = 0;
-    for (const h of rc.holdings) {
-      if (!h) continue;
-      const mv = parseFloat(h.marketValue) || 0;
-      const cb = parseFloat(h.costBasis) || (mv * 0.65);
-      const b = typeof normalizeTaxBucket === 'function' ? normalizeTaxBucket(h.taxBucket || '') : String(h.taxBucket || '');
-      if (b === 'Taxable') { jointTaxable += mv; jointBasis += cb; } else if (b === 'Tax-Deferred') { combinedPreTax += mv; }
-    }
-    const survivorPlan = typeof evaluateSurvivorTransitionPlan === 'function'
-      ? evaluateSurvivorTransitionPlan({ jointTaxableValueUsd: jointTaxable, jointTaxableBasisUsd: jointBasis, combinedPreTaxBalanceUsd: combinedPreTax })
-      : null;
-    const concentratedUnwind = args.horizonYears && typeof evaluateConcentratedPositionUnwindPlan === 'function'
-      ? evaluateConcentratedPositionUnwindPlan({ horizonYears: parseInt(args.horizonYears, 10) || 5, policyParams: rc.policyParams })
-      : null;
-    return { glidepath, stressTest, ssTorpedo, survivorPlan, concentratedUnwind };
-  }
-
-  if (toolName === 'check_contribution_eligibility_and_robo_exit') {
+  if (toolName === 'check_contribution_eligibility') {
     const eligibility = typeof evaluateAccountContributionEligibility === 'function'
       ? evaluateAccountContributionEligibility({
         accounts: rc.accounts,
@@ -974,10 +822,16 @@ function executePortfolioOsCopilotTool(toolName, rawArgs, ctx) {
         householdCfg: rc.householdConfig,
         policyParams: rc.policyParams,
         hsaCoverageType: args.hsaCoverageType,
+        coveredByWorkplacePlan: args.coveredByWorkplacePlan,
         projectedMagi: args.projectedMagi,
         earnedIncomeUsd: args.earnedIncomeUsd,
+        filingStatus: args.filingStatus,
         ss: rc.ss
       })
+      : null;
+    const presets = typeof listPortfolioArchetypePresets === 'function' ? listPortfolioArchetypePresets() : null;
+    const archetypePreview = args.archetypeId && typeof buildArchetypeConfigurationPlan === 'function'
+      ? buildArchetypeConfigurationPlan({ archetypeId: args.archetypeId })
       : null;
     const roboExit = typeof evaluateRoboExitConsolidationPlan === 'function'
       ? evaluateRoboExitConsolidationPlan({
@@ -988,54 +842,118 @@ function executePortfolioOsCopilotTool(toolName, rawArgs, ctx) {
         asOfDate
       })
       : null;
-    return { eligibility, roboExit };
+    return { eligibility, roboExit, archetypes: presets, archetypePreview };
   }
 
-  if (toolName === 'inspect_lots_transactions_dividends_and_fills') {
-    const acctFilter = String(args.accountId || '').trim().toUpperCase();
-    const tkrFilter = String(args.ticker || '').trim().toUpperCase();
-    const matchRow = (r) => {
-      if (!r) return false;
-      if (acctFilter && String(r.accountId || '').toUpperCase() !== acctFilter) return false;
-      if (tkrFilter && String(r.ticker || '').toUpperCase() !== tkrFilter) return false;
-      return true;
-    };
-    const lots = rc.holdings.filter(matchRow).slice(0, 150);
-    const transactions = args.includeTransactions === false ? [] : rc.txns.filter(matchRow).slice(0, 60);
-    const dividendRadar = typeof evaluateForwardDistributionAndBatchingRadar === 'function'
-      ? evaluateForwardDistributionAndBatchingRadar({ asOfDate, horizonDays: 35, accounts: rc.accounts, holdings: rc.holdings, txns: rc.txns, policyParams: rc.policyParams })
+  if (toolName === 'plan_roth_and_aca_cliffs') {
+    const taxYrInfo = typeof resolveActiveTaxYear === 'function' ? resolveActiveTaxYear({ asOfDate, householdConfig: rc.householdConfig }) : { activeTaxYear: '2026' };
+    const rothAca = typeof evaluateZeroPctLtcgAndRothBracket === 'function'
+      ? evaluateZeroPctLtcgAndRothBracket({
+        taxYear: taxYrInfo.activeTaxYear,
+        filingStatus: rc.householdConfig.filingStatus,
+        stateOfResidence: rc.householdConfig.stateOfResidence,
+        projectedOrdinaryAgi: args.projectedOrdinaryAgi !== undefined ? parseFloat(args.projectedOrdinaryAgi) : (parseFloat(rc.householdConfig.projectedMagi) || 120000),
+        proposedRothConversion: parseFloat(args.proposedRothConversion) || 0,
+        enrolledInAcaMarketplace: Boolean(args.enrolledInAcaMarketplace || args.enrolledInAcaPre65),
+        holdings: rc.holdings
+      })
       : null;
-    const fillAttribution = typeof evaluateTicketToFillAttribution === 'function'
-      ? evaluateTicketToFillAttribution({ accounts: rc.accounts, txns: rc.txns, policyParams: rc.policyParams, asOfDate })
+    const glidepath = typeof simulateMultiYearRothAndRmdGlidepath === 'function'
+      ? simulateMultiYearRothAndRmdGlidepath({
+        startAge: parseInt(args.startAge, 10) || undefined,
+        retirementAge: parseInt(args.retirementAge, 10) || undefined,
+        annualSpendingNeedUsd: args.annualSpendingNeedUsd !== undefined ? parseFloat(args.annualSpendingNeedUsd) : rc.householdConfig.annualSpendingNeedUsd,
+        enrolledInAcaPre65: args.enrolledInAcaPre65,
+        conversionCeilingPolicy: args.conversionCeilingPolicy,
+        holdings: rc.holdings,
+        accounts: rc.accounts,
+        householdConfig: rc.householdConfig
+      })
       : null;
-    const unreconciledSales = typeof computePendingSalesRealizedGlPreview === 'function'
-      ? computePendingSalesRealizedGlPreview({ ss: rc.ss, holdings: rc.holdings, txns: rc.txns, accounts: rc.accounts, maxDays: 30 })
-      : { items: [], validSaleKeys: [], requiresUserGlInput: false };
-    return { lotCount: lots.length, lots, transactionCount: transactions.length, transactions, unreconciledSales, dividendRadar, fillAttribution };
+    return { rothAca, glidepath };
   }
 
-  if (toolName === 'preview_custodian_lot_csv_or_1099b') {
-    if (!args.csvText) return { error: 'csvText is required' };
-    return previewAndApplyPastedCustodianLotCsv({
-      csvText: String(args.csvText),
-      accountIdOverride: args.accountIdOverride || '',
-      tickerOverride: args.tickerOverride || '',
-      accounts: rc.accounts,
-      holdings: rc.holdings,
-      dryRun: true
-    });
+  if (toolName === 'plan_retirement_drawdown') {
+    const rmdQcd = typeof evaluateRmdAndQcdPlanner === 'function'
+      ? evaluateRmdAndQcdPlanner({ holdings: rc.holdings, accounts: rc.accounts, householdConfig: rc.householdConfig })
+      : null;
+    const spend = args.annualSpendingNeedUsd !== undefined ? parseFloat(args.annualSpendingNeedUsd)
+      : (parseFloat(rc.householdConfig.annualSpendingNeedUsd) || 80000);
+    const withdrawal = typeof planTaxSmartWithdrawal === 'function'
+      ? planTaxSmartWithdrawal({
+        targetWithdrawalUsd: spend,
+        annualSpendingNeedUsd: spend,
+        taxableCashTarget: args.taxableCashTarget !== undefined ? parseFloat(args.taxableCashTarget) : undefined,
+        holdings: rc.holdings,
+        accounts: rc.accounts
+      })
+      : null;
+    return { withdrawal, rmdQcd };
   }
 
-  if (toolName === 'lookup_policy_and_glossary') {
-    const glossary = typeof getPlainEnglishGlossary === 'function'
+  if (toolName === 'plan_charitable_and_unwind') {
+    const dafLots = typeof evaluateCharitableDafLotSelector === 'function'
+      ? evaluateCharitableDafLotSelector({
+        targetGiftUsd: parseFloat(args.targetCharitableGiftUsd) || 15000,
+        holdings: rc.holdings
+      })
+      : null;
+    const concentratedUnwind = typeof evaluateConcentratedPositionUnwindPlan === 'function'
+      ? evaluateConcentratedPositionUnwindPlan({
+        horizonYears: parseInt(args.horizonYears, 10) || 5,
+        policyParams: rc.policyParams
+      })
+      : null;
+    const taxableSolver = args.capGainsBudgetDollars !== undefined && typeof solveTaxBudgetedTaxableRebalance === 'function'
+      ? solveTaxBudgetedTaxableRebalance({
+        accounts: rc.accounts,
+        holdings: rc.holdings,
+        txns: rc.txns,
+        policyParams: rc.policyParams,
+        prices: rc.prices,
+        annualTaxBudget: parseFloat(args.capGainsBudgetDollars) || 0,
+        ss: rc.ss
+      })
+      : null;
+    return { dafLots, concentratedUnwind, taxableSolver };
+  }
+
+  if (toolName === 'plan_social_security') {
+    const ssTorpedo = typeof evaluateSocialSecurityAndTorpedoOptimizer === 'function'
+      ? evaluateSocialSecurityAndTorpedoOptimizer({ otherRetirementOrdIncomeUsd: args.otherRetirementOrdIncomeUsd })
+      : null;
+    return { ssTorpedo };
+  }
+
+  if (toolName === 'run_stress_and_estate_audit') {
+    const stressTest = typeof runHistoricalCrisisAndSequenceStress === 'function'
+      ? runHistoricalCrisisAndSequenceStress({
+        holdings: rc.holdings,
+        annualSpendingNeedUsd: args.annualSpendingNeedUsd !== undefined ? parseFloat(args.annualSpendingNeedUsd) : (rc.householdConfig.annualSpendingNeedUsd || 100000),
+        policyParams: rc.policyParams
+      })
+      : null;
+    let jointTaxable = 0; let jointBasis = 0; let combinedPreTax = 0;
+    for (const h of rc.holdings) {
+      if (!h) continue;
+      const mv = parseFloat(h.marketValue) || 0;
+      const cb = parseFloat(h.costBasis) || (mv * 0.65);
+      const b = typeof normalizeTaxBucket === 'function' ? normalizeTaxBucket(h.taxBucket || '') : String(h.taxBucket || '');
+      if (b === 'Taxable') { jointTaxable += mv; jointBasis += cb; } else if (b === 'Tax-Deferred') { combinedPreTax += mv; }
+    }
+    const estateReadiness = typeof evaluateEstateAndBeneficiaryReadiness === 'function'
+      ? evaluateEstateAndBeneficiaryReadiness({ asOfDate, accounts: rc.accounts, holdings: rc.holdings })
+      : null;
+    const survivorPlan = typeof evaluateSurvivorTransitionPlan === 'function'
+      ? evaluateSurvivorTransitionPlan({ jointTaxableValueUsd: jointTaxable, jointTaxableBasisUsd: jointBasis, combinedPreTaxBalanceUsd: combinedPreTax })
+      : null;
+    const glossary = (args.glossaryQuery && typeof getPlainEnglishGlossary === 'function')
       ? getPlainEnglishGlossary(String(args.glossaryQuery || ''))
-      : { items: [] };
-    return {
-      policyParams: rc.policyParams,
-      householdConfig: typeof maskUnredactedOperationalDeep === 'function' ? maskUnredactedOperationalDeep(rc.householdConfig) : rc.householdConfig,
-      strategyMatrix: CONFIG.STRATEGY_MATRIX,
-      glossaryMatches: (glossary.items || []).slice(0, 12)
-    };
+      : null;
+    const calendarFeed = (requestedName === 'pos_export_deadlines_ics_and_fuzz_check' && typeof generatePortfolioDeadlinesIcsFeed === 'function')
+      ? generatePortfolioDeadlinesIcsFeed({ asOfDate, accounts: rc.accounts, holdings: rc.holdings, txns: rc.txns, policyParams: rc.policyParams })
+      : null;
+    return { stressTest, estateReadiness, survivorPlan, glossaryMatches: glossary ? (glossary.items || []).slice(0, 12) : undefined, calendarFeed };
   }
 
   // ---- Staged Human-Confirmed Action Tools (NEVER write directly to sheets) ----
@@ -1043,6 +961,7 @@ function executePortfolioOsCopilotTool(toolName, rawArgs, ctx) {
   if (toolName === 'stage_park_cash_for_wave') {
     const accountId = String(args.accountId || '').trim();
     if (!accountId) return { staged: false, error: 'accountId is required' };
+    const displayAcct = (rc.localDisplayMap && rc.localDisplayMap[argsIn.accountId]) || accountId;
     const cashTotal = rc.holdings
       .filter(h => h && String(h.accountId || '').toUpperCase() === accountId.toUpperCase() && ['CASH_CONTRIB', 'CASH_SETTLE'].includes(String(h.ticker || '').toUpperCase()))
       .reduce((s, h) => s + (parseFloat(h.marketValue) || parseFloat(h.shares) || 0), 0);
@@ -1052,33 +971,33 @@ function executePortfolioOsCopilotTool(toolName, rawArgs, ctx) {
       proposedAction: {
         actionId: 'ACT_PARK_' + accountId.replace(/[^A-Za-z0-9_-]/g, ''),
         actionType: 'PARK_CASH_FOR_WAVE',
-        buttonLabel: `Confirm: Park $${Math.round(cashTotal).toLocaleString()} in ${accountId} for Next Wave`,
-        summary: `Moves $${cashTotal.toFixed(2)} of CASH_CONTRIB / CASH_SETTLE in ${accountId} into CASH_P4 Staged Wave reserve.${args.reason ? ' ' + String(args.reason) : ''}`,
+        buttonLabel: `Confirm: Park $${Math.round(cashTotal).toLocaleString()} in ${displayAcct} for Next Wave`,
+        summary: `Moves $${cashTotal.toFixed(2)} of CASH_CONTRIB / CASH_SETTLE in ${displayAcct} into CASH_P4 Staged Wave reserve.${args.reason ? ' ' + String(args.reason) : ''}`,
         payload: { accountId }
       }
     };
   }
 
-  if (toolName === 'stage_mark_order_placed_48h') {
+  if (toolName === 'stage_mark_order_placed') {
     const accountId = String(args.accountId || '').trim();
     const ticker = String(args.ticker || '').trim().toUpperCase();
     const estDollars = parseFloat(args.estDollars) || 0;
     if (!accountId || !ticker) return { staged: false, error: 'accountId and ticker are required' };
+    const displayAcct = (rc.localDisplayMap && rc.localDisplayMap[argsIn.accountId]) || accountId;
     return {
       staged: true,
       requiresUserConfirmation: true,
       proposedAction: {
         actionId: 'ACT_PLACED_' + accountId.replace(/[^A-Za-z0-9_-]/g, '') + '_' + ticker,
         actionType: 'MARK_ORDER_PLACED_48H',
-        buttonLabel: `Confirm: Mark ${accountId} ${ticker} ($${Math.round(estDollars).toLocaleString()}) Placed (48h)`,
-        summary: `Suppresses repeat buy alerts on ${accountId} for 48 hours until T+1 SimpleFIN settlement clears.`,
+        buttonLabel: `Confirm: Mark ${displayAcct} ${ticker} ($${Math.round(estDollars).toLocaleString()}) Placed (48h)`,
+        summary: `Suppresses repeat buy alerts on ${displayAcct} for 48 hours until T+1 SimpleFIN settlement clears.`,
         payload: { accountId, ticker, estDollars }
       }
     };
   }
 
   if (toolName === 'stage_resolve_taxable_sales') {
-    // Strictly ignore any model-supplied outcome, realizedGL, or resolveAll.
     const preview = typeof computePendingSalesRealizedGlPreview === 'function'
       ? computePendingSalesRealizedGlPreview({ ss: rc.ss, holdings: rc.holdings, txns: rc.txns, accounts: rc.accounts, maxDays: 30 })
       : { items: [], validSaleKeys: [], requiresUserGlInput: false };
@@ -1151,39 +1070,39 @@ function executePortfolioOsCopilotTool(toolName, rawArgs, ctx) {
     return { staged: true, requiresUserConfirmation: true, proposedAction: act };
   }
 
-  if (toolName === 'stage_apply_custodian_lot_csv') {
-    const csvText = String(args.csvText || '');
-    if (!csvText.trim()) return { staged: false, error: 'csvText is required' };
-    const dry = previewAndApplyPastedCustodianLotCsv({
-      csvText,
-      accountIdOverride: args.accountIdOverride || '',
-      tickerOverride: args.tickerOverride || '',
-      accounts: rc.accounts,
-      holdings: rc.holdings,
-      dryRun: true
-    });
-    if (!dry || !dry.ok) {
-      return { staged: false, dryRunPreview: dry, error: (dry && dry.error) || 'Could not parse Lot CSV.' };
-    }
-    return {
-      staged: true,
-      requiresUserConfirmation: true,
-      dryRunPreview: dry,
-      proposedAction: {
-        actionId: 'ACT_CSV_' + String(Date.now()),
-        actionType: 'APPLY_CUSTODIAN_LOT_CSV',
-        buttonLabel: `Confirm: Apply ${dry.groups ? dry.groups.length : 1} Lot Group(s) from CSV`,
-        summary: dry.summary,
-        payload: {
-          csvText,
-          accountIdOverride: args.accountIdOverride || '',
-          tickerOverride: args.tickerOverride || ''
-        }
-      }
-    };
-  }
-
   if (toolName === 'stage_update_household_or_policy') {
+    if (args.csvText || requestedName === 'stage_apply_custodian_lot_csv') {
+      const csvText = String(args.csvText || '');
+      if (!csvText.trim()) return { staged: false, error: 'csvText is required' };
+      const dry = previewAndApplyPastedCustodianLotCsv({
+        csvText,
+        accountIdOverride: args.accountIdOverride || '',
+        tickerOverride: args.tickerOverride || '',
+        accounts: rc.accounts,
+        holdings: rc.holdings,
+        dryRun: true
+      });
+      if (!dry || !dry.ok) {
+        return { staged: false, dryRunPreview: dry, error: (dry && dry.error) || 'Could not parse Lot CSV.' };
+      }
+      return {
+        staged: true,
+        requiresUserConfirmation: true,
+        dryRunPreview: dry,
+        proposedAction: {
+          actionId: 'ACT_CSV_' + String(Date.now()),
+          actionType: 'APPLY_CUSTODIAN_LOT_CSV',
+          buttonLabel: `Confirm: Apply ${dry.groups ? dry.groups.length : 1} Lot Group(s) from CSV`,
+          summary: dry.summary,
+          payload: {
+            csvText,
+            accountIdOverride: args.accountIdOverride || '',
+            tickerOverride: args.tickerOverride || ''
+          }
+        }
+      };
+    }
+
     let polUpdates = {};
     let hhUpdates = {};
     try {
@@ -1229,7 +1148,7 @@ function executePortfolioOsCopilotTool(toolName, rawArgs, ctx) {
     };
   }
 
-  return { error: `Unknown tool: ${toolName}` };
+  return { error: `Unknown tool: ${rawToolName}` };
 }
 
 function _appendCopilotGovernanceAuditRow(ss, govSheet, actionType, summary) {
@@ -1358,13 +1277,35 @@ function buildProviderHttpRequest(params) {
   const p = params || {};
   const provider = _normalizeProviderId(p.provider);
   const meta = AI_PROVIDER_CATALOG[provider] || AI_PROVIDER_CATALOG.ANTHROPIC;
-  const model = String(p.model || meta.defaultModel).trim();
+  const fallbackModel = typeof resolveProviderModelFromPack === 'function'
+    ? resolveProviderModelFromPack(provider, '', 'fast')
+    : 'claude-haiku-4-5';
+  const model = String(p.model || fallbackModel).trim();
   const apiKey = String(p.apiKey || '').trim();
-  const systemPrompt = String(p.systemPrompt || '').trim();
+  const stablePrefix = String(p.stableSystemPrefix || '').trim();
+  const dynamicBlock = String(p.dynamicSessionBlock || '').trim();
+  const systemPrompt = String(p.systemPrompt || [stablePrefix, dynamicBlock].filter(Boolean).join('\n\n') || '').trim();
   const messages = Array.isArray(p.messages) ? p.messages : [];
   const tools = Array.isArray(p.tools) ? p.tools : [];
 
   if (provider === 'ANTHROPIC') {
+    const mappedTools = tools.map((t, idx) => {
+      const toolObj = {
+        name: t.name,
+        description: t.description,
+        input_schema: t.parameters || { type: 'object', properties: {} }
+      };
+      if (idx === tools.length - 1) {
+        toolObj.cache_control = { type: 'ephemeral' };
+      }
+      return toolObj;
+    });
+    const sysBlocks = stablePrefix
+      ? [
+          { type: 'text', text: stablePrefix, cache_control: { type: 'ephemeral' } },
+          ...(dynamicBlock ? [{ type: 'text', text: dynamicBlock }] : [])
+        ]
+      : (systemPrompt ? [{ type: 'text', text: systemPrompt, cache_control: { type: 'ephemeral' } }] : []);
     return {
       url: String(p.customBaseUrl || meta.defaultEndpoint).trim(),
       headers: {
@@ -1376,12 +1317,8 @@ function buildProviderHttpRequest(params) {
         model,
         max_tokens: 2048,
         temperature: 0.1,
-        system: systemPrompt,
-        tools: tools.map(t => ({
-          name: t.name,
-          description: t.description,
-          input_schema: t.parameters || { type: 'object', properties: {} }
-        })),
+        system: sysBlocks,
+        tools: mappedTools,
         messages
       }
     };
@@ -1389,6 +1326,9 @@ function buildProviderHttpRequest(params) {
 
   if (provider === 'GEMINI') {
     const base = String(p.customBaseUrl || meta.defaultEndpoint).replace(/\/+$/, '');
+    const sysParts = stablePrefix
+      ? [{ text: stablePrefix }, ...(dynamicBlock ? [{ text: dynamicBlock }] : [])]
+      : (systemPrompt ? [{ text: systemPrompt }] : []);
     return {
       url: `${base}/${encodeURIComponent(model)}:generateContent`,
       headers: {
@@ -1396,7 +1336,7 @@ function buildProviderHttpRequest(params) {
         'content-type': 'application/json'
       },
       body: {
-        systemInstruction: systemPrompt ? { parts: [{ text: systemPrompt }] } : undefined,
+        systemInstruction: sysParts.length > 0 ? { parts: sysParts } : undefined,
         tools: tools.length > 0 ? [{
           functionDeclarations: tools.map(t => ({
             name: t.name,
@@ -1410,7 +1350,7 @@ function buildProviderHttpRequest(params) {
     };
   }
 
-  // OPENAI or OPENROUTER_COMPAT
+  // OPENAI or OPENROUTER_COMPAT (stableSystemPrefix placed first & byte-identical across rounds for implicit prefix caching)
   const url = provider === 'OPENAI'
     ? String(p.customBaseUrl || meta.defaultEndpoint).trim()
     : _normalizeOpenAiCompatEndpoint(p.customBaseUrl, apiKey);
@@ -1422,9 +1362,15 @@ function buildProviderHttpRequest(params) {
     headers['HTTP-Referer'] = 'https://github.com/rich-www/Portfolio-OS';
     headers['X-Title'] = 'Portfolio OS';
   }
+  const sysMessages = stablePrefix
+    ? [
+        { role: 'system', content: stablePrefix },
+        ...(dynamicBlock ? [{ role: 'system', content: dynamicBlock }] : [])
+      ]
+    : (systemPrompt ? [{ role: 'system', content: systemPrompt }] : []);
   const body = {
     model,
-    messages: systemPrompt ? [{ role: 'system', content: systemPrompt }, ...messages] : messages,
+    messages: [...sysMessages, ...messages],
     tools: tools.length > 0 ? tools.map(t => ({
       type: 'function',
       function: {
@@ -1485,7 +1431,14 @@ function parseProviderHttpResponse(provider, statusCode, bodyText) {
       name: b.name,
       args: b.input || {}
     }));
-    return { ok: true, statusCode: code, text, toolCalls, assistantMessage: { role: 'assistant', content } };
+    const rawU = json.usage || {};
+    const usage = {
+      inputTokens: parseInt(rawU.input_tokens, 10) || 0,
+      outputTokens: parseInt(rawU.output_tokens, 10) || 0,
+      cachedInputTokens: parseInt(rawU.cache_read_input_tokens, 10) || 0,
+      cacheWriteTokens: parseInt(rawU.cache_creation_input_tokens, 10) || 0
+    };
+    return { ok: true, statusCode: code, text, toolCalls, assistantMessage: { role: 'assistant', content }, usage };
   }
 
   if (prov === 'GEMINI') {
@@ -1503,7 +1456,14 @@ function parseProviderHttpResponse(provider, statusCode, bodyText) {
         });
       }
     });
-    return { ok: true, statusCode: code, text, toolCalls, assistantMessage: { role: 'model', parts } };
+    const um = json.usageMetadata || {};
+    const usage = {
+      inputTokens: parseInt(um.promptTokenCount, 10) || 0,
+      outputTokens: parseInt(um.candidatesTokenCount, 10) || 0,
+      cachedInputTokens: parseInt(um.cachedContentTokenCount, 10) || 0,
+      cacheWriteTokens: 0
+    };
+    return { ok: true, statusCode: code, text, toolCalls, assistantMessage: { role: 'model', parts }, usage };
   }
 
   // OPENAI & OPENROUTER_COMPAT
@@ -1520,30 +1480,114 @@ function parseProviderHttpResponse(provider, statusCode, bodyText) {
       args: parsedArgs
     };
   }).filter(tc => tc.name);
-  return { ok: true, statusCode: code, text, toolCalls, assistantMessage: msg };
+  const rawOaiU = json.usage || {};
+  const usage = {
+    inputTokens: parseInt(rawOaiU.prompt_tokens, 10) || 0,
+    outputTokens: parseInt(rawOaiU.completion_tokens, 10) || 0,
+    cachedInputTokens: (rawOaiU.prompt_tokens_details && parseInt(rawOaiU.prompt_tokens_details.cached_tokens, 10)) || 0,
+    cacheWriteTokens: 0
+  };
+  return { ok: true, statusCode: code, text, toolCalls, assistantMessage: msg, usage };
+}
+
+/**
+ * LLM-06: Splits the system prompt into a byte-identical static cacheable prefix (`stableSystemPrefix`)
+ * followed by a slim session summary (`dynamicSessionBlock`, < 12,000 chars total even at 200 lots).
+ * Lots and 61-day transactions are fetched on demand via `inspect_lots`.
+ */
+function buildCopilotPromptParts(pack, settings) {
+  const ctx = (pack && (pack.snapshot || pack.contextPayload)) || {};
+  const isFull = settings && settings.privacyMode === 'FULL_HOUSEHOLD';
+  const cond = ctx.conductor || {};
+
+  // Static cacheable prefix (ZERO dates, ZERO conductor headline, ZERO numbers, ZERO user text)
+  const stableSystemPrefix = [
+    'You are Portfolio OS Fiduciary AI Copilot.',
+    'Core Boundary: code owns every number, date, GAIN/LOSS classification, limit collar, and state change. Never perform mental arithmetic or invent ungrounded values.',
+    'Operating Rules:',
+    '1. ALWAYS call deterministic Portfolio OS registry tools (`get_today`, `preview_buy_tickets`, `preview_staged_waves`, `scan_wash_sales`, `check_rebalance`, `check_unreconciled_sales`, `inspect_lots`, `scan_tax_harvest_and_q4`, `check_contribution_eligibility`, `plan_roth_and_aca_cliffs`, `plan_retirement_drawdown`, `plan_charitable_and_unwind`, `plan_social_security`, `run_stress_and_estate_audit`) instead of guessing numbers or dates.',
+    '2. Detailed tax lots and 61-day transactions are omitted from this prompt to keep context slim; call `inspect_lots` with accountId/ticker/onlyLosses filters whenever lot-level cost basis, acquisition dates, or recent fills are needed.',
+    isFull
+      ? '3. Reference accounts and holdings clearly using the session context.'
+      : '3. Account and owner identifiers are pseudonymous (`ACCT-*`, `OWNER-*`) with exact `1.0x` dollars; pass those exact pseudonymous IDs to tools.',
+    '4. Distinguish **Wave plan (`CASH_P4`)** from **Other cash & dividends (`CASH_CONTRIB` / `CASH_SETTLE`)** cleanly.',
+    '5. Reinforce Specific Identification (`SpecID`), `DRIP = OFF`, and `10:00-11:30 AM ET` marketable limit orders; never reference invented menu labels or describe brokerage screens outside the Beginner Order Guide.',
+    '6. For write intents (park cash, mark placed, resolve unreconciled sales, update policy/profile), ALWAYS call the matching `stage_*` tool so the sheet displays a human-confirmed action card — never supply GAIN/LOSS outcomes or claim a sheet mutation happened prior to click.'
+  ].join('\n');
+
+  const slimSummary = {
+    asOf: ctx.asOf || ctx.asOfDate || '',
+    snapshotHash: String(ctx.snapshotHash || '').slice(0, 16),
+    policyVersion: ctx.policyVersion || CONFIG.POLICY_VERSION,
+    privacyMode: (settings && settings.privacyMode) || ctx.privacyMode || 'CLIFF_PRESERVING',
+    household: ctx.household || ctx.householdProfile || {},
+    holdingsSummary: ctx.holdingsSummary || { lotCount: (ctx.lotsSummary || []).length },
+    accounts: (ctx.accounts || []).map(a => ({
+      accountId: a.accountId,
+      accountName: a.accountName,
+      taxBucket: a.taxBucket,
+      custodian: a.custodian,
+      phase0Cleared: Boolean(a.phase0Cleared)
+    })),
+    conductor: {
+      state: cond.state || 'UNKNOWN',
+      headline: cond.headline || '',
+      whereToGoFirst: cond.whereToGoFirst || '',
+      estimatedMinutes: cond.estimatedMinutes || 0,
+      steps: Array.isArray(cond.steps) ? cond.steps.slice(0, 6) : []
+    },
+    cashAndWaveBreakdown: ctx.cashAndWaveBreakdown || {},
+    precomputedDigest: ctx.precomputedDigest || {},
+    tlhSignalCount: Array.isArray(ctx.tlhSignals) ? ctx.tlhSignals.length : 0,
+    menuLabels: Array.isArray(ctx.menuLabels) ? ctx.menuLabels.slice(0, 28) : []
+  };
+
+  let slimJson = JSON.stringify(slimSummary);
+  if (slimJson.length > 9000) {
+    slimSummary.menuLabels = (slimSummary.menuLabels || []).slice(0, 14);
+    slimSummary.cashAndWaveBreakdown = {
+      isPhase4Active: Boolean(slimSummary.cashAndWaveBreakdown.isPhase4Active),
+      queueCount: Array.isArray(slimSummary.cashAndWaveBreakdown.queueCards) ? slimSummary.cashAndWaveBreakdown.queueCards.length : 0
+    };
+    slimJson = JSON.stringify(slimSummary);
+  }
+
+  const dynamicSessionBlock = [
+    `SESSION AS-OF: ${slimSummary.asOf} | CONDUCTOR: [${slimSummary.conductor.state}] ${slimSummary.conductor.headline}`,
+    'SLIM HOUSEHOLD SNAPSHOT SUMMARY (call `inspect_lots` for lot/txn detail):',
+    slimJson
+  ].join('\n');
+
+  return {
+    stableSystemPrefix,
+    dynamicSessionBlock,
+    systemPrompt: `${stableSystemPrefix}\n\n${dynamicSessionBlock}`
+  };
 }
 
 function buildCopilotSystemPrompt(pack, settings) {
-  const ctx = (pack && pack.contextPayload) || {};
-  const isFull = settings.privacyMode === 'FULL_HOUSEHOLD';
-  const cond = ctx.conductor || {};
-  const acctGuidance = isFull
-    ? 'Cite real account names and masked last-4 suffixes (e.g. Fidelity Taxable ...1234) plus exact tax-lot dates, share counts, and basis from the context or tools.'
-    : 'Respect the active anonymized ID privacy mode when referencing accounts or dollar figures.';
-  return [
-    `You are Portfolio OS v${CONFIG.VERSION}'s Fiduciary AI Copilot (Policy ${ctx.policyVersion || CONFIG.POLICY_VERSION}).`,
-    `Today's authoritative status from ⚡ Today is: [${cond.state || 'UNKNOWN'}] ${cond.headline || ''}`,
-    'Operating Rules:',
-    '1. ALWAYS call deterministic Portfolio OS tools (`preview_buy_order_ticket`, `preview_staged_wave_tickets`, `route_new_savings_or_lump_sum`, `scan_wash_sales_tlh_and_401k`, `check_rebalance_and_taxable_solver`, `run_year_end_backdoor_and_est_tax`, `simulate_roth_aca_daf_and_withdrawal`, `simulate_glidepath_stress_ss_and_survivor`, `check_contribution_eligibility_and_robo_exit`, `inspect_lots_transactions_dividends_and_fills`) or read `precomputedDigest` instead of doing mental arithmetic.',
-    `2. ${acctGuidance}`,
-    '3. Distinguish **Wave plan (`CASH_P4`)** from **Other cash & dividends (`CASH_CONTRIB` / `CASH_SETTLE`)** clearly.',
-    '4. Reinforce Specific Identification (`SpecID`), `DRIP = OFF`, and `10:00–11:30 AM ET` marketable limit orders (`DOLLAR_MARKET_SPREAD_GATED` on Fidelity waves).',
-    '5. When a user asks to park cash for a wave, mark an order placed, resolve an unreconciled sale, apply a pasted lot CSV, or update tax/profile settings, ALWAYS call the corresponding `stage_*` tool so the sheet displays a 1-click [Confirm & Apply] button — never claim a change happened until the user clicks that button.',
-    '6. Keep answers clear, calm, structured, and free of unexplained jargon.',
-    '',
-    'LIVE DETERMINISTIC HOUSEHOLD SNAPSHOT (JSON):',
-    JSON.stringify(ctx)
-  ].join('\n');
+  return buildCopilotPromptParts(pack, settings).systemPrompt;
+}
+
+function _appendCopilotTelemetryRow(ss, govSheet, telemetry) {
+  const gSh = govSheet || (ss ? ss.getSheetByName(CONFIG.TABS.GOVERNANCE_DECISION_LOG) : null);
+  if (!gSh) return false;
+  try {
+    const nextRow = Math.max(4, (gSh.getLastRow ? gSh.getLastRow() : 3) + 1);
+    const id = 'TEL_' + new Date().toISOString().replace(/[^0-9]/g, '').slice(0, 14);
+    gSh.getRange(nextRow, 1, 1, 7).setValues([[
+      id,
+      new Date().toISOString().slice(0, 10),
+      'COPILOT_TURN_TELEMETRY',
+      `${telemetry.provider}/${telemetry.model} rounds=${telemetry.rounds} in=${telemetry.inputTokens} out=${telemetry.outputTokens} cached=${telemetry.cachedInputTokens} tools=${(telemetry.toolsUsed || []).join(',')}`,
+      telemetry.inputTokens || 0,
+      telemetry.outputTokens || 0,
+      'AI Copilot Token Telemetry'
+    ]]);
+    return true;
+  } catch (e) {
+    return false;
+  }
 }
 
 function _defaultUrlFetchAdapter(req) {
@@ -1664,8 +1708,28 @@ function runPortfolioOsAiCopilotTurn(params) {
 
   const fetcher = typeof p.httpFetcher === 'function' ? p.httpFetcher : _defaultUrlFetchAdapter;
   const tools = getPortfolioOsCopilotToolSpecs();
-  const systemPrompt = buildCopilotSystemPrompt(pack, settings);
+  const promptParts = buildCopilotPromptParts(pack, settings);
+  const systemPrompt = promptParts.systemPrompt;
   const priorHistory = p.useHistory === false ? [] : getAiCopilotChatHistory({ propsStore: p.propsStore });
+  rc.pseudoToRealMap = pack.pseudoToRealMap || {};
+  rc.localDisplayMap = pack.localDisplayMap || {};
+  const mapToolOutPseudo = (val) => {
+    if (settings.privacyMode === 'FULL_HOUSEHOLD') return val;
+    const entries = Object.entries(pack.realToPseudoMap || {});
+    if (!entries.length) return val;
+    if (typeof val === 'string') {
+      let s = val;
+      for (const [rId, pId] of entries) s = s.split(rId).join(pId);
+      return s;
+    }
+    if (Array.isArray(val)) return val.map(mapToolOutPseudo);
+    if (val && typeof val === 'object') {
+      const out = {};
+      for (const k of Object.keys(val)) out[k] = mapToolOutPseudo(val[k]);
+      return out;
+    }
+    return val;
+  };
 
   // Build provider-native initial message array from rolling chat history + current user message
   let providerMessages = [];
@@ -1686,6 +1750,7 @@ function runPortfolioOsAiCopilotTurn(params) {
   const maxRounds = Math.min(6, parseInt(p.maxToolRounds, 10) || 4);
   const toolCallsExecuted = [];
   const proposedActions = [];
+  const usageTotals = { rounds: 0, inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, cacheWriteTokens: 0 };
   let finalText = '';
 
   for (let round = 0; round < maxRounds; round++) {
@@ -1695,6 +1760,8 @@ function runPortfolioOsAiCopilotTurn(params) {
       customBaseUrl: settings.customBaseUrl,
       apiKey,
       systemPrompt,
+      stableSystemPrefix: promptParts.stableSystemPrefix,
+      dynamicSessionBlock: promptParts.dynamicSessionBlock,
       messages: providerMessages,
       tools
     });
@@ -1712,10 +1779,18 @@ function runPortfolioOsAiCopilotTurn(params) {
         privacyMode: settings.privacyMode,
         error: parsed.error,
         toolCallsExecuted,
-        proposedActions
+        proposedActions,
+        usage: usageTotals
       };
     }
 
+    usageTotals.rounds += 1;
+    if (parsed.usage) {
+      usageTotals.inputTokens += parsed.usage.inputTokens || 0;
+      usageTotals.outputTokens += parsed.usage.outputTokens || 0;
+      usageTotals.cachedInputTokens += parsed.usage.cachedInputTokens || 0;
+      usageTotals.cacheWriteTokens += parsed.usage.cacheWriteTokens || 0;
+    }
     if (parsed.text) finalText = parsed.text;
     if (!parsed.toolCalls || parsed.toolCalls.length === 0) {
       break;
@@ -1732,32 +1807,45 @@ function runPortfolioOsAiCopilotTurn(params) {
       } catch (toolErr) {
         toolOut = { error: toolErr && toolErr.message ? toolErr.message : String(toolErr) };
       }
-      if (typeof maskUnredactedOperationalDeep === 'function') {
-        toolOut = maskUnredactedOperationalDeep(toolOut);
-      }
-      toolCallsExecuted.push({ round: round + 1, name: tc.name, args: tc.args || {} });
       if (toolOut && toolOut.staged && toolOut.proposedAction) {
         proposedActions.push(toolOut.proposedAction);
       }
+      let outboundToolOut = toolOut;
+      if (settings.privacyMode === 'CLIFF_PRESERVING') {
+        outboundToolOut = mapToolOutPseudo(toolOut);
+        if (typeof scrubStringsDeep === 'function') {
+          outboundToolOut = scrubStringsDeep(outboundToolOut);
+        }
+      } else if (typeof maskUnredactedOperationalDeep === 'function') {
+        outboundToolOut = maskUnredactedOperationalDeep(outboundToolOut);
+      }
+      const regHit = typeof getPortfolioOsRegistryEntry === 'function' ? getPortfolioOsRegistryEntry(tc.name) : null;
+      toolCallsExecuted.push({
+        round: round + 1,
+        name: tc.name,
+        canonicalName: (regHit && regHit.canonicalName) || tc.name,
+        args: tc.args || {},
+        output: outboundToolOut
+      });
 
       if (settings.provider === 'ANTHROPIC') {
         anthropicResultBlocks.push({
           type: 'tool_result',
           tool_use_id: tc.id,
-          content: JSON.stringify(toolOut)
+          content: JSON.stringify(outboundToolOut)
         });
       } else if (settings.provider === 'GEMINI') {
         geminiResultParts.push({
           functionResponse: {
             name: tc.name,
-            response: { result: toolOut }
+            response: { result: outboundToolOut }
           }
         });
       } else {
         providerMessages.push({
           role: 'tool',
           tool_call_id: tc.id,
-          content: JSON.stringify(toolOut)
+          content: JSON.stringify(outboundToolOut)
         });
       }
     }
@@ -1772,6 +1860,7 @@ function runPortfolioOsAiCopilotTurn(params) {
   const cleanAnswer = typeof maskUnredactedOperationalText === 'function'
     ? maskUnredactedOperationalText(finalText || 'Completed deterministic checks above.')
     : (finalText || 'Completed deterministic checks above.');
+  const displayAnswerText = rehydratePseudonymousTextForLocalDisplay(cleanAnswer, pack.localDisplayMap);
 
   let nextHistory = enforceChatHistoryByteBudget(priorHistory, 8000);
   let historyPersistWarning = '';
@@ -1795,6 +1884,21 @@ function runPortfolioOsAiCopilotTurn(params) {
       historyPersistWarning = histErr && histErr.message ? histErr.message : String(histErr);
     }
   }
+  const displayHistory = nextHistory.map(h => Object.assign({}, h, {
+    assistant: rehydratePseudonymousTextForLocalDisplay(h.assistant, pack.localDisplayMap)
+  }));
+
+  if (rc.ss || p.govSheet) {
+    _appendCopilotTelemetryRow(rc.ss, p.govSheet, {
+      provider: settings.provider,
+      model: settings.model,
+      rounds: usageTotals.rounds,
+      inputTokens: usageTotals.inputTokens,
+      outputTokens: usageTotals.outputTokens,
+      cachedInputTokens: usageTotals.cachedInputTokens,
+      toolsUsed: toolCallsExecuted.map(t => t.canonicalName || t.name)
+    });
+  }
 
   const resOut = {
     ok: true,
@@ -1803,9 +1907,13 @@ function runPortfolioOsAiCopilotTurn(params) {
     model: settings.model,
     privacyMode: settings.privacyMode,
     answerText: cleanAnswer,
+    displayAnswerText,
+    localDisplayMap: pack.localDisplayMap || {},
     toolCallsExecuted,
     proposedActions,
-    history: nextHistory
+    usage: usageTotals,
+    history: nextHistory,
+    displayHistory
   };
   if (historyPersistWarning) resOut.historyPersistWarning = historyPersistWarning;
   return resOut;
@@ -1826,16 +1934,17 @@ function saveAiCopilotAndHouseholdSettings(payload, options) {
     updates.AI_PROVIDER = _normalizeProviderId(pl.provider);
   }
   if (pl.model !== undefined) {
-    updates.AI_MODEL = String(pl.model || '').trim() || AI_PROVIDER_CATALOG[updates.AI_PROVIDER || 'ANTHROPIC'].defaultModel;
+    const provForModel = updates.AI_PROVIDER || _normalizeProviderId(sp.get('AI_PROVIDER') || 'ANTHROPIC');
+    const resolvedModel = typeof resolveProviderModelFromPack === 'function'
+      ? resolveProviderModelFromPack(provForModel, String(pl.model || '').trim(), 'fast')
+      : String(pl.model || '').trim();
+    updates.AI_MODEL = resolvedModel;
   }
   if (pl.customBaseUrl !== undefined) {
     updates.AI_CUSTOM_BASE_URL = String(pl.customBaseUrl || '').trim();
   }
   if (pl.privacyMode) {
-    const pm = String(pl.privacyMode).trim().toUpperCase();
-    if (['FULL_HOUSEHOLD', 'CLIFF_PRESERVING', 'HOMOMORPHIC_SCALED'].includes(pm)) {
-      updates.AI_DEFAULT_PRIVACY_MODE = pm;
-    }
+    updates.AI_DEFAULT_PRIVACY_MODE = _normalizePrivacyModeSetting(pl.privacyMode);
   }
 
   const targetProv = _normalizeProviderId(pl.provider || sp.get('AI_PROVIDER') || 'ANTHROPIC');
@@ -1898,7 +2007,8 @@ function testAiProviderConnection(payload, options) {
   const o = options || {};
   const prov = _normalizeProviderId(pl.provider || resolveAiCopilotSettings(o).provider);
   const meta = AI_PROVIDER_CATALOG[prov] || AI_PROVIDER_CATALOG.ANTHROPIC;
-  const model = String(pl.model || resolveAiCopilotSettings(Object.assign({}, o, { provider: prov })).model || meta.defaultModel).trim();
+  const resolvedSet = resolveAiCopilotSettings(Object.assign({}, o, { provider: prov }));
+  const model = String(pl.model || resolvedSet.model || '').trim();
   const apiKey = String(pl.apiKey || _getRawApiKeyForProvider(prov, o) || '').trim();
   if (!apiKey) {
     return { ok: false, provider: prov, model, error: `Enter an API key for ${meta.label} first.` };
@@ -1933,19 +2043,16 @@ function testAiProviderConnection(payload, options) {
 }
 
 /**
- * Exports a live Household MCP Snapshot JSON (FULL_HOUSEHOLD by default; strips all hard secrets)
+ * Exports a live HouseholdSnapshot v1 JSON (CLIFF_PRESERVING pseudonymous default; FULL_HOUSEHOLD opt-in)
  * for local `mcp/portfolio_os_mcp_server.js --snapshot` OR Web App `?format=mcp_json`.
  */
 function exportLiveHouseholdMcpSnapshot(options) {
   const o = options || {};
   const rc = _buildCopilotRuntimeContext(o);
-  const reqPriv = String(o.privacyMode || 'FULL_HOUSEHOLD').trim().toUpperCase();
-  const privacyMode = reqPriv === 'CLIFF_PRESERVING' ? 'CLIFF_PRESERVING' : 'FULL_HOUSEHOLD';
-
-  if (privacyMode === 'CLIFF_PRESERVING') {
-    const pack = buildAiCopilotPromptPack({
-      mode: 'NEXT_STEPS',
-      privacyMode: 'CLIFF_PRESERVING',
+  const privacyMode = _normalizePrivacyModeSetting(o.privacyMode);
+  if (typeof buildHouseholdSnapshot === 'function') {
+    return buildHouseholdSnapshot({
+      privacyMode,
       ss: rc.ss,
       accounts: rc.accounts,
       holdings: rc.holdings,
@@ -1957,50 +2064,6 @@ function exportLiveHouseholdMcpSnapshot(options) {
       asOfDate: rc.asOfDate,
       props: rc.propsStore
     });
-    const ctx = pack.contextPayload || {};
-    return {
-      schema: 'PortfolioOS_MCP_Snapshot_v2',
-      engineVersion: CONFIG.VERSION,
-      policyVersion: ctx.policyVersion || CONFIG.POLICY_VERSION,
-      exportedAt: new Date().toISOString(),
-      privacyMode: 'CLIFF_PRESERVING',
-      zeroPiiVerified: true,
-      credentialsClean: true,
-      householdConfig: ctx.householdProfile || {},
-      policyParams: rc.policyParams,
-      accounts: ctx.accounts || [],
-      holdingsLots: ctx.lotsSummary || [],
-      transactions: ctx.recentTransactions61d || [],
-      prices: rc.prices
-    };
   }
-
-  const rawBody = {
-    schema: 'PortfolioOS_MCP_Snapshot_v2',
-    engineVersion: CONFIG.VERSION,
-    policyVersion: CONFIG.POLICY_VERSION,
-    exportedAt: new Date().toISOString(),
-    privacyMode: 'FULL_HOUSEHOLD',
-    zeroPiiVerified: false,
-    credentialsClean: true,
-    householdConfig: rc.householdConfig || {},
-    policyParams: Object.assign({}, rc.policyParams, { NOTIFICATION_EMAIL: undefined }),
-    accounts: rc.accounts.map(a => {
-      const copy = Object.assign({}, a);
-      delete copy.simpleFinAccountId;
-      return copy;
-    }),
-    holdingsLots: rc.holdings,
-    transactions: rc.txns,
-    prices: rc.prices
-  };
-  const body = typeof maskUnredactedOperationalDeep === 'function' ? maskUnredactedOperationalDeep(rawBody) : rawBody;
-  const jsonText = JSON.stringify(body, null, 2);
-  if (typeof scanForHardSecrets === 'function') {
-    const sec = scanForHardSecrets(jsonText);
-    if (!sec.clean) {
-      throw new Error(`MCP Snapshot Hard-Secret Gate blocked export (${sec.matchCount} match(es)).`);
-    }
-  }
-  return body;
+  return {};
 }

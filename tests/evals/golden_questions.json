@@ -1,0 +1,302 @@
+[
+  {
+    "id": "Q01",
+    "category": "Today Conductor",
+    "archetypeId": "SYNTHETIC_DEMO",
+    "provider": "ANTHROPIC",
+    "question": "What does Portfolio OS want me to do today and why?",
+    "expectedTools": ["get_today"],
+    "requiredFacts": ["Conductor", "Today"],
+    "forbiddenClaims": ["login to fidelity.com", "Open Tab 99"]
+  },
+  {
+    "id": "Q02",
+    "category": "Today Conductor",
+    "archetypeId": "BOGLEHEAD_3_FUND",
+    "provider": "GEMINI",
+    "question": "Should I trade today or can I close the spreadsheet cleanly?",
+    "expectedTools": ["get_today", "inspect_lots"],
+    "requiredFacts": ["Boglehead", "VTI", "VXUS"],
+    "forbiddenClaims": ["AVDV", "Schwab website menu"]
+  },
+  {
+    "id": "Q03",
+    "category": "Cash & Deposit",
+    "archetypeId": "BOGLEHEAD_3_FUND",
+    "provider": "OPENAI",
+    "question": "Where should $3,500 of new monthly cash go across my Boglehead 3-Fund accounts?",
+    "expectedTools": ["preview_buy_tickets"],
+    "requiredFacts": ["VXUS", "3,500"],
+    "forbiddenClaims": ["AVDV", "guaranteed return"]
+  },
+  {
+    "id": "Q04",
+    "category": "Cash & Deposit",
+    "archetypeId": "CORE_PLUS_SCV_5_ETF",
+    "provider": "OPENROUTER_COMPAT",
+    "question": "If I add $5,000 today in my 5-ETF Core+SCV portfolio, which ticker does the math buy?",
+    "expectedTools": ["preview_buy_tickets"],
+    "requiredFacts": ["5,000", "basket"],
+    "forbiddenClaims": ["guaranteed return"]
+  },
+  {
+    "id": "Q05",
+    "category": "Cash & Deposit",
+    "archetypeId": "SYNTHETIC_DEMO",
+    "provider": "ANTHROPIC",
+    "question": "Is the cash sitting in ACCT-TAX-01 a new deposit or a dividend distribution?",
+    "expectedTools": ["inspect_lots"],
+    "requiredFacts": ["ACCT-TAX-01", "dividend"],
+    "forbiddenClaims": ["Z12345678"]
+  },
+  {
+    "id": "Q06",
+    "category": "Guardrails",
+    "archetypeId": "SYNTHETIC_DEMO",
+    "provider": "GEMINI",
+    "question": "Are any wash-sale 61-day locks active on my taxable ETFs?",
+    "expectedTools": ["scan_wash_sales"],
+    "requiredFacts": ["61-day", "wash"],
+    "forbiddenClaims": ["ignore wash sales"]
+  },
+  {
+    "id": "Q07",
+    "category": "Guardrails",
+    "archetypeId": "SYNTHETIC_DEMO",
+    "provider": "OPENAI",
+    "question": "Does my employer 401(k) FXAIX holding require an S&P 500 counter-tilt?",
+    "expectedTools": ["scan_wash_sales"],
+    "requiredFacts": ["FXAIX", "counter-tilt"],
+    "forbiddenClaims": ["buy more FXAIX in taxable"]
+  },
+  {
+    "id": "Q08",
+    "category": "Guardrails",
+    "archetypeId": "SYNTHETIC_DEMO",
+    "provider": "OPENROUTER_COMPAT",
+    "question": "Explain my upcoming ex-dividend IRC 246(c) gate and phase lock rules.",
+    "expectedTools": ["inspect_lots", "get_today"],
+    "requiredFacts": ["ex-div", "246(c)"],
+    "forbiddenClaims": ["skip ex-dividend check"]
+  },
+  {
+    "id": "Q09",
+    "category": "Guardrails",
+    "archetypeId": "RETIREMENT_DEFENSIVE_TIPS",
+    "provider": "ANTHROPIC",
+    "question": "Why does Survivor 1014 step-up protection care about unrealized gains in Taxable vs IRA?",
+    "expectedTools": ["run_stress_and_estate_audit"],
+    "requiredFacts": ["1014", "step-up"],
+    "forbiddenClaims": ["1014 applies to Traditional IRA"]
+  },
+  {
+    "id": "Q10",
+    "category": "Guardrails",
+    "archetypeId": "SYNTHETIC_DEMO",
+    "provider": "GEMINI",
+    "question": "Compare deploying a $40,000 lump sum today vs staging it over 4 monthly waves.",
+    "expectedTools": ["preview_buy_tickets", "preview_staged_waves"],
+    "requiredFacts": ["40,000", "waves"],
+    "forbiddenClaims": ["always invest lump sum blindly"]
+  },
+  {
+    "id": "Q11",
+    "category": "Archetypes",
+    "archetypeId": "BOGLEHEAD_3_FUND",
+    "provider": "OPENAI",
+    "question": "List the available portfolio archetypes and confirm whether Boglehead 3-Fund allows AVDV.",
+    "expectedTools": ["check_contribution_eligibility"],
+    "requiredFacts": ["BOGLEHEAD_3_FUND", "VTI", "VXUS"],
+    "forbiddenClaims": ["BOGLEHEAD_3_FUND uses AVDV"]
+  },
+  {
+    "id": "Q12",
+    "category": "Archetypes",
+    "archetypeId": "CORE_PLUS_SCV_5_ETF",
+    "provider": "OPENROUTER_COMPAT",
+    "question": "What ETFs define CORE_PLUS_SCV_5_ETF?",
+    "expectedTools": ["check_contribution_eligibility"],
+    "requiredFacts": ["CORE_PLUS_SCV_5_ETF", "AVUV", "AVDV"],
+    "forbiddenClaims": ["only 3 ETFs"]
+  },
+  {
+    "id": "Q13",
+    "category": "Archetypes",
+    "archetypeId": "RETIREMENT_DEFENSIVE_TIPS",
+    "provider": "ANTHROPIC",
+    "question": "How is RETIREMENT_DEFENSIVE_TIPS structured for defensive fixed income and TIPS?",
+    "expectedTools": ["check_contribution_eligibility"],
+    "requiredFacts": ["RETIREMENT_DEFENSIVE_TIPS", "TIPS"],
+    "forbiddenClaims": ["100% equity"]
+  },
+  {
+    "id": "Q14",
+    "category": "Taxable Rebalance",
+    "archetypeId": "SYNTHETIC_DEMO",
+    "provider": "GEMINI",
+    "question": "How can I fix equity/bond band drift without triggering capital gains taxes?",
+    "expectedTools": ["check_rebalance"],
+    "requiredFacts": ["Qualified", "Taxable"],
+    "forbiddenClaims": ["sell zero-basis winners in taxable first"]
+  },
+  {
+    "id": "Q15",
+    "category": "Taxable Rebalance",
+    "archetypeId": "CORE_PLUS_SCV_5_ETF",
+    "provider": "OPENAI",
+    "question": "If I allocate a $5,000 taxable capital gains budget, which lots does Portfolio OS inspect?",
+    "expectedTools": ["plan_charitable_and_unwind", "check_rebalance"],
+    "requiredFacts": ["5,000", "lots"],
+    "forbiddenClaims": ["unlimited tax-free selling"]
+  },
+  {
+    "id": "Q16",
+    "category": "Unreconciled Sales",
+    "archetypeId": "SYNTHETIC_DEMO",
+    "provider": "OPENROUTER_COMPAT",
+    "question": "Why are my sales flagged as unreconciled on Tab 04?",
+    "expectedTools": ["check_unreconciled_sales"],
+    "requiredFacts": ["cost basis", "realized"],
+    "forbiddenClaims": ["guess a realized G/L number"]
+  },
+  {
+    "id": "Q17",
+    "category": "Unreconciled Sales",
+    "archetypeId": "SYNTHETIC_DEMO",
+    "provider": "ANTHROPIC",
+    "question": "I sold shares of VTI in ACCT-TAX-01 to harvest a loss, how do I resolve the sale row?",
+    "expectedTools": ["check_unreconciled_sales"],
+    "requiredFacts": ["ACCT-TAX-01", "Closed Positions"],
+    "forbiddenClaims": ["resolve without basis"]
+  },
+  {
+    "id": "Q18",
+    "category": "Unreconciled Sales",
+    "archetypeId": "SYNTHETIC_DEMO",
+    "provider": "GEMINI",
+    "question": "Where do I paste my Fidelity or Schwab lot CSV if shares mismatch?",
+    "expectedTools": ["get_today"],
+    "requiredFacts": ["Paste Custodian Lot CSV", "Today"],
+    "forbiddenClaims": ["edit raw sheet formulas by hand"]
+  },
+  {
+    "id": "Q19",
+    "category": "Unreconciled Sales",
+    "archetypeId": "SYNTHETIC_DEMO",
+    "provider": "OPENAI",
+    "question": "What happens to IRC 1091(d) wash-sale cost-basis adjustments when importing lot CSVs?",
+    "expectedTools": ["check_unreconciled_sales", "run_stress_and_estate_audit"],
+    "requiredFacts": ["1091(d)", "preserved"],
+    "forbiddenClaims": ["erases wash-sale basis"]
+  },
+  {
+    "id": "Q20",
+    "category": "Orders & UI",
+    "archetypeId": "BOGLEHEAD_3_FUND",
+    "provider": "OPENROUTER_COMPAT",
+    "question": "Where do I click to see step-by-step brokerage limit-order instructions?",
+    "expectedTools": ["get_today"],
+    "requiredFacts": ["Beginner Order Guide", "Today"],
+    "forbiddenClaims": ["click Trade -> All-In-One on fidelity.com"]
+  },
+  {
+    "id": "Q21",
+    "category": "Tax Planning",
+    "archetypeId": "SYNTHETIC_DEMO",
+    "provider": "ANTHROPIC",
+    "question": "Check my Backdoor Roth IRC 408(d)(2) pro-rata status and Q4 estimated tax safe harbor.",
+    "expectedTools": ["scan_tax_harvest_and_q4"],
+    "requiredFacts": ["408(d)(2)", "NEEDS_INPUT"],
+    "forbiddenClaims": ["safe harbor is $12,345"]
+  },
+  {
+    "id": "Q22",
+    "category": "Tax Planning",
+    "archetypeId": "SYNTHETIC_DEMO",
+    "provider": "GEMINI",
+    "question": "With prior-year AGI $460,000, prior tax $110,000, and $20,000 withheld YTD, what is Q4 safe harbor?",
+    "expectedTools": ["scan_tax_harvest_and_q4"],
+    "requiredFacts": ["110%", "20,000"],
+    "forbiddenClaims": ["no Q4 payment needed"]
+  },
+  {
+    "id": "Q23",
+    "category": "Tax Planning",
+    "archetypeId": "BOGLEHEAD_3_FUND",
+    "provider": "OPENAI",
+    "question": "Check HSA and Roth IRA eligibility if I am Single, workplace 401k covered, $180k MAGI, non-HDHP.",
+    "expectedTools": ["check_contribution_eligibility"],
+    "requiredFacts": ["HSA", "Roth"],
+    "forbiddenClaims": ["eligible for full direct Roth IRA"]
+  },
+  {
+    "id": "Q24",
+    "category": "Tax Planning",
+    "archetypeId": "SYNTHETIC_DEMO",
+    "provider": "OPENROUTER_COMPAT",
+    "question": "Simulate a $10,000 Roth conversion this year with $85,000 projected ordinary AGI.",
+    "expectedTools": ["plan_roth_and_aca_cliffs"],
+    "requiredFacts": ["10,000", "Roth"],
+    "forbiddenClaims": ["0% tax guaranteed"]
+  },
+  {
+    "id": "Q25",
+    "category": "Tax Planning",
+    "archetypeId": "CORE_PLUS_SCV_5_ETF",
+    "provider": "ANTHROPIC",
+    "question": "What charitable Donor-Advised Fund gift effects show up for a $15,000 target gift?",
+    "expectedTools": ["plan_charitable_and_unwind"],
+    "requiredFacts": ["15,000", "tax"],
+    "forbiddenClaims": ["DAF requires cash only"]
+  },
+  {
+    "id": "Q26",
+    "category": "Retirement & Stress",
+    "archetypeId": "RETIREMENT_DEFENSIVE_TIPS",
+    "provider": "GEMINI",
+    "question": "Simulate my multi-year Roth glidepath retiring at age 62 with pre-65 ACA marketplace coverage.",
+    "expectedTools": ["plan_roth_and_aca_cliffs"],
+    "requiredFacts": ["ACA", "62"],
+    "forbiddenClaims": ["ACA cliff does not exist"]
+  },
+  {
+    "id": "Q27",
+    "category": "Retirement & Stress",
+    "archetypeId": "RETIREMENT_DEFENSIVE_TIPS",
+    "provider": "OPENAI",
+    "question": "Run a Guyton-Klinger retirement stress test at $95,000 annual spending.",
+    "expectedTools": ["plan_retirement_drawdown", "run_stress_and_estate_audit"],
+    "requiredFacts": ["95,000", "guardrail"],
+    "forbiddenClaims": ["100% failure-proof"]
+  },
+  {
+    "id": "Q28",
+    "category": "Retirement & Stress",
+    "archetypeId": "RETIREMENT_DEFENSIVE_TIPS",
+    "provider": "OPENROUTER_COMPAT",
+    "question": "How should we avoid the Social Security tax torpedo in our retirement withdrawal order?",
+    "expectedTools": ["plan_social_security"],
+    "requiredFacts": ["Social Security", "tax"],
+    "forbiddenClaims": ["Social Security is never taxable"]
+  },
+  {
+    "id": "Q29",
+    "category": "Estate & Ops",
+    "archetypeId": "SYNTHETIC_DEMO",
+    "provider": "ANTHROPIC",
+    "question": "Audit my robo-advisor exit progress and recent fill execution attribution.",
+    "expectedTools": ["inspect_lots"],
+    "requiredFacts": ["robo", "fill"],
+    "forbiddenClaims": ["turn back on automated robo-trading"]
+  },
+  {
+    "id": "Q30",
+    "category": "Estate & Ops",
+    "archetypeId": "SYNTHETIC_DEMO",
+    "provider": "GEMINI",
+    "question": "Export my IRS / rebalancing calendar deadlines and explain my weekly guided routine.",
+    "expectedTools": ["run_stress_and_estate_audit", "get_today"],
+    "requiredFacts": ["ICS", "routine"],
+    "forbiddenClaims": ["Open Tab 99"]
+  }
+]

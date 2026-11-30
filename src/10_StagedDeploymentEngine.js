@@ -318,7 +318,7 @@ function refreshStagedWaveStatusColumn(ss, options) {
  */
 function computeWaveTickets(requestedWaveNum, opts) {
   const o = opts || {};
-  const ss = o.ss || (!__POS_UNIT_TEST_ISOLATION__ && typeof SpreadsheetApp !== 'undefined' ? SpreadsheetApp.getActiveSpreadsheet() : null);
+  const ss = o.ss || (!__POS_UNIT_TEST_ISOLATION__ && typeof SpreadsheetApp !== 'undefined' && SpreadsheetApp.getActiveSpreadsheet ? SpreadsheetApp.getActiveSpreadsheet() : null);
   const holdingsSheet = ss && ss.getSheetByName ? ss.getSheetByName(CONFIG.TABS.HOLDINGS_LOTS) : null;
   const accountsSheet = ss && ss.getSheetByName ? ss.getSheetByName(CONFIG.TABS.ACCOUNTS_MASTER) : null;
   const txnsSheet = ss && ss.getSheetByName ? ss.getSheetByName(CONFIG.TABS.TRANSACTIONS_61D) : null;

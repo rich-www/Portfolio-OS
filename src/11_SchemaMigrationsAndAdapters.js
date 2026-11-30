@@ -2073,7 +2073,8 @@ const DOMAIN_CONTRACT_REQUIRED_KEYS = Object.freeze({
   TaxPack: ['packId', 'taxYear'],
   Ticket: ['accountId', 'ticker', 'shares', 'limitPrice'],
   TicketBundle: ['asOfDate', 'orders', 'totalAllocated', 'residualCash', 'ticketSha256'],
-  PlannerResult: ['status', 'summary']
+  PlannerResult: ['status', 'summary'],
+  HouseholdSnapshot: ['contractVersion', 'schema', 'asOf', 'exportedAt', 'snapshotHash', 'privacyMode', 'household', 'accounts', 'conductor', 'holdingsSummary']
 });
 
 /**
@@ -2234,7 +2235,12 @@ function createPortfolioOsCoreRuntime(ports) {
     evaluateGoldenScenario: typeof evaluateArchetypeGoldenScenario === 'function' ? evaluateArchetypeGoldenScenario : null,
     evaluateTaxableRebalance: typeof solveTaxBudgetedTaxableRebalance === 'function' ? solveTaxBudgetedTaxableRebalance : null,
     runFuzz: typeof runSeededPortfolioInvariantFuzzer === 'function' ? runSeededPortfolioInvariantFuzzer : null,
-    checkShadowDiff: typeof verifyPreReleaseShadowDiff === 'function' ? verifyPreReleaseShadowDiff : null
+    checkShadowDiff: typeof verifyPreReleaseShadowDiff === 'function' ? verifyPreReleaseShadowDiff : null,
+    buildHouseholdSnapshot: typeof buildHouseholdSnapshot === 'function' ? buildHouseholdSnapshot : null,
+    getEngineRegistry: typeof getPortfolioOsEngineRegistry === 'function' ? getPortfolioOsEngineRegistry : null,
+    createSimpleFinIngestionSource: typeof createSimpleFinIngestionSource === 'function' ? createSimpleFinIngestionSource : null,
+    createCustodianCsvIngestionSource: typeof createCustodianCsvIngestionSource === 'function' ? createCustodianCsvIngestionSource : null,
+    validateIngestionSourcePort: typeof validateIngestionSourcePort === 'function' ? validateIngestionSourcePort : null
   };
 }
 

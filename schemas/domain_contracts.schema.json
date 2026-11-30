@@ -120,6 +120,43 @@
         "summary": { "type": "string" },
         "warnings": { "type": "array", "items": { "type": "string" } }
       }
+    },
+    "HouseholdSnapshot": {
+      "type": "object",
+      "required": [
+        "contractVersion",
+        "schema",
+        "asOf",
+        "exportedAt",
+        "snapshotHash",
+        "privacyMode",
+        "household",
+        "accounts",
+        "conductor",
+        "holdingsSummary"
+      ],
+      "properties": {
+        "contractVersion": { "type": "string" },
+        "schema": { "type": "string" },
+        "asOf": { "type": "string", "format": "date" },
+        "exportedAt": { "type": "string" },
+        "snapshotHash": { "type": "string" },
+        "privacyMode": { "type": "string", "enum": ["CLIFF_PRESERVING", "FULL_HOUSEHOLD"] },
+        "zeroPiiClean": { "type": "boolean" },
+        "credentialsClean": { "type": "boolean" },
+        "engineVersion": { "type": "string" },
+        "policyVersion": { "type": "string" },
+        "household": { "type": "object" },
+        "accounts": { "type": "array", "items": { "type": "object" } },
+        "conductor": { "type": "object" },
+        "holdingsSummary": { "type": "object" },
+        "cashAndWaveBreakdown": { "type": "object" },
+        "precomputedDigest": { "type": "object" },
+        "lots": { "type": "array", "items": { "type": "object" } },
+        "transactions61d": { "type": "array", "items": { "type": "object" } },
+        "tlhSignals": { "type": "array", "items": { "type": "object" } },
+        "menuLabels": { "type": "array", "items": { "type": "string" } }
+      }
     }
   }
 }

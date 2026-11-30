@@ -22,9 +22,15 @@ function loadCore(options) {
     .filter(f => f.endsWith('.js'))
     .sort();
 
-  const concatenated = srcFiles
-    .map(f => fs.readFileSync(path.join(srcDir, f), 'utf8'))
-    .join('\n\n');
+  const registryPath = path.join(rootDir, 'core', 'engine_registry.js');
+  const orderedContents = [];
+  for (const f of srcFiles) {
+    orderedContents.push(fs.readFileSync(path.join(srcDir, f), 'utf8'));
+    if (f === '00_Config.js' && fs.existsSync(registryPath)) {
+      orderedContents.push(fs.readFileSync(registryPath, 'utf8'));
+    }
+  }
+  const concatenated = orderedContents.join('\n\n');
 
   const sandbox = {
     console,

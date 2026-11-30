@@ -19,10 +19,16 @@ const updateGolden = process.argv.includes('--update-golden');
 const rootDir = path.resolve(__dirname, '..');
 const srcDir = path.join(rootDir, 'src');
 const srcFiles = fs.readdirSync(srcDir).filter(f => f.endsWith('.js')).sort();
+const registryPath = path.join(rootDir, 'core', 'engine_registry.js');
 
-const concatenated = srcFiles
-  .map(f => fs.readFileSync(path.join(srcDir, f), 'utf8'))
-  .join('\n\n');
+const concatenatedParts = [];
+for (const f of srcFiles) {
+  concatenatedParts.push(fs.readFileSync(path.join(srcDir, f), 'utf8'));
+  if (f === '00_Config.js' && fs.existsSync(registryPath)) {
+    concatenatedParts.push(fs.readFileSync(registryPath, 'utf8'));
+  }
+}
+const concatenated = concatenatedParts.join('\n\n');
 
 const sandbox = {
   console,
@@ -72,6 +78,7 @@ let coreResults = [];
 let ingestionResults = [];
 let coreFailed = [];
 let ingFailed = [];
+let evalSummaryText = 'NOT RUN';
 let piiLeaks = 0;
 let runtimeError = null;
 let engineVersion = 'UNKNOWN';
@@ -194,12 +201,12 @@ try {
     }
   }
 
-  // OSS-07 Pure Core Runtime & Schema Verification
+  // OSS-07 & LLM-08 Pure Core Runtime & Schema Verification
   const { loadCore } = require('../core/load_core');
   const pureCore = loadCore({ rootDir });
   const schemaPath = path.join(rootDir, 'schemas', 'domain_contracts.schema.json');
   const schemaJson = JSON.parse(fs.readFileSync(schemaPath, 'utf8'));
-  const reqContracts = ['Household', 'Account', 'Lot', 'Txn', 'Price', 'PolicyParams', 'TaxPack', 'Ticket', 'TicketBundle', 'PlannerResult'];
+  const reqContracts = ['Household', 'Account', 'Lot', 'Txn', 'Price', 'PolicyParams', 'TaxPack', 'Ticket', 'TicketBundle', 'PlannerResult', 'HouseholdSnapshot'];
   for (const cName of reqContracts) {
     if (!schemaJson.$defs || !schemaJson.$defs[cName] || !pureCore.runtime || !pureCore.runtime.contracts[cName]) {
       runtimeError = new Error(`OSS-07 Gate failed: missing domain contract ${cName}`);
@@ -209,61 +216,78 @@ try {
   if (!bundleCheck || !bundleCheck.ticketSha256 || !bundleCheck.contractValidation || !bundleCheck.contractValidation.valid) {
     runtimeError = new Error('OSS-07 pureCore.runtime.generateTickets contract validation failed');
   }
+  if (typeof sandbox.evaluateAiModelPackFreshness === 'function') {
+    const stalePack = sandbox.evaluateAiModelPackFreshness('2027-06-15');
+    if (!stalePack || stalePack.staleWarning !== true) {
+      runtimeError = new Error('LLM-09 AI_MODEL_PACK 120d staleness gate failed to flag stale pack');
+    }
+  }
+
+  // LLM-05 Registry Parity + Gemini Schema Subset Check
+  const registryEntries = typeof sandbox.getPortfolioOsEngineRegistry === 'function' ? sandbox.getPortfolioOsEngineRegistry() : [];
+  const sheetToolSpecs = typeof sandbox.getPortfolioOsCopilotToolSpecs === 'function' ? sandbox.getPortfolioOsCopilotToolSpecs() : [];
+  const mcpRegistryTools = typeof sandbox.buildMcpToolSpecsFromRegistry === 'function' ? sandbox.buildMcpToolSpecsFromRegistry() : [];
+  if (registryEntries.length !== 18 || sheetToolSpecs.length !== 18 || mcpRegistryTools.length !== 14) {
+    runtimeError = new Error(`LLM-05 Registry parity check failed: reg=${registryEntries.length}, sheet=${sheetToolSpecs.length}, mcpRead=${mcpRegistryTools.length}`);
+  } else {
+    for (const regItem of registryEntries) {
+      const gemCheck = sandbox.validateGeminiSafeToolSchema(regItem.name, regItem.parameters);
+      if (!gemCheck.valid) {
+        runtimeError = new Error(`LLM-05 Gemini schema subset check failed for ${regItem.name}: ${gemCheck.errors.join(', ')}`);
+      }
+    }
+  }
+
+  // LLM-08 Offline Eval Harness (>= 95% threshold on 30 recorded golden questions)
+  const { runRecordedEvalSuite } = require('./evals/run_evals');
+  const evalReport = runRecordedEvalSuite({ sandbox, rootDir });
+  evalSummaryText = `${evalReport.passedCount} / ${evalReport.totalCount} (${(evalReport.passRate * 100).toFixed(1)}%, CachePrefix=${evalReport.cachePrefixStableCount}/${evalReport.totalCount})`;
+  if (!evalReport || !evalReport.passed) {
+    runtimeError = new Error(`LLM-08 Offline Eval Harness failed: ${evalReport ? `${evalReport.passedCount}/${evalReport.totalCount}` : 'missing report'}`);
+  }
 
   coreFailed = coreResults.filter(r => !r.passed);
   ingFailed = ingestionResults.filter(r => !r.passed);
 
-  // Verify local zero-dependency MCP Server JSON-RPC handler & deterministic tools
+  // Verify local zero-dependency MCP Server JSON-RPC handler & deterministic 14 read tools + legacy alias
   const mcpPath = path.join(rootDir, 'mcp', 'portfolio_os_mcp_server.js');
   if (fs.existsSync(mcpPath)) {
     const { createPortfolioOsMcpHandler } = require(mcpPath);
     const mcp = createPortfolioOsMcpHandler({ rootDir });
     const initResp = mcp({ jsonrpc: '2.0', id: 1, method: 'initialize' });
     const listResp = mcp({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
-    const callResp = mcp({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'pos_get_next_steps', arguments: { asOfDate: '2026-11-27' } } });
-    const inflowResp = mcp({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'pos_simulate_cash_inflow', arguments: { amountUsd: 3500 } } });
-    const washResp = mcp({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'pos_check_wash_firewall', arguments: { employerTicker: 'FXAIX' } } });
-    const lifecycleResp = mcp({ jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'pos_simulate_tax_lifecycle', arguments: { projectedOrdinaryAgi: 85000, proposedRothConversion: 10000, enrolledInAcaMarketplace: false, targetCharitableGiftUsd: 15000 } } });
-    const stressResp = mcp({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'pos_run_stress_test', arguments: { annualSpendingNeedUsd: 100000 } } });
-    const radarResp = mcp({ jsonrpc: '2.0', id: 8, method: 'tools/call', params: { name: 'pos_get_distribution_and_dust_radar', arguments: { asOfDate: '2026-12-16' } } });
-    const glidepathResp = mcp({ jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'pos_simulate_multi_year_roth_glidepath', arguments: { startAge: 52, retirementAge: 62, annualSpendingNeedUsd: 90000, enrolledInAcaPre65: true } } });
-    const archResp = mcp({ jsonrpc: '2.0', id: 10, method: 'tools/call', params: { name: 'pos_list_portfolio_archetypes', arguments: { archetypeId: 'BOGLEHEAD_3_FUND' } } });
-    const taxGuardEmptyResp = mcp({ jsonrpc: '2.0', id: 11, method: 'tools/call', params: { name: 'pos_check_backdoor_roth_and_est_tax', arguments: {} } });
-    const taxGuardResp = mcp({ jsonrpc: '2.0', id: 12, method: 'tools/call', params: { name: 'pos_check_backdoor_roth_and_est_tax', arguments: { priorYearAgiUsd: 460000, priorYearTotalTaxUsd: 110000, withholdingYtdUsd: 20000 } } });
-    const eligResp = mcp({ jsonrpc: '2.0', id: 13, method: 'tools/call', params: { name: 'pos_check_contribution_eligibility', arguments: { hsaCoverageType: 'NOT_QUALIFIED', coveredByWorkplacePlan: true, projectedMagi: 180000, earnedIncomeUsd: 180000, filingStatus: 'single' } } });
-    const routineResp = mcp({ jsonrpc: '2.0', id: 14, method: 'tools/call', params: { name: 'pos_get_guided_routine_and_glossary', arguments: { asOfDate: '2026-11-27', glossaryQuery: 'wash' } } });
-    const fillRoboResp = mcp({ jsonrpc: '2.0', id: 15, method: 'tools/call', params: { name: 'pos_check_fill_attribution_and_robo_exit', arguments: { asOfDate: '2026-12-17' } } });
-    const icsFuzzResp = mcp({ jsonrpc: '2.0', id: 16, method: 'tools/call', params: { name: 'pos_export_deadlines_ics_and_fuzz_check', arguments: { asOfDate: '2026-12-01', seedCount: 8 } } });
-    const pkgD1Resp = mcp({ jsonrpc: '2.0', id: 17, method: 'tools/call', params: { name: 'pos_check_estate_hsa_and_survivor', arguments: { asOfDate: '2026-11-29' } } });
-    const pkgD2Resp = mcp({ jsonrpc: '2.0', id: 18, method: 'tools/call', params: { name: 'pos_optimize_ss_taxable_rebal_and_unwind', arguments: { asOfDate: '2026-11-29', capGainsBudgetDollars: 5000 } } });
-    const fullCtxResp = mcp({ jsonrpc: '2.0', id: 19, method: 'tools/call', params: { name: 'pos_get_full_household_context_and_lots', arguments: { asOfDate: '2026-11-29' } } });
     const namedCalls = [
-      ['pos_get_next_steps', callResp, 'pos_get_next_steps'],
-      ['pos_simulate_cash_inflow', inflowResp, 'pos_simulate_cash_inflow'],
-      ['pos_check_wash_firewall', washResp, 'pos_check_wash_firewall'],
-      ['pos_simulate_tax_lifecycle', lifecycleResp, 'pos_simulate_tax_lifecycle'],
-      ['pos_run_stress_test', stressResp, 'pos_run_stress_test'],
-      ['pos_get_distribution_and_dust_radar', radarResp, 'pos_get_distribution_and_dust_radar'],
-      ['pos_simulate_multi_year_roth_glidepath', glidepathResp, 'pos_simulate_multi_year_roth_glidepath'],
-      ['pos_list_portfolio_archetypes', archResp, 'pos_list_portfolio_archetypes'],
-      ['pos_check_backdoor_roth_and_est_tax_empty', taxGuardEmptyResp, 'pos_check_backdoor_roth_and_est_tax'],
-      ['pos_check_backdoor_roth_and_est_tax_full', taxGuardResp, 'pos_check_backdoor_roth_and_est_tax'],
-      ['pos_check_contribution_eligibility', eligResp, 'pos_check_contribution_eligibility'],
-      ['pos_get_guided_routine_and_glossary', routineResp, 'pos_get_guided_routine_and_glossary'],
-      ['pos_check_fill_attribution_and_robo_exit', fillRoboResp, 'pos_check_fill_attribution_and_robo_exit'],
-      ['pos_export_deadlines_ics_and_fuzz_check', icsFuzzResp, 'pos_export_deadlines_ics_and_fuzz_check'],
-      ['pos_check_estate_hsa_and_survivor', pkgD1Resp, 'pos_check_estate_hsa_and_survivor'],
-      ['pos_optimize_ss_taxable_rebal_and_unwind', pkgD2Resp, 'pos_optimize_ss_taxable_rebal_and_unwind'],
-      ['pos_get_full_household_context_and_lots', fullCtxResp, 'pos_get_full_household_context_and_lots']
+      ['get_today', mcp({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'get_today', arguments: { asOfDate: '2026-11-27' } } }), 'get_today'],
+      ['inspect_lots', mcp({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'inspect_lots', arguments: { horizonDays: 35, includeTransactions61d: true, limit: 20 } } }), 'inspect_lots'],
+      ['check_unreconciled_sales', mcp({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'check_unreconciled_sales', arguments: { maxDays: 30 } } }), 'check_unreconciled_sales'],
+      ['preview_buy_tickets', mcp({ jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'preview_buy_tickets', arguments: { amountUsd: 3500, mode: 'BOTH' } } }), 'preview_buy_tickets'],
+      ['scan_wash_sales', mcp({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'scan_wash_sales', arguments: { employerTicker: 'FXAIX' } } }), 'scan_wash_sales'],
+      ['check_rebalance', mcp({ jsonrpc: '2.0', id: 8, method: 'tools/call', params: { name: 'check_rebalance', arguments: { asOfDate: '2026-11-29' } } }), 'check_rebalance'],
+      ['preview_staged_waves', mcp({ jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'preview_staged_waves', arguments: { asOfDate: '2026-11-29' } } }), 'preview_staged_waves'],
+      ['scan_tax_harvest_and_q4_empty', mcp({ jsonrpc: '2.0', id: 10, method: 'tools/call', params: { name: 'scan_tax_harvest_and_q4', arguments: {} } }), 'scan_tax_harvest_and_q4'],
+      ['scan_tax_harvest_and_q4_full', mcp({ jsonrpc: '2.0', id: 11, method: 'tools/call', params: { name: 'scan_tax_harvest_and_q4', arguments: { priorYearAgiUsd: 460000, priorYearTotalTaxUsd: 110000, withholdingYtdUsd: 20000 } } }), 'scan_tax_harvest_and_q4'],
+      ['check_contribution_eligibility', mcp({ jsonrpc: '2.0', id: 12, method: 'tools/call', params: { name: 'check_contribution_eligibility', arguments: { hsaCoverageType: 'NOT_QUALIFIED', coveredByWorkplacePlan: true, projectedMagi: 180000, earnedIncomeUsd: 180000, filingStatus: 'single', archetypeId: 'BOGLEHEAD_3_FUND' } } }), 'check_contribution_eligibility'],
+      ['plan_roth_and_aca_cliffs', mcp({ jsonrpc: '2.0', id: 13, method: 'tools/call', params: { name: 'plan_roth_and_aca_cliffs', arguments: { projectedOrdinaryAgi: 85000, proposedRothConversion: 10000, enrolledInAcaMarketplace: false, startAge: 52, retirementAge: 62, annualSpendingNeedUsd: 90000, enrolledInAcaPre65: true } } }), 'plan_roth_and_aca_cliffs'],
+      ['plan_retirement_drawdown', mcp({ jsonrpc: '2.0', id: 14, method: 'tools/call', params: { name: 'plan_retirement_drawdown', arguments: { annualSpendingNeedUsd: 95000 } } }), 'plan_retirement_drawdown'],
+      ['plan_charitable_and_unwind', mcp({ jsonrpc: '2.0', id: 15, method: 'tools/call', params: { name: 'plan_charitable_and_unwind', arguments: { targetCharitableGiftUsd: 15000, capGainsBudgetDollars: 5000 } } }), 'plan_charitable_and_unwind'],
+      ['plan_social_security', mcp({ jsonrpc: '2.0', id: 16, method: 'tools/call', params: { name: 'plan_social_security', arguments: { otherRetirementOrdIncomeUsd: 45000 } } }), 'plan_social_security'],
+      ['run_stress_and_estate_audit', mcp({ jsonrpc: '2.0', id: 17, method: 'tools/call', params: { name: 'run_stress_and_estate_audit', arguments: { annualSpendingNeedUsd: 100000, glossaryQuery: 'wash', seedCount: 8, asOfDate: '2026-12-01' } } }), 'run_stress_and_estate_audit'],
+      ['legacy_alias_pos_get_next_steps', mcp({ jsonrpc: '2.0', id: 18, method: 'tools/call', params: { name: 'pos_get_next_steps', arguments: { asOfDate: '2026-11-27' } } }), 'pos_get_next_steps']
     ];
+    const callResp = namedCalls[0][1];
+    const taxGuardEmptyResp = namedCalls[7][1];
     const listedToolNames = ((listResp && listResp.result && listResp.result.tools) || []).map(t => t.name);
     const calledToolSet = new Set(namedCalls.map(([, , toolName]) => toolName));
-    const missingToolCalls = listedToolNames.filter(n => !calledToolSet.has(n));
+    const mcpReadSet = new Set(mcpRegistryTools.map(t => t.name));
+    const missingToolCalls = listedToolNames.filter(n => !calledToolSet.has(n) || !mcpReadSet.has(n));
     const failedCalls = namedCalls.filter(([, resp]) => !resp || !resp.result || resp.error);
-    if (!initResp || !initResp.result || !initResp.result.serverInfo || initResp.result.serverInfo.version !== engineVersion || !listResp || !listResp.result || listedToolNames.length !== 16 || missingToolCalls.length > 0 || failedCalls.length > 0) {
+    const stageBlocked = mcp({ jsonrpc: '2.0', id: 19, method: 'tools/call', params: { name: 'stage_park_cash_for_wave', arguments: { accountId: 'ACCT-TAX-01' } } });
+    if (!initResp || !initResp.result || !initResp.result.serverInfo || initResp.result.serverInfo.version !== engineVersion || !listResp || !listResp.result || listedToolNames.length !== 14 || missingToolCalls.length > 0 || failedCalls.length > 0 || !stageBlocked || !stageBlocked.error) {
       const detail = [
+        `listed=${listedToolNames.length}`,
         missingToolCalls.length > 0 ? `untested=[${missingToolCalls.join(',')}]` : '',
-        failedCalls.map(([n, r]) => `${n}: ${r && r.error ? r.error.message : 'missing result'}`).join('; ')
+        failedCalls.map(([n, r]) => `${n}: ${r && r.error ? r.error.message : 'missing result'}`).join('; '),
+        (!stageBlocked || !stageBlocked.error) ? 'stage tool not blocked' : ''
       ].filter(Boolean).join(' | ');
       runtimeError = new Error(`MCP server smoke check failed${detail ? ' (' + detail + ')' : ''}`);
     } else {
@@ -274,7 +298,8 @@ try {
       }
     }
     const emptyTaxParsed = JSON.parse(taxGuardEmptyResp.result.content[0].text);
-    if (!emptyTaxParsed.quarterlyEstTaxSafeHarbor || emptyTaxParsed.quarterlyEstTaxSafeHarbor.status !== 'NEEDS_INPUT' || /\$\d/.test(emptyTaxParsed.quarterlyEstTaxSafeHarbor.summary || '')) {
+    const q4Safe = emptyTaxParsed.estTaxSafeHarbor || emptyTaxParsed.quarterlyEstTaxSafeHarbor;
+    if (!q4Safe || q4Safe.status !== 'NEEDS_INPUT' || /\$\d/.test(q4Safe.summary || '')) {
       runtimeError = new Error('R39-03 MCP smoke check failed: blank est-tax inputs must return NEEDS_INPUT with zero dollar figures');
     }
     const callText = callResp && callResp.result && callResp.result.content && callResp.result.content[0] ? callResp.result.content[0].text : '';
@@ -282,8 +307,11 @@ try {
       runtimeError = new Error('MCP default synthetic demo leaked a STAGED_WAVE item with PHASE4_ACTIVE=false');
     }
 
-    // v3.14.0 FULL_HOUSEHOLD MCP test: real-format account IDs & masked suffixes succeed, while hard secrets are blocked
+    // LLM-04 / LLM-08 MCP tests: CLIFF_PRESERVING default masks real IDs & checks >3d staleness; FULL_HOUSEHOLD opt-in keeps real IDs while blocking secrets
     const realFormatState = {
+      schema: 'PortfolioOS_HouseholdSnapshot_v1',
+      asOfDate: '2026-11-20',
+      snapshotAsOf: '2026-11-20',
       source: 'LIVE_TEST_SNAPSHOT',
       householdConfig: { filingStatus: 'mfj', stateOfResidence: 'FL', projectedMagi: 320000 },
       accounts: [{ accountId: 'FID' + '-BRK-' + '42', accountName: 'Fidelity Joint Taxable', custodian: 'Fidelity', accountNumber: '...' + '4242', owner: 'Rich', ownerAge: 52, taxBucket: 'Taxable', phase0Cleared: true, fractionalSupported: true }],
@@ -292,25 +320,40 @@ try {
       policyParams: { PHASE4_ACTIVE: false },
       prices: readSandboxGlobal(sandbox, 'CONFIG.REFERENCE_PRICES')
     };
-    const mcpFull = createPortfolioOsMcpHandler({ rootDir, state: realFormatState });
-    const fullRealResp = mcpFull({ jsonrpc: '2.0', id: 20, method: 'tools/call', params: { name: 'pos_get_full_household_context_and_lots', arguments: { asOfDate: '2026-11-29' } } });
+    const mcpDefaultPriv = createPortfolioOsMcpHandler({ rootDir, state: realFormatState });
+    const defaultPrivResp = mcpDefaultPriv({ jsonrpc: '2.0', id: 20, method: 'tools/call', params: { name: 'inspect_lots', arguments: { asOfDate: '2026-11-29' } } });
+    const defTxt = defaultPrivResp && defaultPrivResp.result ? defaultPrivResp.result.content[0].text : '';
+    const defParsed = defTxt ? JSON.parse(defTxt) : {};
+    if (defTxt.includes('FID' + '-BRK-' + '42') || !defTxt.includes('ACCT-TAX-01') || !defParsed.snapshotStaleWarning) {
+      runtimeError = new Error('v3.15.0 MCP default CLIFF_PRESERVING or >3d snapshotStaleWarning check failed');
+    }
+
+    const mcpFull = createPortfolioOsMcpHandler({ rootDir, state: realFormatState, privacyMode: 'FULL_HOUSEHOLD' });
+    const fullRealResp = mcpFull({ jsonrpc: '2.0', id: 21, method: 'tools/call', params: { name: 'inspect_lots', arguments: { asOfDate: '2026-11-29' } } });
     if (!fullRealResp || !fullRealResp.result || fullRealResp.error || !fullRealResp.result.content[0].text.includes('FID' + '-BRK-' + '42')) {
-      runtimeError = new Error('v3.14.0 MCP FULL_HOUSEHOLD failed on real-format account IDs');
+      runtimeError = new Error('v3.15.0 MCP opt-in FULL_HOUSEHOLD failed on real-format account IDs');
     }
     const secretState = Object.assign({}, realFormatState, {
       holdings: [{ lotId: 'L_SEC', accountId: 'FID' + '-BRK-' + '42', taxBucket: 'Taxable', ticker: 'VTI', slotId: 'EQ_US_CORE', shares: 10, price: 340, marketValue: 3400, costBasis: 3000, notes: 'sk-' + 'ant-api03-TESTKEY1234567890' }]
     });
-    const mcpSec = createPortfolioOsMcpHandler({ rootDir, state: secretState });
-    const secResp = mcpSec({ jsonrpc: '2.0', id: 21, method: 'tools/call', params: { name: 'pos_get_full_household_context_and_lots', arguments: {} } });
+    const mcpSec = createPortfolioOsMcpHandler({ rootDir, state: secretState, privacyMode: 'FULL_HOUSEHOLD' });
+    const secResp = mcpSec({ jsonrpc: '2.0', id: 22, method: 'tools/call', params: { name: 'inspect_lots', arguments: {} } });
     if (!secResp || !secResp.result || !secResp.result.content[0].text.includes('[REDACTED_API_KEY]')) {
-      runtimeError = new Error('v3.14.0 MCP FULL_HOUSEHOLD failed to redact embedded API key secret');
+      runtimeError = new Error('v3.15.0 MCP FULL_HOUSEHOLD failed to redact embedded API key secret');
     }
   }
 
-  // Zero-PII Regex Gate across ALL src/*.js + mcp/*.js + tracked markdown docs (strict synthetic allowlist)
+  // Zero-PII Regex Gate across ALL src/*.js + core/engine_registry.js + mcp/*.js + evals + tracked markdown docs (strict synthetic allowlist)
   const suffixDenyRe = /\b(?:SCHW|FID|CHS|VANG|IBKR)-[A-Z0-9]+-\d{2,4}\b|\b(?:SCHW|FID|CHS)_[A-Z0-9]+_\d{2,4}\b|(?:\.\.\.|…)(?!00\d\d\b|1234\b|5678\b|9999\b)\d{4}\b/g;
   const checkFiles = srcFiles.map(f => path.join(srcDir, f));
+  if (fs.existsSync(registryPath)) checkFiles.push(registryPath);
   if (fs.existsSync(mcpPath)) checkFiles.push(mcpPath);
+  const evalsDir = path.join(__dirname, 'evals');
+  if (fs.existsSync(evalsDir)) {
+    for (const ef of fs.readdirSync(evalsDir)) {
+      if (ef.endsWith('.js') || ef.endsWith('.json')) checkFiles.push(path.join(evalsDir, ef));
+    }
+  }
   for (const rel of ['README.md', 'CHANGELOG.md', '00_Governance_Docs/Stage4_Live_Trade_Execution_Runbook_v1.4.8.md', '01_Operating_Workbook/README_Workbook_Setup.md', 'docs/01_Getting_Started_&_Setup_Guide.md', 'docs/02_Operator_Playbook_&_SOPs.md', 'docs/03_Open_Source_Release_&_Privacy_Guide.md', 'docs/04_AI_Copilot_&_MCP_Guide.md', 'docs/05_Switching_From_Betterment_or_Wealthfront.md', 'docs/OPEN_SOURCE_QUICKSTART_AND_UPGRADE_GUIDE.md']) {
     const abs = path.join(rootDir, rel);
     if (fs.existsSync(abs)) checkFiles.push(abs);
@@ -335,6 +378,7 @@ try {
   console.log(`Portfolio OS v${engineVersion} Headless CI Report`);
   console.log(`Core Acceptance Suite: ${coreResults.length - coreFailed.length} / ${coreResults.length}`);
   console.log(`Ingestion Suite:       ${ingestionResults.length - ingFailed.length} / ${ingestionResults.length}`);
+  console.log(`LLM-08 Offline Evals:  ${evalSummaryText}`);
   console.log(`Zero-PII Gate:         ${piiLeaks === 0 ? 'PASS (0 leaks)' : 'FAIL (' + piiLeaks + ' leaks)'}`);
   if (runtimeError) {
     console.error(`RUNTIME ERROR: ${runtimeError && runtimeError.stack ? runtimeError.stack : runtimeError}`);

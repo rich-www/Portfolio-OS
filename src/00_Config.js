@@ -12,7 +12,7 @@
 var __POS_UNIT_TEST_ISOLATION__ = false;
 
 const CONFIG = {
-  VERSION: '3.14.1',
+  VERSION: '3.15.0',
   SCHEMA_VERSION: 3,
   POLICY_VERSION: '1.4.8',
   LAST_UPDATED: '2026-11-29',
@@ -77,7 +77,7 @@ const CONFIG = {
     TAXABLE_REBALANCE_SOLVER: 'Tax-budgeted taxable rebalance solver',
     SURVIVOR_AND_SS_OPTIMIZER: 'Survivor & Social Security optimizer',
     CONCENTRATED_UNWIND_PLANNER: 'Concentrated position multi-year unwind',
-    RUN_CORE_TESTS: 'Run core acceptance suite (T1-T217)',
+    RUN_CORE_TESTS: 'Run core acceptance suite (T1-T226)',
     RUN_INGESTION_TESTS: 'Run ingestion acceptance tests (I-1 to I-12)',
     BUILD_RESET_WORKBOOK: 'Build / reset workbook structure'
   },
@@ -1134,8 +1134,120 @@ const CONFIG = {
       exDay: 1,
       payDay: 6
     }
+  },
+
+  // LLM-09 (v3.15.0): Versioned AI Model Pack with reviewedOn date + deprecatedModelMap
+  AI_MODEL_PACK: {
+    packId: 'AI-MODELS-2026-11.v1',
+    reviewedOn: '2026-11-29',
+    maxAgeDaysWarning: 120,
+    providers: {
+      ANTHROPIC: {
+        defaultFastModel: 'claude-haiku-4-5',
+        planningModel: 'claude-sonnet-4-5',
+        presets: [
+          { id: 'claude-haiku-4-5', tier: 'fast', label: 'Claude Haiku 4.5 (Fast / Routine — Default)' },
+          { id: 'claude-sonnet-4-5', tier: 'planning', label: 'Claude Sonnet 4.5 (Deep Planning)' },
+          { id: 'claude-opus-4-5', tier: 'planning', label: 'Claude Opus 4.5 (Max Reasoning)' }
+        ]
+      },
+      GEMINI: {
+        defaultFastModel: 'gemini-2.5-flash',
+        planningModel: 'gemini-pro-latest',
+        presets: [
+          { id: 'gemini-2.5-flash', tier: 'fast', label: 'Gemini 2.5 Flash (Fast / Routine — Default)' },
+          { id: 'gemini-pro-latest', tier: 'planning', label: 'Gemini Pro Latest (Deep Planning)' }
+        ]
+      },
+      OPENAI: {
+        defaultFastModel: 'gpt-4.1-mini',
+        planningModel: 'gpt-4.1',
+        presets: [
+          { id: 'gpt-4.1-mini', tier: 'fast', label: 'GPT-4.1 Mini (Fast / Routine — Default)' },
+          { id: 'gpt-4.1', tier: 'planning', label: 'GPT-4.1 (Deep Planning)' },
+          { id: 'o4-mini', tier: 'planning', label: 'o4-mini (Reasoning)' }
+        ]
+      },
+      OPENROUTER_COMPAT: {
+        defaultFastModel: 'x-ai/grok-3-mini',
+        planningModel: 'x-ai/grok-3',
+        presets: [
+          { id: 'x-ai/grok-3-mini', tier: 'fast', label: 'Grok 3 Mini / OpenRouter Fast (Default)' },
+          { id: 'x-ai/grok-3', tier: 'planning', label: 'Grok 3 / OpenRouter Planning' },
+          { id: 'grok-3', tier: 'planning', label: 'xAI Direct grok-3 (api.x.ai)' }
+        ]
+      }
+    },
+    deprecatedModelMap: {
+      'gemini-2.5-pro': 'gemini-2.5-flash',
+      'gemini-1.5-pro': 'gemini-pro-latest',
+      'gemini-1.5-flash': 'gemini-2.5-flash',
+      'claude-3-5-sonnet-20241022': 'claude-sonnet-4-5',
+      'gpt-4-turbo': 'gpt-4.1'
+    }
   }
 };
+
+/**
+ * LLM-09: Checks whether CONFIG.AI_MODEL_PACK has exceeded its maxAgeDaysWarning threshold (120d).
+ */
+function evaluateAiModelPackFreshness(referenceDateStr, packOverride) {
+  const pack = packOverride || CONFIG.AI_MODEL_PACK || {};
+  const reviewedOn = String(pack.reviewedOn || '').trim();
+  const maxAgeDays = Math.max(1, parseInt(pack.maxAgeDaysWarning, 10) || 120);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(reviewedOn)) {
+    return {
+      ok: false,
+      packId: String(pack.packId || ''),
+      reviewedOn,
+      ageDays: Infinity,
+      maxAgeDays,
+      staleWarning: true,
+      warningMessage: 'AI_MODEL_PACK.reviewedOn must be a valid YYYY-MM-DD date.'
+    };
+  }
+  const refIso = (referenceDateStr && /^\d{4}-\d{2}-\d{2}/.test(String(referenceDateStr)))
+    ? String(referenceDateStr).slice(0, 10)
+    : new Date().toISOString().slice(0, 10);
+  const revMs = new Date(reviewedOn + 'T12:00:00Z').getTime();
+  const refMs = new Date(refIso + 'T12:00:00Z').getTime();
+  const ageDays = Math.max(0, Math.floor((refMs - revMs) / 86400000));
+  const staleWarning = ageDays > maxAgeDays;
+  return {
+    ok: true,
+    packId: String(pack.packId || ''),
+    reviewedOn,
+    referenceDate: refIso,
+    ageDays,
+    maxAgeDays,
+    staleWarning,
+    warningMessage: staleWarning
+      ? `AI Model Pack ${pack.packId || ''} was reviewed ${ageDays}d ago (${reviewedOn} > ${maxAgeDays}d limit); refresh model IDs in CONFIG.AI_MODEL_PACK.`
+      : ''
+  };
+}
+
+/**
+ * LLM-09: Resolves a provider's model ID from CONFIG.AI_MODEL_PACK, auto-migrating deprecated IDs.
+ */
+function resolveProviderModelFromPack(provider, requestedModel, tier) {
+  const pack = CONFIG.AI_MODEL_PACK || {};
+  const provKey = String(provider || 'ANTHROPIC').trim().toUpperCase();
+  const provPack = (pack.providers && pack.providers[provKey]) || (pack.providers && pack.providers.ANTHROPIC) || {
+    defaultFastModel: 'claude-haiku-4-5',
+    planningModel: 'claude-sonnet-4-5',
+    presets: []
+  };
+  const depMap = pack.deprecatedModelMap || {};
+  const rawModel = String(requestedModel || '').trim();
+  const tierNorm = String(tier || 'fast').toLowerCase();
+  const fallback = tierNorm === 'planning' ? (provPack.planningModel || provPack.defaultFastModel) : provPack.defaultFastModel;
+  if (!rawModel) return fallback;
+  if (Object.prototype.hasOwnProperty.call(depMap, rawModel)) {
+    return depMap[rawModel];
+  }
+  return rawModel;
+}
 
 /**
  * Returns true if ticker belongs to the closed IPS v1.4.8 Core Policy, Harvest Partner, or Twin universe.
@@ -2274,7 +2386,8 @@ function scanForPiiLeaks(serializedText, knownSensitiveTokens) {
     if (/^(Joint|Taxable|Traditional|Roth|HSA|Schwab|Fidelity|Vanguard|IBKR|Chase|Generic|Custodian|Account|REDACTED|Partner(?:\s+[A-Z])?|Owner(?:\s+[A-Z])?)$/i.test(tok)) continue;
     if (/^(?:ACCT-(?:TAX|TRAD|ROTH|EMERG|SAT|GEN|HSA|R401K|T401K)-\d+|OWNER-[A-Z0-9]+|INVESTOR_[A-Z0-9]+|TX_ANON_\d+)$/i.test(tok)) continue;
     if (/^\d{3,4}$/.test(tok)) continue;
-    if (txt.toLowerCase().includes(tok.toLowerCase())) {
+    const escTok = tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (new RegExp(`(?:^|[^A-Za-z0-9])${escTok}(?:$|[^A-Za-z0-9])`, 'i').test(txt)) {
       leaks.push({ type: 'KNOWN_TOKEN', sample: tok, count: 1 });
     }
   }
@@ -2287,18 +2400,16 @@ function scanForPiiLeaks(serializedText, knownSensitiveTokens) {
 }
 
 /**
- * OSS-03: Structure-Preserving Portfolio Snapshot Anonymizer
+ * OSS-03 / LLM-04: Structure-Preserving Portfolio Snapshot Anonymizer
  * - Replaces account_id, owner, accountNumber, simpleFinAccountId, and free-text notes with deterministic pseudonyms.
- * - Supports RATIO_PRESERVING mode (multiplies share counts, dollar bases, market values & tx amounts by scalar alpha,
- *   preserving 100% identical portfolio weights, prices, holding periods, and % gain/loss on every lot)
- *   and CLIFF_PRESERVING mode (alpha = 1.0 for reproducing fixed statutory dollar cliffs like $3,000 TLH / $84,600 ACA).
+ * - Uses CLIFF_PRESERVING mode (alpha = 1.0, exact dollars) so statutory dollar cliffs ($3,000 TLH / ACA 400% FPL / IRMAA)
+ *   stay exact while account & owner identities stay pseudonymous (`ACCT-*`, `OWNER-*`).
+ * - Legacy HOMOMORPHIC_SCALED / RATIO_PRESERVING options normalize cleanly to CLIFF_PRESERVING (1.0x).
  */
 function sanitizePortfolioSnapshot(rawSnapshot, options) {
   const opts = options || {};
-  const mode = opts.mode === 'CLIFF_PRESERVING' ? 'CLIFF_PRESERVING' : 'RATIO_PRESERVING';
-  const alpha = mode === 'CLIFF_PRESERVING'
-    ? 1.0
-    : Math.max(0.15, Math.min(3.50, parseFloat(opts.alpha) || 0.418));
+  const mode = 'CLIFF_PRESERVING';
+  const alpha = 1.0;
 
   const src = rawSnapshot || {};
   const sensitiveTokens = Array.isArray(opts.knownSensitiveTokens) ? opts.knownSensitiveTokens.slice() : [];
@@ -2494,18 +2605,42 @@ function sanitizePortfolioSnapshot(rawSnapshot, options) {
     throw new Error(`OSS-03 PII Leak Gate Blocked Export: ${JSON.stringify(leakAudit.leaks)}`);
   }
 
+  const localDisplayMap = {};
+  (src.accounts || []).forEach((a) => {
+    if (!a || !a.accountId) return;
+    const pId = accountMap[String(a.accountId).trim()];
+    if (pId) {
+      const acctNum = a.accountNumber && String(a.accountNumber).trim() && String(a.accountNumber).toUpperCase() !== 'REDACTED'
+        ? ` (${String(a.accountNumber).trim()})`
+        : '';
+      localDisplayMap[pId] = `${a.accountName || a.accountId}${acctNum}`;
+    }
+    if (a.owner) {
+      const pOwner = ownerMap[String(a.owner).trim()];
+      if (pOwner) localDisplayMap[pOwner] = String(a.owner).trim();
+    }
+  });
+  for (const [rawOwner, pseudoOwner] of Object.entries(ownerMap)) {
+    if (!localDisplayMap[pseudoOwner]) localDisplayMap[pseudoOwner] = rawOwner;
+  }
+
   return {
+    mode,
+    privacyMode: mode,
     bundle,
     serialized,
     leakAudit,
     accountsAnonymized: Object.keys(accountMap).length,
     ownersAnonymized: Object.keys(ownerMap).length,
+    accountMap,
+    ownerMap,
+    localDisplayMap,
     alpha
   };
 }
 
 /**
- * OSS-03: Exports a Zero-PII Debug Bundle from the live Google Sheet for GitHub Issue reporting
+ * OSS-03 / LLM-04: Exports a Zero-PII Debug Bundle from the live Google Sheet for GitHub Issue reporting
  */
 function exportLiveSanitizedDebugBundle(options) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -2561,7 +2696,7 @@ function exportLiveSanitizedDebugBundle(options) {
     accounts,
     lots,
     tx61d
-  }, options || { mode: 'RATIO_PRESERVING', alpha: 0.418 });
+  }, options || { mode: 'CLIFF_PRESERVING', alpha: 1.0 });
 }
 
 /**

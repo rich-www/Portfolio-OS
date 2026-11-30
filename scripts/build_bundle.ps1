@@ -1,9 +1,14 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $files = Get-ChildItem -Path (Join-Path $root 'src') -Filter '*.js' | Sort-Object Name
+$registryPath = Join-Path $root 'core\engine_registry.js'
 $nl = [Environment]::NewLine
-$bundleParts = foreach ($f in $files) {
-  "// ==================== $($f.Name) ====================" + $nl + (Get-Content -Raw -Encoding UTF8 -Path $f.FullName)
+$bundleParts = @()
+foreach ($f in $files) {
+  $bundleParts += "// ==================== $($f.Name) ====================" + $nl + (Get-Content -Raw -Encoding UTF8 -Path $f.FullName)
+  if ($f.Name -eq '00_Config.js' -and (Test-Path $registryPath)) {
+    $bundleParts += "// ==================== core/engine_registry.js ====================" + $nl + (Get-Content -Raw -Encoding UTF8 -Path $registryPath)
+  }
 }
 $bundleText = $bundleParts -join ($nl + $nl)
 $bundlePath = Join-Path $root '01_Operating_Workbook\Portfolio_OS_AppsScript_Bundle.js'
@@ -82,7 +87,7 @@ $schemaPath = Join-Path $root 'schemas\domain_contracts.schema.json'
 if (-not (Test-Path $schemaPath)) { throw "OSS-07 Gate failed: missing schemas/domain_contracts.schema.json" }
 $schemaObj = Get-Content -Raw -Encoding UTF8 -Path $schemaPath | ConvertFrom-Json
 if ($schemaObj.'$schema' -notmatch '2020-12') { throw "OSS-07 Gate failed: domain_contracts.schema.json must use Draft 2020-12" }
-$reqDefs = @('Household','Account','Lot','Txn','Price','PolicyParams','TaxPack','Ticket','TicketBundle','PlannerResult')
+$reqDefs = @('Household','Account','Lot','Txn','Price','PolicyParams','TaxPack','Ticket','TicketBundle','PlannerResult','HouseholdSnapshot')
 foreach ($d in $reqDefs) {
   if (-not $schemaObj.'$defs'.$d) { throw "OSS-07 Gate failed: missing `$defs.$d in domain_contracts.schema.json" }
 }

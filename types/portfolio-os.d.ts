@@ -98,6 +98,29 @@ export interface PlannerResult {
   [key: string]: unknown;
 }
 
+export interface HouseholdSnapshot {
+  contractVersion: string;
+  schema: string;
+  asOf: string;
+  exportedAt: string;
+  snapshotHash: string;
+  privacyMode: 'CLIFF_PRESERVING' | 'FULL_HOUSEHOLD';
+  zeroPiiClean?: boolean;
+  credentialsClean?: boolean;
+  engineVersion?: string;
+  policyVersion?: string;
+  household: Record<string, unknown>;
+  accounts: Record<string, unknown>[];
+  conductor: Record<string, unknown>;
+  holdingsSummary: Record<string, unknown>;
+  cashAndWaveBreakdown?: Record<string, unknown>;
+  precomputedDigest?: Record<string, unknown>;
+  lots?: Record<string, unknown>[];
+  transactions61d?: Record<string, unknown>[];
+  tlhSignals?: Record<string, unknown>[];
+  menuLabels?: string[];
+}
+
 export type DomainEntityType =
   | 'Household'
   | 'Account'
@@ -108,7 +131,8 @@ export type DomainEntityType =
   | 'TaxPack'
   | 'Ticket'
   | 'TicketBundle'
-  | 'PlannerResult';
+  | 'PlannerResult'
+  | 'HouseholdSnapshot';
 
 export interface DomainContractValidationResult {
   valid: boolean;
@@ -132,6 +156,8 @@ export interface PortfolioOsCoreRuntime {
   evaluateTaxableRebalance: ((params: Record<string, unknown>) => Record<string, unknown>) | null;
   runFuzz: ((opts?: Record<string, unknown>) => Record<string, unknown>) | null;
   checkShadowDiff: ((params?: Record<string, unknown>) => Record<string, unknown>) | null;
+  buildHouseholdSnapshot?: ((params?: Record<string, unknown>) => HouseholdSnapshot) | null;
+  getEngineRegistry?: (() => Record<string, unknown>[]) | null;
 }
 
 export interface LoadedPortfolioOsCore {

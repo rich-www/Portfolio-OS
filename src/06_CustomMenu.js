@@ -1093,13 +1093,23 @@ function buildActionCockpitHtml(params) {
 
   const aiSettings = typeof resolveAiCopilotSettings === 'function'
     ? resolveAiCopilotSettings({ propsStore: p.props })
-    : { provider: 'ANTHROPIC', providerLabel: 'Anthropic Claude', model: 'claude-sonnet-4-5', privacyMode: 'FULL_HOUSEHOLD', hasActiveApiKey: false };
+    : { provider: 'ANTHROPIC', providerLabel: 'Anthropic Claude', model: 'claude-haiku-4-5', privacyMode: 'CLIFF_PRESERVING', hasActiveApiKey: false };
   const quickPrompts = typeof getContextAwareQuickPrompts === 'function'
     ? getContextAwareQuickPrompts({ conductor, queue, pendingSalesCount: pendingTaxableSales30d.length, isPhase4Active: effectivePhase4Active, asOfDate: p.asOfDate })
     : [{ label: "Explain today's step", question: "Explain what Portfolio OS is asking me to do today and whether I should trade or wait." }];
-  const chatHistory = typeof getAiCopilotChatHistory === 'function'
+  const _rawChatHistory = typeof getAiCopilotChatHistory === 'function'
     ? getAiCopilotChatHistory({ propsStore: p.props }).slice(-4)
     : [];
+  const _localAcctMap = (typeof sanitizePortfolioSnapshot === 'function' && Array.isArray(p.accounts) && p.accounts.length > 0)
+    ? sanitizePortfolioSnapshot({ accounts: p.accounts, holdings: [], txns: [] }).localDisplayMap
+    : null;
+  const chatHistory = _rawChatHistory.map(turn => ({
+    ...turn,
+    user: (typeof rehydratePseudonymousTextForLocalDisplay === 'function' && _localAcctMap)
+      ? rehydratePseudonymousTextForLocalDisplay(turn.user, _localAcctMap) : turn.user,
+    assistant: (typeof rehydratePseudonymousTextForLocalDisplay === 'function' && _localAcctMap)
+      ? rehydratePseudonymousTextForLocalDisplay(turn.assistant, _localAcctMap) : turn.assistant
+  }));
   const quickChipsHtml = quickPrompts.map((qp, idx) =>
     `<button type="button" onclick="askAiChip(${idx})" data-q="${esc(qp.question)}" id="aiChip_${idx}" style="font-size:10.5px; padding:3px 7px; background:#e0e7ff; color:#1e3a8a; border:1px solid #c7d2fe; border-radius:12px; cursor:pointer; font-weight:500;">${esc(qp.label)}</button>`
   ).join('');
@@ -1152,17 +1162,15 @@ function buildActionCockpitHtml(params) {
           <button type="button" onclick="clearAiChat()" style="font-size:10.5px; padding:3px 7px; background:#e2e8f0; color:#334155; border:none; border-radius:3px; cursor:pointer;">Clear</button>
         </div>
         <div id="aiCopyStatus" style="font-size:10.5px; color:#15803d; margin-top:3px; min-height:14px;"></div>
-        <div style="font-size:10px; color:#475569; margin:2px 0 4px 0;">If the AI disagrees with ⚡ Today, follow ⚡ Today. Shares unredacted portfolio details unless anonymized below; API keys &amp; SSNs are always stripped.</div>
+        <div style="font-size:10px; color:#475569; margin:2px 0 4px 0;">If the AI disagrees with ⚡ Today, follow ⚡ Today. Defaults to Anonymized Account IDs (Zero-PII Exact Dollars); real account names never leave your sheet unless you opt in below.</div>
         <details id="aiAdvDetails" style="margin-top:2px; font-size:10px; color:#475569;">
           <summary style="cursor:pointer;">Privacy, prompt preview &amp; external MCP pack</summary>
           <div style="margin:4px 0;">
-            <select id="aiPrivacyMode" style="width:100%; font-size:10.5px; padding:3px; margin-bottom:4px;">
-              <option value="FULL_HOUSEHOLD" ${aiSettings.privacyMode === 'FULL_HOUSEHOLD' ? 'selected' : ''}>Full Household Context (Recommended — strips keys/SSNs)</option>
-              <option value="CLIFF_PRESERVING" ${aiSettings.privacyMode === 'CLIFF_PRESERVING' ? 'selected' : ''}>Anonymized Account IDs (Zero-PII Exact Dollars)</option>
+            <select id="aiPrivacyMode" onchange="onAiPrivacyChange()" style="width:100%; font-size:10.5px; padding:3px; margin-bottom:4px;">
+              <option value="CLIFF_PRESERVING" ${aiSettings.privacyMode !== 'FULL_HOUSEHOLD' ? 'selected' : ''}>Anonymized Account IDs (Default — Zero-PII Exact Dollars)</option>
+              <option value="FULL_HOUSEHOLD" ${aiSettings.privacyMode === 'FULL_HOUSEHOLD' ? 'selected' : ''}>Full Household Context (Opt-In — sends real account names/IDs)</option>
             </select>
-            <label style="display:inline-flex; align-items:center; gap:4px;">
-              <input type="checkbox" id="aiScaleChk" ${aiSettings.privacyMode === 'HOMOMORPHIC_SCALED' ? 'checked' : ''} /> Hide my real dollar amounts (scaled)
-            </label>
+            <div id="aiPrivacyWarn" style="display:${aiSettings.privacyMode === 'FULL_HOUSEHOLD' ? 'block' : 'none'}; font-size:10px; color:#991b1b; background:#fef2f2; border:1px solid #fecaca; border-radius:3px; padding:3px 5px; margin-bottom:4px;">Warning: Full Household mode sends real account names and IDs to your chosen AI provider (API keys &amp; SSNs stay stripped).</div>
           </div>
           <textarea id="aiOut" rows="4" readonly placeholder="Copied prompt preview appears here..." style="width:100%; box-sizing:border-box; font-size:10px; margin-top:3px; padding:4px;"></textarea>
           <button type="button" onclick="openAiWorkspaceModal()" style="margin-top:4px; font-size:10px; padding:3px 6px; background:#1b365d; color:#fff; border:none; border-radius:3px; cursor:pointer; width:100%;">Open Full AI Workspace, Project Bundle &amp; MCP Setup</button>
@@ -1205,10 +1213,12 @@ function buildActionCockpitHtml(params) {
     <script>
       var _proposedActionsCache = [];
       function _selectedAiPrivacyMode() {
-        var chk = document.getElementById('aiScaleChk');
-        if (chk && chk.checked) return 'HOMOMORPHIC_SCALED';
         var sel = document.getElementById('aiPrivacyMode');
-        return (sel && sel.value) ? sel.value : 'FULL_HOUSEHOLD';
+        return (sel && sel.value === 'FULL_HOUSEHOLD') ? 'FULL_HOUSEHOLD' : 'CLIFF_PRESERVING';
+      }
+      function onAiPrivacyChange() {
+        var w = document.getElementById('aiPrivacyWarn');
+        if (w) w.style.display = (_selectedAiPrivacyMode() === 'FULL_HOUSEHOLD') ? 'block' : 'none';
       }
       function _escHtml(s) {
         return String(s === undefined || s === null ? '' : s)
@@ -1234,8 +1244,9 @@ function buildActionCockpitHtml(params) {
           if (stEl) { stEl.style.color = '#b91c1c'; stEl.innerText = res.error || 'AI Copilot call failed.'; }
           return;
         }
-        if (Array.isArray(res.history) && thread) {
-          thread.innerHTML = res.history.slice(-4).map(function(turn) {
+        var histList = Array.isArray(res.displayHistory) ? res.displayHistory : (Array.isArray(res.history) ? res.history : []);
+        if (histList.length > 0 && thread) {
+          thread.innerHTML = histList.slice(-4).map(function(turn) {
             return '<div style="margin-bottom:6px;">' +
               '<div style="font-size:10.5px; background:#eff6ff; border-radius:4px; padding:4px 6px; color:#1e3a8a; margin-bottom:2px;"><strong>You:</strong> ' + _escHtml(turn.user) + '</div>' +
               '<div style="font-size:11px; background:#fff; border:1px solid #e2e8f0; border-radius:4px; padding:5px 7px; color:#0f172a; white-space:pre-wrap;">' + _escHtml(turn.assistant) + '</div>' +
@@ -1494,10 +1505,8 @@ function cockpitGenerateAiPrompt(mode, privacyMode) {
 }
 
 function cockpitBuildOneClickAiCoachPrompt(userQuestion, privacyMode) {
-  const pvUpper = String(privacyMode || 'FULL_HOUSEHOLD').trim().toUpperCase();
-  const normalizedPv = pvUpper === 'HOMOMORPHIC_SCALED'
-    ? 'HOMOMORPHIC_SCALED'
-    : (pvUpper === 'CLIFF_PRESERVING' ? 'CLIFF_PRESERVING' : 'FULL_HOUSEHOLD');
+  const pvUpper = String(privacyMode || 'CLIFF_PRESERVING').trim().toUpperCase();
+  const normalizedPv = pvUpper === 'FULL_HOUSEHOLD' ? 'FULL_HOUSEHOLD' : 'CLIFF_PRESERVING';
   const res = buildAiCopilotPromptPack({
     mode: 'AUTO_COACH',
     privacyMode: normalizedPv,
@@ -1547,7 +1556,7 @@ function aiSettingsTestConnection(payload) {
 
 function aiExportMcpSnapshotJson(privacyMode) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  return JSON.stringify(exportLiveHouseholdMcpSnapshot({ ss, privacyMode: privacyMode || 'FULL_HOUSEHOLD' }), null, 2);
+  return JSON.stringify(exportLiveHouseholdMcpSnapshot({ ss, privacyMode: privacyMode || 'CLIFF_PRESERVING' }), null, 2);
 }
 
 function buildAiCopilotWorkspaceHtml(params) {
@@ -1557,7 +1566,7 @@ function buildAiCopilotWorkspaceHtml(params) {
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const settings = typeof resolveAiCopilotSettings === 'function'
     ? resolveAiCopilotSettings({ propsStore: p.props })
-    : { provider: 'ANTHROPIC', providerLabel: 'Anthropic Claude', model: 'claude-sonnet-4-5', privacyMode: 'FULL_HOUSEHOLD', hasActiveApiKey: false };
+    : { provider: 'ANTHROPIC', providerLabel: 'Anthropic Claude', model: 'claude-haiku-4-5', privacyMode: 'CLIFF_PRESERVING', hasActiveApiKey: false };
   const bundle = typeof exportAiProjectKnowledgeBundle === 'function'
     ? exportAiProjectKnowledgeBundle({
       ss,
@@ -1569,10 +1578,18 @@ function buildAiCopilotWorkspaceHtml(params) {
       householdConfig: p.householdConfig,
       asOfDate: p.asOfDate,
       props: p.props,
-      privacyMode: settings.privacyMode || 'FULL_HOUSEHOLD'
+      privacyMode: settings.privacyMode || 'CLIFF_PRESERVING'
     })
-    : { combinedMarkdown: '', privacyMode: 'FULL_HOUSEHOLD', credentialsClean: true };
-  const history = typeof getAiCopilotChatHistory === 'function' ? getAiCopilotChatHistory({ propsStore: p.props }) : [];
+    : { combinedMarkdown: '', privacyMode: 'CLIFF_PRESERVING', credentialsClean: true };
+  const _rawWsHist = typeof getAiCopilotChatHistory === 'function' ? getAiCopilotChatHistory({ propsStore: p.props }) : [];
+  const _wsLocalMap = (typeof sanitizePortfolioSnapshot === 'function' && Array.isArray(p.accounts) && p.accounts.length > 0)
+    ? sanitizePortfolioSnapshot({ accounts: p.accounts, holdings: [], txns: [] }).localDisplayMap
+    : null;
+  const history = _rawWsHist.map(h => ({
+    ...h,
+    user: (typeof rehydratePseudonymousTextForLocalDisplay === 'function' && _wsLocalMap) ? rehydratePseudonymousTextForLocalDisplay(h.user, _wsLocalMap) : h.user,
+    assistant: (typeof rehydratePseudonymousTextForLocalDisplay === 'function' && _wsLocalMap) ? rehydratePseudonymousTextForLocalDisplay(h.assistant, _wsLocalMap) : h.assistant
+  }));
   const plannerChips = [
     { label: 'Explain today & trades', q: "Walk me through today's conductor status, any cash waiting, and whether I should trade or wait." },
     { label: 'Monthly $3.5k savings', q: 'Where should $3,500 of new monthly savings go first across Emergency, HSA, Retirement, and Taxable?' },
@@ -1639,9 +1656,10 @@ function buildAiCopilotWorkspaceHtml(params) {
           if(!res){ return; }
           if(res.needsApiKey && res.fallbackPromptText){ document.getElementById('wsBundleBox').value=res.fallbackPromptText; st.style.color='#b45309'; st.innerText=res.error; return; }
           if(!res.ok){ st.style.color='#b91c1c'; st.innerText=res.error||'Error'; return; }
-          if(Array.isArray(res.history)){
+          var wsHist = Array.isArray(res.displayHistory) ? res.displayHistory : (Array.isArray(res.history) ? res.history : []);
+          if(wsHist.length > 0){
             var th=document.getElementById('wsThread');
-            th.innerHTML = res.history.map(function(h){
+            th.innerHTML = wsHist.map(function(h){
               return '<div style="margin-bottom:8px;"><div style="background:#eff6ff;padding:6px 8px;border-radius:4px;font-size:11.5px;color:#1e3a8a;margin-bottom:3px;"><strong>You:</strong> '+_wsEsc(h.user)+'</div><div style="background:#fff;border:1px solid #e2e8f0;padding:7px 9px;border-radius:4px;font-size:12px;color:#0f172a;white-space:pre-wrap;">'+_wsEsc(h.assistant)+'</div></div>';
             }).join('');
             th.scrollTop = th.scrollHeight;
@@ -1681,7 +1699,7 @@ function buildAiCopilotWorkspaceHtml(params) {
         google.script.run.withSuccessHandler(function(json){
           var el=document.getElementById('wsMcpOut'); el.value=json; el.select();
           document.getElementById('wsStatus').innerText='✓ Generated live MCP Snapshot JSON below — save as portfolio_snapshot.json.';
-        }).aiExportMcpSnapshotJson('${esc(settings.privacyMode || 'FULL_HOUSEHOLD')}');
+        }).aiExportMcpSnapshotJson('${esc(settings.privacyMode || 'CLIFF_PRESERVING')}');
       }
     </script>
   `;
@@ -1703,9 +1721,20 @@ function buildAiSettingsAndProfileHtml(params) {
   const ss = p.ss || (!__POS_UNIT_TEST_ISOLATION__ && typeof SpreadsheetApp !== 'undefined' && SpreadsheetApp.getActiveSpreadsheet ? SpreadsheetApp.getActiveSpreadsheet() : null);
   const esc = (v) => String(v === undefined || v === null ? '' : v)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const modelPack = (typeof CONFIG !== 'undefined' && CONFIG.AI_MODEL_PACK) ? CONFIG.AI_MODEL_PACK : { packId: 'AI-MODELS-2026-11.v1', reviewedOn: '2026-11-29', maxAgeDaysWarning: 120, providers: {} };
   const settings = typeof resolveAiCopilotSettings === 'function'
     ? resolveAiCopilotSettings({ propsStore: p.props })
-    : { provider: 'ANTHROPIC', model: 'claude-sonnet-4-5', customBaseUrl: '', privacyMode: 'FULL_HOUSEHOLD', maskedKeysByProvider: {} };
+    : { provider: 'ANTHROPIC', model: 'claude-haiku-4-5', customBaseUrl: '', privacyMode: 'CLIFF_PRESERVING', maskedKeysByProvider: {} };
+  const packFreshness = typeof evaluateAiModelPackFreshness === 'function'
+    ? evaluateAiModelPackFreshness(p.asOfDate, modelPack)
+    : { staleWarning: false, packId: modelPack.packId || 'AI-MODELS-2026-11.v1', reviewedOn: modelPack.reviewedOn || '2026-11-29', warningMessage: '' };
+  const activePackProv = (modelPack.providers && modelPack.providers[settings.provider]) || { defaultFastModel: settings.model || '', presets: [] };
+  const presetList = Array.isArray(activePackProv.presets) ? activePackProv.presets : [];
+  const isPresetMatch = presetList.some(pr => pr.id === settings.model);
+  const presetOptionsHtml = presetList.map(pr =>
+    `<option value="${esc(pr.id)}" ${settings.model === pr.id ? 'selected' : ''}>${esc(pr.label)} [${esc(pr.id)}]</option>`
+  ).join('') + `<option value="__CUSTOM__" ${!isPresetMatch ? 'selected' : ''}>Custom model ID...</option>`;
+  const packJsonSafe = JSON.stringify(modelPack.providers || {}).replace(/<\//g, '<\\/');
   const hh = p.householdConfig || (typeof getEffectiveHouseholdConfig === 'function' ? getEffectiveHouseholdConfig() : CONFIG.HOUSEHOLD_CONFIG) || {};
   const pol = p.policyParams || (typeof loadPolicyParams === 'function' ? loadPolicyParams(ss) : {});
   const inv0 = (Array.isArray(hh.investors) && hh.investors[0]) || { id: 'PRIMARY', ageAtYearEnd: 50, coveredByWorkplacePlan: false };
@@ -1722,30 +1751,33 @@ function buildAiSettingsAndProfileHtml(params) {
       <div style="display:grid; grid-template-columns:1fr 1fr; gap:14px;">
         <div style="border:1px solid #cbd5e1; border-radius:5px; padding:10px; background:#f8fafc;">
           <div style="font-weight:bold; color:#1e3a8a; margin-bottom:8px;">1. AI Provider &amp; API Key (All 4 Supported)</div>
+          ${packFreshness.staleWarning ? `<div style="font-size:11px; color:#92400e; background:#fef3c7; border:1px solid #fcd34d; border-radius:4px; padding:5px 7px; margin-bottom:7px;">${esc(packFreshness.warningMessage)}</div>` : ''}
+          ${settings.modelMigratedFrom ? `<div style="font-size:11px; color:#1e40af; background:#dbeafe; border:1px solid #93c5fd; border-radius:4px; padding:5px 7px; margin-bottom:7px;">Migrated deprecated model <code>${esc(settings.modelMigratedFrom)}</code> &rarr; <code>${esc(settings.model)}</code> (Model Pack ${esc(modelPack.packId || '')}).</div>` : ''}
           <label style="display:block; margin-bottom:7px;"><strong>Provider:</strong><br/>
             <select id="setProv" onchange="onProvChange()" style="width:100%; padding:5px;">
-              <option value="ANTHROPIC" ${settings.provider === 'ANTHROPIC' ? 'selected' : ''}>Anthropic Claude (claude-sonnet-4-5 / opus-4-5)</option>
-              <option value="GEMINI" ${settings.provider === 'GEMINI' ? 'selected' : ''}>Google Gemini (gemini-2.5-pro / 2.5-flash)</option>
-              <option value="OPENAI" ${settings.provider === 'OPENAI' ? 'selected' : ''}>OpenAI ChatGPT API (gpt-4.1 / gpt-4o / o4-mini)</option>
+              <option value="ANTHROPIC" ${settings.provider === 'ANTHROPIC' ? 'selected' : ''}>Anthropic Claude (Haiku 4.5 / Sonnet 4.5 / Opus 4.5)</option>
+              <option value="GEMINI" ${settings.provider === 'GEMINI' ? 'selected' : ''}>Google Gemini (2.5 Flash / Pro Latest)</option>
+              <option value="OPENAI" ${settings.provider === 'OPENAI' ? 'selected' : ''}>OpenAI ChatGPT API (GPT-4.1 Mini / GPT-4.1 / o4-mini)</option>
               <option value="OPENROUTER_COMPAT" ${settings.provider === 'OPENROUTER_COMPAT' ? 'selected' : ''}>OpenRouter / xAI Grok / Custom OpenAI-Compatible</option>
             </select>
           </label>
-          <label style="display:block; margin-bottom:7px;"><strong>Model ID:</strong><br/>
-            <input id="setModel" type="text" value="${esc(settings.model || '')}" style="width:100%; padding:5px; box-sizing:border-box;" />
-          </label>
+          <div style="margin-bottom:7px;"><strong>Model Preset (${esc(modelPack.packId || '')} &bull; reviewed ${esc(modelPack.reviewedOn || '')}):</strong><br/>
+            <select id="setModelPreset" onchange="onModelPresetChange()" style="width:100%; padding:5px; margin-bottom:4px;">${presetOptionsHtml}</select>
+            <input id="setModel" type="text" value="${esc(settings.model || '')}" placeholder="Model ID" style="width:100%; padding:5px; box-sizing:border-box; display:${isPresetMatch ? 'none' : 'block'};" />
+          </div>
           <label style="display:block; margin-bottom:7px;"><strong>Custom Base URL (OpenRouter / xAI Grok / Local):</strong><br/>
             <input id="setUrl" type="text" value="${esc(settings.customBaseUrl || '')}" placeholder="Leave blank for default endpoint" style="width:100%; padding:5px; box-sizing:border-box;" />
           </label>
           <label style="display:block; margin-bottom:7px;"><strong>Paste API Key (${esc((settings.maskedKeysByProvider && settings.maskedKeysByProvider[settings.provider]) || 'Not set')}):</strong><br/>
             <input id="setKey" type="password" oninput="autoDetectKey()" placeholder="Paste key (sk-ant-, AIza, sk-proj-, sk-or-, xai-...)" style="width:100%; padding:5px; box-sizing:border-box;" />
           </label>
-          <label style="display:block; margin-bottom:8px;"><strong>Default AI Context Privacy:</strong><br/>
-            <select id="setPriv" style="width:100%; padding:5px;">
-              <option value="FULL_HOUSEHOLD" ${settings.privacyMode === 'FULL_HOUSEHOLD' ? 'selected' : ''}>Full Household Context (Recommended — strips keys/SSNs only)</option>
-              <option value="CLIFF_PRESERVING" ${settings.privacyMode === 'CLIFF_PRESERVING' ? 'selected' : ''}>Anonymized Account IDs (Zero-PII Exact Dollars)</option>
-              <option value="HOMOMORPHIC_SCALED" ${settings.privacyMode === 'HOMOMORPHIC_SCALED' ? 'selected' : ''}>Anonymized + Scaled Dollars</option>
+          <div style="margin-bottom:8px;"><strong>Default AI Context Privacy:</strong><br/>
+            <select id="setPriv" onchange="onSetPrivChange()" style="width:100%; padding:5px;">
+              <option value="CLIFF_PRESERVING" ${settings.privacyMode !== 'FULL_HOUSEHOLD' ? 'selected' : ''}>Anonymized Account IDs (Default — Zero-PII Exact Dollars)</option>
+              <option value="FULL_HOUSEHOLD" ${settings.privacyMode === 'FULL_HOUSEHOLD' ? 'selected' : ''}>Full Household Context (Opt-In — sends real account names/IDs; strips keys/SSNs)</option>
             </select>
-          </label>
+            <div id="setPrivWarn" style="display:${settings.privacyMode === 'FULL_HOUSEHOLD' ? 'block' : 'none'}; font-size:10.5px; color:#991b1b; background:#fef2f2; border:1px solid #fecaca; border-radius:3px; padding:4px 6px; margin-top:4px;">Warning: Full Household mode includes real account names and institutional labels in AI prompts. Keep Anonymized (Default) unless you explicitly want unredacted names sent to your provider.</div>
+          </div>
           <div style="display:flex; gap:6px;">
             <button type="button" onclick="testConn()" style="flex:1; padding:6px; background:#0f766e; color:#fff; border:none; border-radius:4px; cursor:pointer; font-weight:bold;">🔌 Test Connection</button>
             <button type="button" onclick="saveAll(false)" style="flex:1; padding:6px; background:#4338ca; color:#fff; border:none; border-radius:4px; cursor:pointer; font-weight:bold;">Save Settings &amp; Profile</button>
@@ -1811,19 +1843,58 @@ function buildAiSettingsAndProfileHtml(params) {
       <div id="setStatus" style="margin-top:10px; font-size:12px; font-weight:bold; color:#15803d;"></div>
     </div>
     <script>
-      var _defaults = { ANTHROPIC: 'claude-sonnet-4-5', GEMINI: 'gemini-2.5-pro', OPENAI: 'gpt-4.1', OPENROUTER_COMPAT: 'x-ai/grok-3' };
+      var _modelPackProviders = ${packJsonSafe};
+      function _populatePresetDropdown(prov, selectedId) {
+        var presetSel = document.getElementById('setModelPreset');
+        var mod = document.getElementById('setModel');
+        var cfg = _modelPackProviders[prov] || {};
+        var presets = Array.isArray(cfg.presets) ? cfg.presets : [];
+        var target = selectedId || cfg.defaultFastModel || '';
+        presetSel.innerHTML = '';
+        var matched = false;
+        for (var i = 0; i < presets.length; i++) {
+          var opt = document.createElement('option');
+          opt.value = presets[i].id;
+          opt.text = presets[i].label + ' [' + presets[i].id + ']';
+          if (presets[i].id === target) { opt.selected = true; matched = true; }
+          presetSel.appendChild(opt);
+        }
+        var custOpt = document.createElement('option');
+        custOpt.value = '__CUSTOM__';
+        custOpt.text = 'Custom model ID...';
+        if (!matched) custOpt.selected = true;
+        presetSel.appendChild(custOpt);
+        mod.value = target;
+        mod.style.display = matched ? 'none' : 'block';
+      }
       function onProvChange(){
         var p = document.getElementById('setProv').value;
-        document.getElementById('setModel').value = _defaults[p] || 'gpt-4.1';
+        var defId = (_modelPackProviders[p] && _modelPackProviders[p].defaultFastModel) || '';
+        _populatePresetDropdown(p, defId);
+      }
+      function onModelPresetChange(){
+        var presetSel = document.getElementById('setModelPreset');
+        var mod = document.getElementById('setModel');
+        if (presetSel.value === '__CUSTOM__') {
+          mod.style.display = 'block';
+          mod.focus();
+        } else {
+          mod.value = presetSel.value;
+          mod.style.display = 'none';
+        }
+      }
+      function onSetPrivChange(){
+        var w = document.getElementById('setPrivWarn');
+        if (w) w.style.display = (document.getElementById('setPriv').value === 'FULL_HOUSEHOLD') ? 'block' : 'none';
       }
       function autoDetectKey(){
         var k = (document.getElementById('setKey').value || '').trim();
-        var sel = document.getElementById('setProv'), mod = document.getElementById('setModel'), url = document.getElementById('setUrl');
-        if(k.indexOf('sk-ant-')===0){ sel.value='ANTHROPIC'; mod.value='claude-sonnet-4-5'; url.value=''; }
-        else if(k.indexOf('AIza')===0){ sel.value='GEMINI'; mod.value='gemini-2.5-pro'; url.value=''; }
-        else if(k.indexOf('xai-')===0){ sel.value='OPENROUTER_COMPAT'; mod.value='grok-3'; url.value='https://api.x.ai/v1/chat/completions'; }
-        else if(k.indexOf('sk-or-')===0){ sel.value='OPENROUTER_COMPAT'; mod.value='anthropic/claude-sonnet-4.5'; url.value='https://openrouter.ai/api/v1/chat/completions'; }
-        else if(k.indexOf('sk-')===0){ sel.value='OPENAI'; mod.value='gpt-4.1'; url.value=''; }
+        var sel = document.getElementById('setProv'), url = document.getElementById('setUrl');
+        if(k.indexOf('sk-ant-')===0){ sel.value='ANTHROPIC'; url.value=''; onProvChange(); }
+        else if(k.indexOf('AIza')===0){ sel.value='GEMINI'; url.value=''; onProvChange(); }
+        else if(k.indexOf('xai-')===0){ sel.value='OPENROUTER_COMPAT'; url.value='https://api.x.ai/v1/chat/completions'; _populatePresetDropdown('OPENROUTER_COMPAT', 'grok-3'); }
+        else if(k.indexOf('sk-or-')===0){ sel.value='OPENROUTER_COMPAT'; url.value='https://openrouter.ai/api/v1/chat/completions'; onProvChange(); }
+        else if(k.indexOf('sk-')===0){ sel.value='OPENAI'; url.value=''; onProvChange(); }
       }
       function _collectPayload(clearKey){
         var age1 = parseInt(document.getElementById('hhAge1').value, 10);
