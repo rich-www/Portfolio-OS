@@ -2,7 +2,7 @@
 
 **Invest like an automated robo-advisor in your own Google Sheet — with `$0` advisory fees, zero brokerage passwords, step-by-step brokerage order cards, and automatic IRS wash-sale protection.**
 
-**Version:** `v3.13.5` (Schema `v3` | `IPS v1.4.8`) &nbsp;|&nbsp; **Test Suite:** `203` Core Tests + `12` Ingestion Tests (`215` total) &nbsp;|&nbsp; **Privacy:** `Zero-PII` Audited &nbsp;|&nbsp; **License:** Apache-2.0
+**Version:** `v3.14.0` (Schema `v3` | `IPS v1.4.8`) &nbsp;|&nbsp; **Test Suite:** `213` Core Tests + `12` Ingestion Tests (`225` total) &nbsp;|&nbsp; **AI Copilot:** Claude, Gemini, OpenAI &amp; Grok &nbsp;|&nbsp; **License:** Apache-2.0
 
 ---
 
@@ -29,10 +29,10 @@
    - Click **`Portfolio OS`** → **`⚙️ Settings & help`** → **`Guided portfolio setup wizard`**.
    - Choose **`Simple 3-Fund Index (VTI / VXUS / BND — Recommended)`** (or 5-ETF / 8-ETF Factor mixes), pick your timeline (`% Stocks`), pick your brokerage (**Fidelity**, **Schwab**, **Vanguard**, **IBKR**, **E\*Trade**), set your **Health Plan (HSA)** and **Trad/Rollover IRA (`Rebalance-Only` if needed)**, and leave **Simple 3-Tab View** checked.
    - Moving from Betterment or Wealthfront? Follow **[05 — Switching from Betterment or Wealthfront (Zero-Tax Guide)](./docs/05_Switching_From_Betterment_or_Wealthfront.md)** so you transfer shares in-kind with **`$0`** capital gains taxes.
-3. **Run your calm weekly/monthly check-in:**
-   - Whenever cash arrives (or after Monday's **`Portfolio OS` 60-second check-in email**), click **`Portfolio OS` → `▶ Do my routine`**.
-   - Portfolio OS walks you through **one step at a time** — showing the exact ETF to buy, why it was chosen in plain English, a `?` tooltip for order types, exact **Fidelity / Schwab / Vanguard** click-by-click steps, and a **Take me there** button that jumps straight to the right place without hunting cell coordinates.
-   - Stuck on any term (`Limit Order`, `Wash Sale`, `SpecID`, `ACATS`)? Open **`Portfolio OS` → `⚙️ Settings & help` → `Plain-English investing glossary`**.
+3. **Run your calm weekly/monthly check-in — with a Built-In 4-Provider AI Copilot:**
+   - Whenever cash arrives (or after Monday's **`Portfolio OS` 60-second check-in email**), click **`Portfolio OS` → `▶ Do my routine`** (step-by-step) or **`⚡ Today`** (live AI Copilot + cash/wave queue).
+   - **Use Either AI Mode (`v3.14.0`):** Connect an optional API key for **Anthropic Claude**, **Google Gemini**, **OpenAI ChatGPT API**, or **OpenRouter / xAI Grok** inside **`⚙️ Settings & help` → `AI Copilot, API keys & household profile`** to chat live with all **18 deterministic Portfolio OS engines** and 1-click **`[✓ Confirm & Apply]`** sheet actions — **or** click **`📋 Copy Full Prompt`** / open **`🤖 AI Copilot (full view)`** to paste pre-calculated portfolio + lot context into **Claude Pro/Max**, **ChatGPT Plus/Pro**, **Gemini Advanced**, or **Local MCP (`16` tools)** at `$0` API cost.
+   - Stuck on any term (`Limit Order`, `Wash Sale`, `SpecID`, `ACATS`)? Open **`Portfolio OS` → `⚙️ Settings & help` → `Plain-English investing glossary`** or simply ask the Copilot.
 
 ---
 
@@ -41,7 +41,7 @@
 1. **[01 — Getting Started & Setup Guide](./docs/01_Getting_Started_&_Setup_Guide.md):** Complete installation, 3-Tab Simple View vs 10-Tab Expert View, Fidelity/Schwab `SpecID` + `DRIP = OFF` hardening, and optional SimpleFIN + Drive CSV sync.
 2. **[02 — Operator Playbook & Standard Operating Procedures (SOPs)](./docs/02_Operator_Playbook_&_SOPs.md):** Day-to-day playbooks using `▶ Do my routine`, `⚡ Today`, `Get today's wave orders`, `📅 Calendar & deadlines`, quarterly tax-loss harvesting, and life events.
 3. **[03 — Open-Source Release, Privacy & Contributor Guide](./docs/03_Open_Source_Release_&_Privacy_Guide.md):** Privacy tiers, `BEGINNER_3_FUND` public template export, anonymized bug reports (`Export sanitized debug bundle`), and contributing annual tax packs.
-4. **[04 — AI Copilot & Local MCP Bridge Guide (Claude, Gemini & ChatGPT)](./docs/04_AI_Copilot_&_MCP_Guide.md):** Use the 1-click `⚡ Today` Zero-PII Prompt Builder, persistent Claude Project / Gemini Gem knowledge kit, headless CLI (`core/load_core.js` & `bin/portfolio_os_cli.js`), or local read-only MCP Server (`15` tools).
+4. **[04 — AI Copilot & Local MCP Bridge Guide (Claude, Gemini, OpenAI & Grok)](./docs/04_AI_Copilot_&_MCP_Guide.md):** Set up the in-sheet 4-provider tool-calling AI Copilot (`18` tools + `[✓ Confirm & Apply]` cards) OR use 1-click full-household copy for **Claude Pro / ChatGPT Plus / Gemini Advanced** and the **`16`-tool Local MCP Server** (`--snapshot` or `--live-url`).
 5. **[05 — Switching from Betterment or Wealthfront (Zero-Tax ACATS Guide)](./docs/05_Switching_From_Betterment_or_Wealthfront.md):** In-kind transfer checklist, X-Ray of 14 legacy robo ETFs, and avoiding surprise tax bills.
 6. **[Open-Source Quickstart & Safe Upgrade Guide](./docs/OPEN_SOURCE_QUICKSTART_AND_UPGRADE_GUIDE.md)** & **[Workbook Quick-Reference Card](./01_Operating_Workbook/README_Workbook_Setup.md)**.
 
@@ -90,20 +90,21 @@ flowchart TB
 ├── 01_Operating_Workbook/
 │   ├── Portfolio_OS_AppsScript_Bundle.js   # Single-file compiled Apps Script bundle (paste into Code.gs)
 │   └── README_Workbook_Setup.md            # Condensed quick-reference & SimpleFIN maintenance notes
-├── src/                                    # 13 Modular ES6/V8 source files (00 through 12)
-│   ├── 00_Config.js                        # Config, 50-State+DC 2026 Tax Pack, ETF Names, Glossary & Named Targets
+├── src/                                    # 14 Modular ES6/V8 source files (00 through 13)
+│   ├── 00_Config.js                        # Config, 50-State+DC 2026 Tax Pack, Hard-Secret Scanner & Glossary
 │   ├── 01_SheetBuilder.js                  # 10-Tab Workbook Builder, Non-Destructive Upgrader & 8-Chart Dashboard
 │   ├── 02_MonthlyEngine.js                 # 5-Tier Waterfall, Limit Collars, Cash-Drag & Beginner Brokerage Order Cards
 │   ├── 03_WashSaleEngine.js                # 61d Household Wash-Sale Firewall, § 246(c), § 1091(d) & Tax-Alpha Ledger
 │   ├── 04_RebalanceEngine.js               # Sec 8 Location Cascade, Zero-Tax Qualified Solver & 401(k) Counter-Tilt
 │   ├── 05_SpecializedPlanners.js           # FEAT-25 Eligibility, § 199A, Backdoor Roth, ACA/IRMAA, DAF, RMD & Stress Sim
-│   ├── 06_CustomMenu.js                    # Verb-First Menu, Guided Routine Sidebar, ⚡ Today, Wizard & Glossary Modals
-│   ├── 07_TestHarness_T1_T14.js            # 203-Scenario Core Acceptance Suite (T1–T203)
+│   ├── 06_CustomMenu.js                    # Pruned AI-First Menu, Guided Routine, ⚡ Today, AI Workspace & Settings Modal
+│   ├── 07_TestHarness_T1_T14.js            # 213-Scenario Core Acceptance Suite (T1–T213)
 │   ├── 08_IngestionEngine.js               # SimpleFIN + CSV Lot Engine, Paste-CSV Reconciler, T+1 & 1099-B Audit
 │   ├── 09_TestHarness_Ingestion_I1_I5.js   # 12-Scenario Ingestion, Satellite, Emergency & FIFO Guard Suite (I-1–I-12)
 │   ├── 10_StagedDeploymentEngine.js        # Generic DeploymentPlan Engine, Weekly Check-In & Milestone Email Engine
 │   ├── 11_SchemaMigrationsAndAdapters.js   # Schema v3 Migrations, OSS-07 Core Runtime Adapter, Fuzzer & ACATS
-│   └── 12_AiCopilotBridge.js               # Start-Here Conductor, Guided Routine State, .ics Calendar & Mobile Check-In
+│   ├── 12_AiCopilotBridge.js               # Start-Here Conductor, Full-Household Prompt & Digest Pack, .ics & Mobile Check-In
+│   └── 13_AiAgentCopilot.js                # 4-Provider AI Copilot Agent (Anthropic/Gemini/OpenAI/Grok), 18 Tools & MCP Export
 ├── core/
 │   └── load_core.js                        # Pure host-agnostic VM loader (OSS-07, zero Apps Script globals)
 ├── bin/
@@ -113,7 +114,7 @@ flowchart TB
 ├── types/
 │   └── portfolio-os.d.ts                   # TypeScript definitions matching schemas & pure core runtime
 ├── mcp/
-│   └── portfolio_os_mcp_server.js          # Zero-dependency local stdio MCP Server (15 Read-Only Tools)
+│   └── portfolio_os_mcp_server.js          # Zero-dependency local stdio MCP Server (16 Tools, Full-Household & Live-URL)
 ├── taxpacks/
 │   └── 2026.json                           # Cited 2026 Federal + 50-State + DC Statutory Tax Pack (US-2026.v4)
 ├── viewer/
@@ -124,7 +125,7 @@ flowchart TB
 │   ├── release_train.ps1                   # OSS-09 release train, live-money freeze window & status stamper
 │   └── export_clean_public_repo.ps1        # Single-commit clean-room GitHub public release exporter
 ├── tests/
-│   └── run_headless_ci.js                  # Standalone Node V8 CI Runner (202/202 Tests, 15-Tool MCP Smoke & PII Gate)
+│   └── run_headless_ci.js                  # Standalone Node V8 CI Runner (225/225 Tests, 16-Tool MCP Smoke & PII Gate)
 ├── config_templates/                       # Zero-PII household & declarative IPS policy templates
 ├── fixtures/                               # Deterministic CI Golden Fixtures + 4-Archetype Replay Corpus
 ├── docs/                                   # Step-by-step Setup, Operator SOPs, Switching & Open-Source Privacy Guides
@@ -144,7 +145,7 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build_bundle.ps1
 pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/audit_zero_pii_repo.ps1
 ```
 
-In Node.js (`>= 18`), run all `190 / 190` Core + `12 / 12` Ingestion tests (`202 / 202`), 15-tool MCP server smoke checks, seeded invariant fuzzer, tax-pack JSON parity, and the Zero-PII gate:
+In Node.js (`>= 18`), run all `213 / 213` Core + `12 / 12` Ingestion tests (`225 / 225`), 16-tool MCP server smoke checks, seeded invariant fuzzer, tax-pack JSON parity, and the Zero-PII gate:
 
 ```bash
 npm test

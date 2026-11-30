@@ -1,17 +1,20 @@
 #!/usr/bin/env node
 /**
- * Portfolio Operating System (v3.12.1 | IPS v1.4.8)
+ * Portfolio Operating System (v3.14.0 | IPS v1.4.8)
  * Local Zero-Dependency Read-Only MCP Server (Model Context Protocol over stdio JSON-RPC 2.0)
  *
  * Connects Claude Desktop, Gemini CLI, or Cursor directly to Portfolio OS's deterministic
- * V8 engine using a Zero-PII JSON snapshot (or the built-in Synthetic Demo Household).
+ * V8 engine using a Live Web App URL (`--live-url`), an exported Household Snapshot JSON
+ * (`--snapshot`), or the built-in Synthetic Demo Household.
  *
  * Usage:
- *   node mcp/portfolio_os_mcp_server.js [--snapshot path/to/Portfolio_OS_Backup_*.json]
+ *   node mcp/portfolio_os_mcp_server.js [--snapshot path/to/snapshot.json] [--live-url https://...] [--privacy zero-pii]
  */
 
 const fs = require('fs');
 const path = require('path');
+const http = require('http');
+const https = require('https');
 const readline = require('readline');
 const { readSandboxGlobal } = require('./vm_sandbox_helper');
 const { loadCore } = require('../core/load_core');
@@ -40,13 +43,12 @@ function loadPortfolioOsEngineContext(rootDir) {
   return sandbox;
 }
 
-function loadSnapshotState(sandbox, snapshotPath) {
+function _normalizeSnapshotObject(sandbox, raw, sourceLabel) {
   const engineCfg = readSandboxGlobal(sandbox, 'CONFIG');
-  if (snapshotPath && fs.existsSync(snapshotPath)) {
-    const raw = JSON.parse(fs.readFileSync(snapshotPath, 'utf8'));
-    const snap = raw.snapshot || raw;
-    const rawAccounts = Array.isArray(snap.accounts) ? snap.accounts : [];
-    const accounts = rawAccounts.map(r => Array.isArray(r) ? ({
+  const snap = raw.snapshot || raw;
+  const rawAccounts = Array.isArray(snap.accounts) ? snap.accounts : [];
+  const accounts = rawAccounts.map(r => {
+    const obj = Array.isArray(r) ? ({
       accountId: String(r[0] || ''),
       accountName: String(r[1] || ''),
       custodian: String(r[2] || ''),
@@ -61,47 +63,68 @@ function loadSnapshotState(sandbox, snapshotPath) {
       history30dLogged: Boolean(r[11]),
       fractionalSupported: Boolean(r[12]),
       phase0Cleared: Boolean(r[7]) && Boolean(r[8]) && Boolean(r[9]) && Boolean(r[10]) && Boolean(r[11])
-    }) : r);
-    const rawLots = Array.isArray(snap.holdingsLots) ? snap.holdingsLots : (Array.isArray(snap.lots) ? snap.lots : []);
-    const lots = rawLots.map(r => Array.isArray(r) ? ({
-      lotId: String(r[0] || ''),
-      accountId: String(r[1] || ''),
-      taxBucket: String(r[2] || 'Taxable'),
-      ticker: String(r[3] || ''),
-      slotId: String(r[4] || ''),
-      shares: parseFloat(r[5]) || 0,
-      price: parseFloat(r[6]) || 0,
-      marketValue: parseFloat(r[7]) || 0,
-      costBasis: parseFloat(r[8]) || 0,
-      acquisitionDate: String(r[10] || '').slice(0, 10),
-      daysHeld: parseFloat(r[11]) || 400,
-      glDollar: parseFloat(r[13]) || 0,
-      unrealizedPct: parseFloat(r[14]) || 0,
-      reconciliationStatus: String(r[18] || 'VERIFIED')
-    }) : r);
-    const rawTxns = Array.isArray(snap.transactions) ? snap.transactions : (Array.isArray(snap.tx61d) ? snap.tx61d : []);
-    const txns = rawTxns.map(r => Array.isArray(r) ? ({
-      txnId: String(r[0] || ''),
-      tradeDate: String(r[1] || '').slice(0, 10),
-      accountId: String(r[2] || ''),
-      taxBucket: String(r[3] || ''),
-      type: String(r[4] || ''),
-      ticker: String(r[5] || ''),
-      amount: parseFloat(r[7]) || 0,
-      daysSinceTrade: parseFloat(r[8]) || 0
-    }) : r);
-    return {
-      source: path.basename(snapshotPath),
-      accounts,
-      holdings: lots,
-      txns,
-      policyParams: snap.policyParams || {},
-      prices: engineCfg.REFERENCE_PRICES
-    };
+    }) : Object.assign({}, r);
+    delete obj.simpleFinAccountId;
+    return obj;
+  });
+  const rawLots = Array.isArray(snap.holdingsLots) ? snap.holdingsLots : (Array.isArray(snap.lots) ? snap.lots : []);
+  const lots = rawLots.map(r => Array.isArray(r) ? ({
+    lotId: String(r[0] || ''),
+    accountId: String(r[1] || ''),
+    taxBucket: String(r[2] || 'Taxable'),
+    ticker: String(r[3] || ''),
+    slotId: String(r[4] || ''),
+    shares: parseFloat(r[5]) || 0,
+    price: parseFloat(r[6]) || 0,
+    marketValue: parseFloat(r[7]) || 0,
+    costBasis: parseFloat(r[8]) || 0,
+    costBasisPerShare: parseFloat(r[9]) || ((parseFloat(r[5]) || 0) > 0 ? (parseFloat(r[8]) || 0) / parseFloat(r[5]) : 0),
+    acquisitionDate: String(r[10] || '').slice(0, 10),
+    daysHeld: parseFloat(r[11]) || 400,
+    holdingPeriod: String(r[12] || ((parseFloat(r[11]) || 400) >= 366 ? 'Long-Term' : 'Short-Term')),
+    glDollar: parseFloat(r[13]) || 0,
+    unrealizedPct: parseFloat(r[14]) || 0,
+    reconciliationStatus: String(r[18] || 'VERIFIED')
+  }) : r);
+  const rawTxns = Array.isArray(snap.transactions) ? snap.transactions : (Array.isArray(snap.tx61d) ? snap.tx61d : []);
+  const txns = rawTxns.map(r => Array.isArray(r) ? ({
+    txnId: String(r[0] || ''),
+    tradeDate: String(r[1] || '').slice(0, 10),
+    accountId: String(r[2] || ''),
+    taxBucket: String(r[3] || ''),
+    type: String(r[4] || ''),
+    ticker: String(r[5] || ''),
+    amount: parseFloat(r[7]) || 0,
+    daysSinceTrade: parseFloat(r[8]) || 0,
+    shares: parseFloat(r[11]) || 0,
+    realizedGL: r[12] !== undefined && r[12] !== '' ? parseFloat(r[12]) : undefined
+  }) : r);
+  const cleanState = {
+    source: sourceLabel,
+    householdConfig: snap.householdConfig || null,
+    accounts,
+    holdings: lots,
+    txns,
+    policyParams: snap.policyParams || {},
+    prices: snap.prices || engineCfg.REFERENCE_PRICES
+  };
+  return typeof sandbox.maskUnredactedOperationalDeep === 'function'
+    ? sandbox.maskUnredactedOperationalDeep(cleanState)
+    : cleanState;
+}
+
+function loadSnapshotState(sandbox, snapshotPath, preloadedSnap) {
+  if (preloadedSnap && typeof preloadedSnap === 'object') {
+    return _normalizeSnapshotObject(sandbox, preloadedSnap, 'LIVE_WEB_APP');
+  }
+  if (snapshotPath && fs.existsSync(snapshotPath)) {
+    const raw = JSON.parse(fs.readFileSync(snapshotPath, 'utf8'));
+    return _normalizeSnapshotObject(sandbox, raw, path.basename(snapshotPath));
   }
   const demo = sandbox.buildSyntheticDemoHouseholdFixture();
   return {
     source: 'SYNTHETIC_DEMO_HOUSEHOLD_V1',
+    householdConfig: demo.householdConfig || null,
     accounts: demo.accounts,
     holdings: demo.lots,
     txns: demo.txns,
@@ -114,7 +137,9 @@ function createPortfolioOsMcpHandler(opts) {
   const o = opts || {};
   const rootDir = o.rootDir || path.resolve(__dirname, '..');
   const sandbox = o.sandbox || loadPortfolioOsEngineContext(rootDir);
-  const state = o.state || loadSnapshotState(sandbox, o.snapshotPath);
+  const state = o.state || loadSnapshotState(sandbox, o.snapshotPath, o.preloadedSnap);
+  const reqPriv = String(o.privacyMode || 'FULL_HOUSEHOLD').trim().toUpperCase();
+  const privacyMode = reqPriv === 'CLIFF_PRESERVING' ? 'CLIFF_PRESERVING' : 'FULL_HOUSEHOLD';
 
   const tools = [
     {
@@ -293,6 +318,18 @@ function createPortfolioOsMcpHandler(opts) {
           otherRetirementOrdIncomeUsd: { type: 'number', description: 'Other ordinary income ($) during SS window' },
           positionValueUsd: { type: 'number', description: 'Concentrated stock market value ($)' },
           horizonYears: { type: 'number', description: 'Unwind horizon years (default 5)' }
+        }
+      }
+    },
+    {
+      name: 'pos_get_full_household_context_and_lots',
+      description: 'Return full unredacted household profile, all accounts, precomputed deterministic order tickets & tax/rebalance digest, plus filterable tax lots & 61d transactions (credentials/SSNs stripped).',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          asOfDate: { type: 'string', description: 'Optional ISO date YYYY-MM-DD' },
+          accountId: { type: 'string', description: 'Optional accountId filter for detailed lots' },
+          ticker: { type: 'string', description: 'Optional ticker filter for detailed lots' }
         }
       }
     }
@@ -525,12 +562,52 @@ function createPortfolioOsMcpHandler(opts) {
         policyParams: state.policyParams
       });
       result = { source: state.source, taxableRebalance, ssOptimizer, concentratedUnwind };
+    } else if (name === 'pos_get_full_household_context_and_lots') {
+      const pack = sandbox.buildAiCopilotPromptPack({
+        mode: 'NEXT_STEPS',
+        privacyMode,
+        asOfDate: a.asOfDate,
+        accounts: state.accounts,
+        holdings: state.holdings,
+        txns: state.txns,
+        prices: state.prices,
+        policyParams: state.policyParams,
+        householdConfig: state.householdConfig || undefined,
+        skipAutoRecon: true,
+        skipSpecIdCheck: true
+      });
+      const acctF = a.accountId ? String(a.accountId).toUpperCase() : '';
+      const tkrF = a.ticker ? String(a.ticker).toUpperCase() : '';
+      const filteredLots = (state.holdings || []).filter(h => {
+        if (!h) return false;
+        if (acctF && String(h.accountId || '').toUpperCase() !== acctF) return false;
+        if (tkrF && String(h.ticker || '').toUpperCase() !== tkrF) return false;
+        return true;
+      });
+      result = {
+        source: state.source,
+        privacyMode,
+        contextPayload: pack.contextPayload,
+        filteredLotCount: filteredLots.length,
+        filteredLots: (acctF || tkrF) ? filteredLots : undefined
+      };
     } else {
       throw new Error(`Unknown MCP tool: ${name}`);
     }
 
-    const scrubbedResult = typeof sandbox.scrubStringsDeep === 'function' ? sandbox.scrubStringsDeep(result) : result;
-    const txt = JSON.stringify(scrubbedResult, null, 2);
+    let cleanedResult;
+    if (privacyMode === 'FULL_HOUSEHOLD') {
+      cleanedResult = typeof sandbox.maskUnredactedOperationalDeep === 'function' ? sandbox.maskUnredactedOperationalDeep(result) : result;
+      const txt = JSON.stringify(cleanedResult, null, 2);
+      const sec = typeof sandbox.scanForHardSecrets === 'function' ? sandbox.scanForHardSecrets(txt) : { clean: true };
+      if (!sec.clean) {
+        throw new Error('Hard-secret gate blocked MCP tool response.');
+      }
+      return { content: [{ type: 'text', text: txt }] };
+    }
+
+    cleanedResult = typeof sandbox.scrubStringsDeep === 'function' ? sandbox.scrubStringsDeep(result) : result;
+    const txt = JSON.stringify(cleanedResult, null, 2);
     const pii = sandbox.scanForPiiLeaks(txt);
     const sfx = sandbox.scanForNonSyntheticAccountSuffixes(txt);
     if (!pii.clean || !sfx.clean) {
@@ -568,22 +645,70 @@ function createPortfolioOsMcpHandler(opts) {
   };
 }
 
-if (require.main === module) {
-  const idx = process.argv.indexOf('--snapshot');
-  const snapshotPath = idx >= 0 && process.argv[idx + 1] ? path.resolve(process.argv[idx + 1]) : '';
-  const handleMessage = createPortfolioOsMcpHandler({ snapshotPath });
-  const rl = readline.createInterface({ input: process.stdin, terminal: false });
-  rl.on('line', (line) => {
-    const trimmed = String(line || '').trim();
-    if (!trimmed) return;
-    let resp = null;
-    try {
-      resp = handleMessage(JSON.parse(trimmed));
-    } catch (e) {
-      resp = { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } };
-    }
-    if (resp) process.stdout.write(JSON.stringify(resp) + '\n');
+function fetchLiveSnapshotJson(urlStr, hopsLeft) {
+  const maxHops = hopsLeft === undefined ? 5 : hopsLeft;
+  return new Promise((resolve, reject) => {
+    const client = urlStr.startsWith('http://') ? http : https;
+    client.get(urlStr, (res) => {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && maxHops > 0) {
+        res.resume();
+        resolve(fetchLiveSnapshotJson(res.headers.location, maxHops - 1));
+        return;
+      }
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        res.resume();
+        reject(new Error(`HTTP ${res.statusCode}`));
+        return;
+      }
+      let raw = '';
+      res.setEncoding('utf8');
+      res.on('data', chunk => { raw += chunk; });
+      res.on('end', () => {
+        try {
+          resolve(JSON.parse(raw));
+        } catch (e) {
+          reject(e);
+        }
+      });
+    }).on('error', reject);
   });
+}
+
+if (require.main === module) {
+  (async () => {
+    const snapIdx = process.argv.indexOf('--snapshot');
+    const snapshotPath = snapIdx >= 0 && process.argv[snapIdx + 1] ? path.resolve(process.argv[snapIdx + 1]) : '';
+    const liveIdx = process.argv.indexOf('--live-url');
+    const rawLiveUrl = (liveIdx >= 0 && process.argv[liveIdx + 1]) ? process.argv[liveIdx + 1] : (process.env.POS_MCP_LIVE_URL || '');
+    const privIdx = process.argv.indexOf('--privacy');
+    const privacyMode = (privIdx >= 0 && String(process.argv[privIdx + 1] || '').toLowerCase() === 'zero-pii') ? 'CLIFF_PRESERVING' : 'FULL_HOUSEHOLD';
+
+    let preloadedSnap = null;
+    if (rawLiveUrl) {
+      const sep = rawLiveUrl.includes('?') ? '&' : '?';
+      const tok = process.env.POS_MCP_TOKEN ? `&token=${encodeURIComponent(process.env.POS_MCP_TOKEN)}` : '';
+      const privParam = privacyMode === 'CLIFF_PRESERVING' ? '&privacy=zero-pii' : '';
+      try {
+        preloadedSnap = await fetchLiveSnapshotJson(`${rawLiveUrl}${sep}format=mcp_json${tok}${privParam}`);
+      } catch (e) {
+        preloadedSnap = null;
+      }
+    }
+
+    const handleMessage = createPortfolioOsMcpHandler({ snapshotPath, preloadedSnap, privacyMode });
+    const rl = readline.createInterface({ input: process.stdin, terminal: false });
+    rl.on('line', (line) => {
+      const trimmed = String(line || '').trim();
+      if (!trimmed) return;
+      let resp = null;
+      try {
+        resp = handleMessage(JSON.parse(trimmed));
+      } catch (e) {
+        resp = { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } };
+      }
+      if (resp) process.stdout.write(JSON.stringify(resp) + '\n');
+    });
+  })();
 }
 
 module.exports = { createPortfolioOsMcpHandler, loadPortfolioOsEngineContext, loadSnapshotState };

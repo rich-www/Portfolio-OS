@@ -1,4 +1,4 @@
-# Portfolio Operating System (`v3.13.5` | Schema `v3` | `IPS v1.4.8`)
+# Portfolio Operating System (`v3.14.0` | Schema `v3` | `IPS v1.4.8`)
 ## Quick Start & Setup Reference for Google Sheets
 
 > **Full Step-by-Step Documentation Suite:**
@@ -6,6 +6,7 @@
 > * **[01 — Getting Started & Setup Guide](../docs/01_Getting_Started_&_Setup_Guide.md)**
 > * **[02 — Operator Playbook & Cadence SOPs](../docs/02_Operator_Playbook_&_SOPs.md)**
 > * **[03 — Open-Source Release & Privacy Guide](../docs/03_Open_Source_Release_&_Privacy_Guide.md)**
+> * **[04 — AI Copilot & Local MCP Bridge Guide](../docs/04_AI_Copilot_&_MCP_Guide.md)**
 > * **[05 — Switching from Betterment or Wealthfront](../docs/05_Switching_From_Betterment_or_Wealthfront.md)**
 
 Follow these steps to bootstrap a new Portfolio Operating System workbook (10 structured tabs, with optional Simple 3-Tab View) or safely upgrade an existing live workbook.
@@ -49,11 +50,12 @@ Follow these steps to bootstrap a new Portfolio Operating System workbook (10 st
 1. Switch back to your Google Sheet tab and refresh (`F5`).
 2. In the top menu bar, you will see **`Portfolio OS`**:
    * **`▶ Do my routine`** — Calm 1-step-at-a-time Guided Routine sidebar with beginner brokerage click-by-click order cards and `"Take me there"` jumps.
-   * **`⚡ Today`** — Single surface for today's to-dos: `Wave plan` vs `Other cash & dividends`, Paste-CSV drawer, 35d dividend radar, preview-only lump-sum comparator & AI prompt builder.
+   * **`⚡ Today`** — Single surface for today's to-dos: embedded 4-provider AI Copilot (`Ask AI` + quick chips + `[✓ Confirm & Apply]` + 1-click Full Prompt Copy), `Wave plan` vs `Other cash & dividends`, & Paste-CSV drawer.
+   * **`🤖 AI Copilot (full view)`** — Spacious modal workspace for deep tax/retirement planning, Claude Project / Gemini Gem bundle copy, and Live MCP Snapshot export.
    * **`Get today's wave orders`** — Generates/refreshes Tab 09 wave order tickets and settled fill recap.
-   * **`📅 Calendar & deadlines`** — **`Send weekly check-in email now`**, **`Export deadlines calendar (.ics)`**, **`Preview mobile check-in page`**, **`Year-end tax & Solo 401(k) checklist`**, **`Backdoor Roth & Q4 estimated-tax guard`**, **`Preview / email monthly statement`**, and **`Email wave briefing now`**.
-   * **`⚙️ Settings & help`** — **`Guided portfolio setup wizard`**, **`Switch Simple / Expert view (3 vs 10 tabs)`**, **`Check HSA, IRA & 401(k) contribution eligibility`**, **`Switching from Betterment / Wealthfront helper`**, **`Plain-English investing glossary`**, **`AI Copilot & Claude/Gemini project pack`**, **`Confirm brokerage SpecID settings`**, **`System health, reconciliation & backup`**, **`Successor runbook & SAFE_MODE`**, **`Install scheduled sync & email triggers`**, and **`Upgrade layouts safely (keeps lots)`**.
-   * **`All tools (advanced)`** — Granular contribution, TLH, 1099-B/CPA tax pack, SimpleFIN sync, CSV import, synthetic demo, public template sanitization, **`Run core acceptance suite (T1-T203)`**, and **`Run ingestion acceptance tests (I-1 to I-12)`** (never run `Build / reset workbook structure` after live lots are loaded).
+   * **`🔄 Sync & CSVs`** — **`Sync brokerage balances now`**, **`Import dropped brokerage lot CSVs`**, **`Verify taxable share totals`**, and **`Discover SimpleFIN account IDs`**.
+   * **`⚙️ Settings & help`** — **`AI Copilot, API keys & household profile`**, **`Guided portfolio setup wizard`**, **`Switch Simple / Expert view (3 vs 10 tabs)`**, **`Confirm brokerage SpecID settings`**, **`System health, reconciliation & backup`**, **`Install scheduled sync & email triggers`**, **`Upgrade layouts safely (keeps lots)`**, and **`Plain-English investing glossary`**.
+   * **`All tools (advanced)`** — **`Manual fallback & tax tools`** (`Get my buy orders`, `Record a sale's gain/loss`, `Annual 1099-B & CPA tax pack`, `Send weekly check-in email now`, `.ics`, `SAFE_MODE`) plus **`Developer, templates & QA`** (`Backup accounts to private ScriptProperties`, `Load 5-min synthetic demo household`, `Sanitize copy as public template`, **`Run core acceptance suite (T1-T213)`**, **`Run ingestion acceptance tests (I-1 to I-12)`**; never run `Build / reset workbook structure` after live lots are loaded).
 
 ---
 
@@ -71,7 +73,7 @@ Use this checklist whenever you add a new bank/brokerage account to SimpleFIN Br
 
 #### A. Retrieving SimpleFIN Account IDs (`ACT-...`)
 SimpleFIN's web portal only shows institution connections—it does **not** display `ACT-...` UUIDs in the UI. Retrieve them directly from your workbook:
-1. In Google Sheets, click **`Portfolio OS` -> `All tools (advanced)` -> `Sync, CSVs & Backups` -> `Discover SimpleFIN account IDs`**.
+1. In Google Sheets, click **`Portfolio OS` -> `🔄 Sync & CSVs` -> `Discover SimpleFIN account IDs`**.
 2. A modal dialog displays every institution, account name, current balance, `ACT-...` ID, and its `02_Accounts_Master` match status (auto-backfilling blank matches by Custodian + last-4 digits).
 3. **Optional PowerShell Check (Outside Google Sheets):**
    ```powershell

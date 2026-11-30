@@ -25,80 +25,44 @@ function getPortfolioOsMenuSpec(options) {
     }
   }
 
-  const hasSolo401k = opts.hasSolo401k !== undefined ? Boolean(opts.hasSolo401k) : true;
-  const calendarDeadlinesItems = [
-    { label: lbl('SEND_WEEKLY_CHECKIN', 'Send weekly check-in email now'), handler: 'menuSendWeeklyCheckInNow' },
-    { label: lbl('EXPORT_CALENDAR_ICS', 'Export deadlines calendar (.ics)'), handler: 'menuExportDeadlinesCalendarIcs' },
-    { label: lbl('MOBILE_CHECKIN_PREVIEW', 'Preview mobile check-in page'), handler: 'menuPreviewMobileCheckInPage' },
-    { label: hasSolo401k ? lbl('YEAR_END_CHECKLIST', 'Year-end tax & Solo 401(k) checklist') : 'Year-end tax & retirement checklist', handler: 'menuOpenDecemberTaxChecklist' },
-    { label: lbl('BACKDOOR_ROTH_EST_TAX', 'Backdoor Roth & Q4 estimated-tax guard'), handler: 'menuOpenBackdoorRothAndEstTaxModal' },
-    { label: lbl('MONTHLY_STATEMENT', 'Preview / email monthly statement'), handler: 'menuOpenMonthlyExecutiveStatement' },
-    { label: lbl('EMAIL_WAVE_BRIEFING', 'Email wave briefing now'), handler: 'menuSendStagedWaveEmailNow' }
+  const syncCsvItems = [
+    { label: lbl('SYNC_SIMPLEFIN', 'Sync brokerage balances now'), handler: 'menuSyncSimpleFinNow' },
+    { label: lbl('PROCESS_LOT_CSVS', 'Import dropped brokerage lot CSVs'), handler: 'menuProcessLotDrops' },
+    { label: lbl('VERIFY_SHARE_INTEGRITY', 'Verify taxable share totals'), handler: 'menuVerifyTaxableShareIntegrity' },
+    { label: lbl('DISCOVER_SIMPLEFIN', 'Discover SimpleFIN account IDs'), handler: 'menuListSimpleFinAccounts' }
   ];
 
   const settingsHelpItems = [
+    { label: lbl('AI_SETTINGS_PROFILE', 'AI Copilot, API keys & household profile'), handler: 'menuOpenAiSettingsAndProfileModal' },
     { label: lbl('GUIDED_SETUP_WIZARD', 'Guided portfolio setup wizard'), handler: 'menuOpenArchetypeSetupWizard' },
     { label: lbl('TOGGLE_SIMPLE_VIEW', 'Switch Simple / Expert view (3 vs 10 tabs)'), handler: 'menuToggleSimpleAdvancedTabs' },
-    { label: lbl('CONTRIB_ELIGIBILITY_CHECK', 'Check HSA, IRA & 401(k) contribution eligibility'), handler: 'menuOpenContributionEligibilityModal' },
-    { label: lbl('ROBO_MIGRATION_HELPER', 'Switching from Betterment / Wealthfront helper'), handler: 'menuOpenRoboMigrationHelper' },
-    { label: lbl('OPEN_GLOSSARY', 'Plain-English investing glossary'), handler: 'menuOpenPlainEnglishGlossary' },
-    { label: lbl('AI_COPILOT_PACK', 'AI Copilot & Claude/Gemini project pack'), handler: 'menuOpenAiCopilotModal' },
     { label: lbl('CONFIRM_SPECID', 'Confirm brokerage SpecID settings'), handler: 'menuConfirmSpecIdAudit' },
     { label: lbl('HEALTH_AND_BACKUP', 'System health, reconciliation & backup'), handler: 'menuOpenHealthReconAndBackup' },
-    { label: lbl('CONTINUITY_SAFE_MODE', 'Successor runbook & SAFE_MODE'), handler: 'menuOpenContinuityRunbook' },
     { label: lbl('INSTALL_TRIGGERS', 'Install scheduled sync & email triggers'), handler: 'menuInstallIngestionTriggers' },
-    { label: lbl('UPGRADE_LAYOUTS_SAFE', 'Upgrade layouts safely (keeps lots)'), handler: 'menuUpgradeLayoutsSafe' }
+    { label: lbl('UPGRADE_LAYOUTS_SAFE', 'Upgrade layouts safely (keeps lots)'), handler: 'menuUpgradeLayoutsSafe' },
+    { label: lbl('OPEN_GLOSSARY', 'Plain-English investing glossary'), handler: 'menuOpenPlainEnglishGlossary' }
   ];
 
   const advancedGroups = [
     {
-      title: 'Money In & Rebalancing',
+      title: 'Manual fallback & tax tools',
       items: [
-        { label: lbl('RECORD_DEPOSIT', 'Record a deposit'), handler: 'menuGenerateMonthlyOrders' },
         { label: lbl('GET_BUY_ORDERS', 'Get my buy orders'), handler: 'menuOpenUnifiedInflowQueue' },
-        { label: lbl('CLEAR_BUY_ORDERS', 'Clear buy order list'), handler: 'clearMonthlyOrders' },
-        { label: lbl('CHECK_REBALANCE', 'Check portfolio balance & tax-free swaps'), handler: 'menuRunRebalanceCheck' },
-        { label: lbl('MANAGE_DEPLOYMENT_PLANS', 'Manage multi-tranche deployment plans'), handler: 'menuManageDeploymentPlans' },
-        { label: lbl('EMPLOYER_401K_ADVISOR', 'Employer 401(k) counter-tilt advisor'), handler: 'menuOpenEmployer401kCounterTilt' },
-        ...(showFeat22Preview ? [{ label: lbl('TAXABLE_REBALANCE_SOLVER', 'Tax-budgeted Taxable rebalance solver'), handler: 'menuOpenTaxBudgetedRebalanceSolver' }] : [])
-      ]
-    },
-    {
-      title: 'Tax-Loss Harvesting, Tax & Lifecycle',
-      items: [
-        { label: lbl('CHECK_TLH', 'Check tax-loss harvesting'), handler: 'menuScanWashSales' },
-        { label: lbl('ATTEST_OUTSIDE_WASH', 'Confirm outside-account 30d wash check'), handler: 'menuConfirmOutsideWashAttestation' },
         { label: lbl('RECONCILE_SALE', "Record a sale's gain/loss"), handler: 'menuReconcileUnreconciledSale' },
         { label: lbl('RECONCILE_1099B', 'Annual 1099-B & CPA tax pack'), handler: 'menuOpen1099BTaxPack' },
-        { label: lbl('LIFECYCLE_DAF_RMD', 'Charitable DAF, RMD/QCD & § 1014 suite'), handler: 'menuOpenLifecycleAndCharitableSuite' },
-        { label: lbl('ROTH_GLIDEPATH', 'Multi-year Roth & RMD glidepath'), handler: 'menuOpenMultiYearRothGlidepath' },
-        { label: lbl('STRESS_GUARDRAILS', 'Crisis stress test & spending guardrails'), handler: 'menuOpenStressAndGuardrailsSimulator' },
-        { label: lbl('ESTATE_BENEFICIARY_AUDIT', 'Estate & beneficiary readiness audit'), handler: 'menuOpenEstateBeneficiaryAudit' },
-        { label: lbl('HSA_RECEIPT_LEDGER', 'HSA receipt reserve ledger'), handler: 'menuOpenHsaReceiptLedger' },
-        { label: lbl('SURVIVOR_AND_SS_OPTIMIZER', 'Survivor stress & Social Security optimizer'), handler: 'menuOpenSurvivorAndSsOptimizer' },
-        { label: lbl('CONCENTRATED_UNWIND_PLANNER', 'Concentrated position unwind planner'), handler: 'menuOpenConcentratedUnwindPlanner' }
+        { label: lbl('SEND_WEEKLY_CHECKIN', 'Send weekly check-in email now'), handler: 'menuSendWeeklyCheckInNow' },
+        { label: lbl('EXPORT_CALENDAR_ICS', 'Export deadlines calendar (.ics)'), handler: 'menuExportDeadlinesCalendarIcs' },
+        { label: lbl('CONTINUITY_SAFE_MODE', 'Successor runbook & SAFE_MODE'), handler: 'menuOpenContinuityRunbook' },
+        ...(showFeat22Preview ? [{ label: lbl('TAXABLE_REBALANCE_SOLVER', 'Tax-budgeted taxable rebalance solver'), handler: 'menuOpenTaxBudgetedRebalanceSolver' }] : [])
       ]
     },
     {
-      title: 'Sync, CSVs & Backups',
+      title: 'Developer, templates & QA',
       items: [
-        { label: lbl('SYNC_SIMPLEFIN', 'Sync brokerage balances now'), handler: 'menuSyncSimpleFinNow' },
-        { label: lbl('PROCESS_LOT_CSVS', 'Import dropped brokerage lot CSVs'), handler: 'menuProcessLotDrops' },
-        { label: lbl('VERIFY_SHARE_INTEGRITY', 'Verify taxable share totals'), handler: 'menuVerifyTaxableShareIntegrity' },
-        { label: lbl('FILL_ATTRIBUTION', 'Check order fills & off-plan trades'), handler: 'menuOpenTicketToFillAttribution' },
-        { label: lbl('SAVE_SNAPSHOT', 'Save governance snapshot'), handler: 'menuLogGovernanceSnapshot' },
-        { label: lbl('DISCOVER_SIMPLEFIN', 'Discover SimpleFIN account IDs'), handler: 'menuListSimpleFinAccounts' }
-      ]
-    },
-    {
-      title: 'Developer, Privacy & QA',
-      items: [
-        { label: lbl('EXPORT_DEBUG_BUNDLE', 'Export sanitized debug bundle'), handler: 'menuExportSanitizedDebugBundle' },
         { label: lbl('BACKUP_ACCOUNTS_PROPS', 'Backup accounts to private ScriptProperties'), handler: 'menuSaveLocalHouseholdConfigToProps' },
-        { label: lbl('PREVIEW_UPGRADE_DIFF', 'Preview upgrade impact (shadow diff)'), handler: 'menuPreviewShadowUpgradeDiff' },
         { label: lbl('LOAD_DEMO_HOUSEHOLD', 'Load 5-min synthetic demo household'), handler: 'menuLoadSyntheticDemoHousehold' },
         { label: lbl('SANITIZE_PUBLIC_COPY', 'Sanitize copy as public template'), handler: 'menuSanitizeCopyAsPublicTemplate' },
-        { label: lbl('RUN_CORE_TESTS', 'Run core acceptance suite (T1-T203)'), handler: 'menuRunAcceptanceTests' },
+        { label: lbl('RUN_CORE_TESTS', 'Run core acceptance suite (T1-T213)'), handler: 'menuRunAcceptanceTests' },
         { label: lbl('RUN_INGESTION_TESTS', 'Run ingestion acceptance tests (I-1 to I-12)'), handler: 'menuRunIngestionTests' },
         { label: lbl('BUILD_RESET_WORKBOOK', 'Build / reset workbook structure'), handler: 'buildWorkbookStructure' }
       ]
@@ -109,10 +73,11 @@ function getPortfolioOsMenuSpec(options) {
     topLevelActions: [
       { label: lbl('DO_MY_ROUTINE', '▶ Do my routine'), handler: 'menuDoMyRoutine' },
       { label: lbl('COCKPIT', '⚡ Today'), handler: 'menuOpenActionCockpit' },
+      { label: lbl('AI_COPILOT_WORKSPACE', '🤖 AI Copilot (full view)'), handler: 'menuOpenAiCopilotWorkspace' },
       { label: lbl('GET_WAVE_ORDERS', "Get today's wave orders"), handler: 'menuGenerateStagedWaveTickets' }
     ],
     topLevelSubmenus: [
-      { label: lbl('CALENDAR_DEADLINES', '📅 Calendar & deadlines'), items: calendarDeadlinesItems },
+      { label: lbl('SYNC_AND_CSVS_MENU', '🔄 Sync & CSVs'), items: syncCsvItems },
       { label: lbl('SETTINGS_HELP', '⚙️ Settings & help'), items: settingsHelpItems }
     ],
     advancedMenuLabel: lbl('ALL_TOOLS_ADVANCED', 'All tools (advanced)'),
@@ -1126,33 +1091,82 @@ function buildActionCockpitHtml(params) {
     ? `<div style="background:#f4cccc; color:#990000; padding:8px; border-radius:4px; font-size:11.5px; margin-bottom:10px; font-weight:bold;">🚨 ${esc(wrongLot.summary)}</div>`
     : '';
 
+  const aiSettings = typeof resolveAiCopilotSettings === 'function'
+    ? resolveAiCopilotSettings({ propsStore: p.props })
+    : { provider: 'ANTHROPIC', providerLabel: 'Anthropic Claude', model: 'claude-sonnet-4-5', privacyMode: 'FULL_HOUSEHOLD', hasActiveApiKey: false };
+  const quickPrompts = typeof getContextAwareQuickPrompts === 'function'
+    ? getContextAwareQuickPrompts({ conductor, queue, pendingSalesCount: pendingTaxableSales30d.length, isPhase4Active: effectivePhase4Active, asOfDate: p.asOfDate })
+    : [{ label: "Explain today's step", question: "Explain what Portfolio OS is asking me to do today and whether I should trade or wait." }];
+  const chatHistory = typeof getAiCopilotChatHistory === 'function'
+    ? getAiCopilotChatHistory({ propsStore: p.props }).slice(-4)
+    : [];
+  const quickChipsHtml = quickPrompts.map((qp, idx) =>
+    `<button type="button" onclick="askAiChip(${idx})" data-q="${esc(qp.question)}" id="aiChip_${idx}" style="font-size:10.5px; padding:3px 7px; background:#e0e7ff; color:#1e3a8a; border:1px solid #c7d2fe; border-radius:12px; cursor:pointer; font-weight:500;">${esc(qp.label)}</button>`
+  ).join('');
+  const chatThreadHtml = chatHistory.length > 0
+    ? chatHistory.map(turn => `
+        <div style="margin-bottom:6px;">
+          <div style="font-size:10.5px; background:#eff6ff; border-radius:4px; padding:4px 6px; color:#1e3a8a; margin-bottom:2px;"><strong>You:</strong> ${esc(turn.user)}</div>
+          <div style="font-size:11px; background:#fff; border:1px solid #e2e8f0; border-radius:4px; padding:5px 7px; color:#0f172a; white-space:pre-wrap;">${esc(turn.assistant)}</div>
+        </div>
+      `).join('')
+    : `<div style="font-size:10.5px; color:#64748b; padding:4px 0;">${aiSettings.hasActiveApiKey ? 'Ask anything about your cash, waves, tax lots, wash sales, or year-end planning.' : 'No API key saved yet — click ⚙️ Settings to connect Claude, Gemini, OpenAI, or Grok, OR click Copy Prompt to paste into your paid web AI chat.'}</div>`;
+  const aiProviderBadge = aiSettings.hasActiveApiKey
+    ? `${aiSettings.providerLabel} • ${aiSettings.model}`
+    : 'External Chat Mode (No API Key Saved)';
+
   const html = `
     <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif; padding:10px; color:#111827; font-size:12px;">
       <div style="background:#1b365d; color:#fff; padding:10px 12px; border-radius:5px; margin-bottom:8px;">
-        <div style="font-size:14px; font-weight:bold;">⚡ Today</div>
-        <div style="font-size:11px; opacity:0.9;">v${esc(CONFIG.VERSION)} &bull; 0.25% Robo Fee Avoided: <strong>${esc(annualFeeAvoidedDisplay)}</strong></div>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+          <div style="font-size:14px; font-weight:bold;">⚡ Today</div>
+          <div style="display:flex; gap:4px;">
+            <button type="button" onclick="openAiWorkspaceModal()" title="Open Full-Screen AI Workspace" style="font-size:10.5px; padding:2px 6px; background:rgba(255,255,255,0.16); color:#fff; border:1px solid rgba(255,255,255,0.28); border-radius:3px; cursor:pointer;">⤢ Full AI</button>
+            <button type="button" onclick="openAiSettingsModal()" title="Configure AI Keys & Household Profile" style="font-size:10.5px; padding:2px 6px; background:rgba(255,255,255,0.16); color:#fff; border:1px solid rgba(255,255,255,0.28); border-radius:3px; cursor:pointer;">⚙️ AI / Profile</button>
+          </div>
+        </div>
+        <div style="font-size:11px; opacity:0.9; margin-top:2px;">v${esc(CONFIG.VERSION)} &bull; 0.25% Robo Fee Avoided: <strong>${esc(annualFeeAvoidedDisplay)}</strong></div>
       </div>
 
       <div style="background:${condBg}; border:1px solid ${condBorder}; border-left:5px solid ${condBorder}; border-radius:4px; padding:8px 10px; margin-bottom:8px;">
         <div style="font-weight:bold; font-size:12px; color:#111827;">${esc(scrubRawAccountNumbersInText(conductor.headline))}</div>
         <div style="font-size:11px; color:#374151; margin-top:2px;"><strong>Start Here:</strong> ${esc(scrubRawAccountNumbersInText(conductor.whereToGoFirst))} (~${Number(conductor.estimatedMinutes || 0)} min)</div>
         ${condStepsHtml ? `<ol style="margin:5px 0 0 16px; padding:0; font-size:11px; color:#1f2937;">${condStepsHtml}</ol>` : ''}
-        <div style="margin-top:8px; padding-top:7px; border-top:1px dashed #cbd5e1;">
-          <div style="font-size:11px; font-weight:bold; color:#1e3a8a; margin-bottom:4px;">🤖 Unsure? Ask Claude / Gemini / ChatGPT (Zero-PII)</div>
-          <div style="display:flex; gap:4px; flex-wrap:wrap;">
-            <input id="aiQuestionInput" type="text" placeholder="Optional question (e.g. Is this cash part of Wave 2?)..." style="flex:1; min-width:140px; font-size:11px; padding:4px 6px; border:1px solid #cbd5e1; border-radius:3px;" />
-            <button onclick="copyZeroPiiAiPrompt()" style="font-size:11px; font-weight:bold; padding:4px 9px; background:#4338ca; color:#fff; border:none; border-radius:3px; cursor:pointer;">Copy Zero-PII AI Prompt</button>
-          </div>
-          <div id="aiCopyStatus" style="font-size:10.5px; color:#15803d; margin-top:3px; min-height:14px;"></div>
-          <div style="font-size:10px; color:#475569; margin:2px 0 4px 0;">Shares your balances, holdings and recent trades. No names, emails or account numbers. If the AI disagrees with ⚡ Today, follow ⚡ Today.</div>
-          <details id="aiAdvDetails" style="margin-top:2px; font-size:10px; color:#475569;">
-            <summary style="cursor:pointer;">Advanced privacy &amp; prompt preview</summary>
-            <label style="display:inline-flex; align-items:center; gap:4px; margin:4px 0;">
-              <input type="checkbox" id="aiScaleChk" /> Hide my real dollar amounts (scaled)
-            </label>
-            <textarea id="aiOut" rows="4" readonly placeholder="Copied Zero-PII prompt preview appears here..." style="width:100%; box-sizing:border-box; font-size:10px; margin-top:3px; padding:4px;"></textarea>
-          </details>
+      </div>
+
+      <div style="background:#f8fafc; border:1px solid #c7d2fe; border-left:4px solid #4338ca; border-radius:4px; padding:8px 9px; margin-bottom:8px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:4px; margin-bottom:4px;">
+          <div style="font-size:11.5px; font-weight:bold; color:#1e3a8a;">🤖 Portfolio OS AI Copilot</div>
+          <span style="font-size:10px; background:#e0e7ff; color:#3730a3; padding:1px 6px; border-radius:10px;">${esc(aiProviderBadge)}</span>
         </div>
+        <div style="font-size:10px; color:#475569; margin-bottom:5px;">Ask Claude / Gemini / ChatGPT with your live deterministic engines.</div>
+        <div style="display:flex; gap:4px; flex-wrap:wrap; margin-bottom:6px;">${quickChipsHtml}</div>
+        <div id="aiChatThread" style="max-height:210px; overflow-y:auto; margin-bottom:6px;">${chatThreadHtml}</div>
+        <div id="aiProposedActions" style="margin-bottom:5px;"></div>
+        <div style="display:flex; gap:4px; flex-wrap:wrap;">
+          <input id="aiQuestionInput" type="text" placeholder="Ask about waves, orders, taxes, or paste CSV..." style="flex:1; min-width:140px; font-size:11px; padding:4px 6px; border:1px solid #cbd5e1; border-radius:3px;" onkeydown="if(event.key==='Enter'){sendAiCopilotQuestion();}" />
+          <button type="button" onclick="sendAiCopilotQuestion()" style="font-size:11px; font-weight:bold; padding:4px 9px; background:#4338ca; color:#fff; border:none; border-radius:3px; cursor:pointer;">Ask AI</button>
+        </div>
+        <div style="display:flex; gap:4px; margin-top:4px; flex-wrap:wrap;">
+          <button type="button" onclick="copyAiContextPrompt()" style="flex:1; font-size:10.5px; padding:3px 7px; background:#334155; color:#fff; border:none; border-radius:3px; cursor:pointer;">📋 Copy Full Prompt (Claude / ChatGPT / Gemini)</button>
+          <button type="button" onclick="clearAiChat()" style="font-size:10.5px; padding:3px 7px; background:#e2e8f0; color:#334155; border:none; border-radius:3px; cursor:pointer;">Clear</button>
+        </div>
+        <div id="aiCopyStatus" style="font-size:10.5px; color:#15803d; margin-top:3px; min-height:14px;"></div>
+        <div style="font-size:10px; color:#475569; margin:2px 0 4px 0;">If the AI disagrees with ⚡ Today, follow ⚡ Today. Shares unredacted portfolio details unless anonymized below; API keys &amp; SSNs are always stripped.</div>
+        <details id="aiAdvDetails" style="margin-top:2px; font-size:10px; color:#475569;">
+          <summary style="cursor:pointer;">Privacy, prompt preview &amp; external MCP pack</summary>
+          <div style="margin:4px 0;">
+            <select id="aiPrivacyMode" style="width:100%; font-size:10.5px; padding:3px; margin-bottom:4px;">
+              <option value="FULL_HOUSEHOLD" ${aiSettings.privacyMode === 'FULL_HOUSEHOLD' ? 'selected' : ''}>Full Household Context (Recommended — strips keys/SSNs)</option>
+              <option value="CLIFF_PRESERVING" ${aiSettings.privacyMode === 'CLIFF_PRESERVING' ? 'selected' : ''}>Anonymized Account IDs (Zero-PII Exact Dollars)</option>
+            </select>
+            <label style="display:inline-flex; align-items:center; gap:4px;">
+              <input type="checkbox" id="aiScaleChk" ${aiSettings.privacyMode === 'HOMOMORPHIC_SCALED' ? 'checked' : ''} /> Hide my real dollar amounts (scaled)
+            </label>
+          </div>
+          <textarea id="aiOut" rows="4" readonly placeholder="Copied prompt preview appears here..." style="width:100%; box-sizing:border-box; font-size:10px; margin-top:3px; padding:4px;"></textarea>
+          <button type="button" onclick="openAiWorkspaceModal()" style="margin-top:4px; font-size:10px; padding:3px 6px; background:#1b365d; color:#fff; border:none; border-radius:3px; cursor:pointer; width:100%;">Open Full AI Workspace, Project Bundle &amp; MCP Setup</button>
+        </details>
       </div>
 
       <div style="background:${badgeBg}; color:${badgeFg}; padding:6px 10px; border-radius:4px; font-weight:bold; margin-bottom:5px; font-size:11px;">
@@ -1187,32 +1201,107 @@ function buildActionCockpitHtml(params) {
         </div>
         <div id="csvOut" style="font-size:10.5px; margin-top:4px; color:#1f2937;"></div>
       </details>
-
-      <details style="margin:8px 0; border:1px solid #e5e7eb; border-radius:4px; padding:6px; background:#f8fafc;">
-        <summary style="font-weight:bold; color:#1b365d; cursor:pointer; font-size:11.5px;">📡 35d Dividend Radar &amp; Residual Dust Sweep</summary>
-        <div style="font-size:10.5px; color:#4b5563; margin:4px 0;">Forecasts ESTIMATED_UPCOMING ETF payouts (zero premature cash claim), clock-safe batching notes &amp; sub-1-share dust sweeps.</div>
-        <button onclick="runDivDustRadar()" style="font-size:11px; padding:3px 8px; background:#0f766e; color:#fff; border:none; border-radius:3px; cursor:pointer; width:100%;">Scan 35d Dividends &amp; Dust Sweep</button>
-        <pre id="radarOut" style="white-space:pre-wrap; font-size:10px; margin-top:4px; color:#1f2937;"></pre>
-      </details>
-
-      <hr style="border:none; border-top:1px solid #e5e7eb; margin:10px 0;" />
-      <div style="font-weight:bold; color:#1b365d; margin-bottom:4px;">2. Where Should New Savings Go First?</div>
-      <div style="display:flex; gap:6px; margin-bottom:6px;">
-        <input id="savAmt" type="number" value="3500" style="width:110px; padding:4px;" />
-        <button onclick="runSavRouter()" style="padding:4px 8px; background:#274e13; color:#fff; border:none; border-radius:3px; cursor:pointer;">Route ACH</button>
-      </div>
-      <div id="savOut" style="font-size:11px; background:#f8fafc; padding:6px; border:1px solid #e5e7eb; border-radius:4px; min-height:24px;">Enter monthly savings &amp; click Route ACH.</div>
-
-      <hr style="border:none; border-top:1px solid #e5e7eb; margin:10px 0;" />
-      <div style="font-weight:bold; color:#1b365d; margin-bottom:4px;">3. Lump-sum: invest now or spread it out? (preview only, nothing is saved)</div>
-      <div style="display:flex; gap:4px; margin-bottom:6px;">
-        <input id="lsAmt" type="number" value="40000" style="width:95px; padding:4px;" />
-        <select id="lsWaves" style="padding:4px;"><option value="3">3 mo</option><option value="4" selected>4 mo</option><option value="6">6 mo</option></select>
-        <button onclick="previewLs()" style="padding:4px 6px; background:#334e68; color:#fff; border:none; border-radius:3px; cursor:pointer;">Compare</button>
-      </div>
-      <div id="lsOut" style="font-size:11px; background:#f8fafc; padding:6px; border:1px solid #e5e7eb; border-radius:4px; min-height:24px;">Compare Deploy Today vs staggered monthly tranches (preview only).</div>
     </div>
     <script>
+      var _proposedActionsCache = [];
+      function _selectedAiPrivacyMode() {
+        var chk = document.getElementById('aiScaleChk');
+        if (chk && chk.checked) return 'HOMOMORPHIC_SCALED';
+        var sel = document.getElementById('aiPrivacyMode');
+        return (sel && sel.value) ? sel.value : 'FULL_HOUSEHOLD';
+      }
+      function _escHtml(s) {
+        return String(s === undefined || s === null ? '' : s)
+          .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      }
+      function askAiChip(idx) {
+        var btn = document.getElementById('aiChip_' + idx);
+        var q = btn ? (btn.getAttribute('data-q') || btn.innerText) : '';
+        var inp = document.getElementById('aiQuestionInput');
+        if (inp) inp.value = q;
+        sendAiCopilotQuestion();
+      }
+      function renderAiTurnResult(res) {
+        var thread = document.getElementById('aiChatThread');
+        var actBox = document.getElementById('aiProposedActions');
+        var stEl = document.getElementById('aiCopyStatus');
+        if (!res) return;
+        if (res.needsApiKey && res.fallbackPromptText) {
+          copyTextWithFallback(res.fallbackPromptText, stEl, 'No API key saved — copied full prompt for Claude/ChatGPT/Gemini!');
+          return;
+        }
+        if (!res.ok) {
+          if (stEl) { stEl.style.color = '#b91c1c'; stEl.innerText = res.error || 'AI Copilot call failed.'; }
+          return;
+        }
+        if (Array.isArray(res.history) && thread) {
+          thread.innerHTML = res.history.slice(-4).map(function(turn) {
+            return '<div style="margin-bottom:6px;">' +
+              '<div style="font-size:10.5px; background:#eff6ff; border-radius:4px; padding:4px 6px; color:#1e3a8a; margin-bottom:2px;"><strong>You:</strong> ' + _escHtml(turn.user) + '</div>' +
+              '<div style="font-size:11px; background:#fff; border:1px solid #e2e8f0; border-radius:4px; padding:5px 7px; color:#0f172a; white-space:pre-wrap;">' + _escHtml(turn.assistant) + '</div>' +
+              '</div>';
+          }).join('');
+          thread.scrollTop = thread.scrollHeight;
+        }
+        _proposedActionsCache = Array.isArray(res.proposedActions) ? res.proposedActions : [];
+        if (actBox) {
+          actBox.innerHTML = _proposedActionsCache.map(function(act, i) {
+            return '<div style="border:1px solid #f59e0b; background:#fffbeb; border-radius:4px; padding:6px; margin-bottom:4px; font-size:10.5px;">' +
+              '<div style="color:#92400e; margin-bottom:4px;">' + _escHtml(act.summary) + '</div>' +
+              '<button type="button" onclick="confirmAiAction(' + i + ')" style="font-size:10.5px; font-weight:bold; padding:3px 8px; background:#15803d; color:#fff; border:none; border-radius:3px; cursor:pointer;">✓ ' + _escHtml(act.buttonLabel || 'Confirm & Apply') + '</button>' +
+              '</div>';
+          }).join('');
+        }
+        if (stEl) {
+          stEl.style.color = '#15803d';
+          var tcCount = Array.isArray(res.toolCallsExecuted) ? res.toolCallsExecuted.length : 0;
+          stEl.innerText = '✓ Answered via ' + (res.model || res.provider) + (tcCount ? (' (' + tcCount + ' live engine checks)') : '');
+        }
+      }
+      function sendAiCopilotQuestion() {
+        var inp = document.getElementById('aiQuestionInput');
+        var stEl = document.getElementById('aiCopyStatus');
+        var q = inp ? (inp.value || '').trim() : '';
+        if (!q) {
+          if (stEl) { stEl.style.color = '#b45309'; stEl.innerText = 'Type a question or click a quick chip above.'; }
+          return;
+        }
+        var pv = _selectedAiPrivacyMode();
+        if (stEl) { stEl.style.color = '#475569'; stEl.innerText = 'Running deterministic tools & asking AI...'; }
+        google.script.run.withSuccessHandler(function(res){
+          renderAiTurnResult(res);
+          if (res && res.ok && inp) inp.value = '';
+        }).withFailureHandler(function(err){
+          if (stEl) { stEl.style.color = '#b91c1c'; stEl.innerText = (err && err.message) || String(err); }
+        }).cockpitRunAiCopilotTurn(q, pv);
+      }
+      function confirmAiAction(idx) {
+        var act = _proposedActionsCache[idx];
+        var stEl = document.getElementById('aiCopyStatus');
+        if (!act) return;
+        if (stEl) { stEl.style.color = '#475569'; stEl.innerText = 'Applying confirmed action to sheet...'; }
+        google.script.run.withSuccessHandler(function(res){
+          if (stEl) {
+            stEl.style.color = (res && res.ok) ? '#15803d' : '#b91c1c';
+            stEl.innerText = (res && (res.summary || res.error)) || 'Action completed.';
+          }
+          if (res && res.ok) {
+            setTimeout(function(){ google.script.run.menuOpenActionCockpit(); }, 700);
+          }
+        }).cockpitConfirmAiAction(JSON.stringify(act));
+      }
+      function clearAiChat() {
+        google.script.run.withSuccessHandler(function(){
+          var thread = document.getElementById('aiChatThread');
+          var actBox = document.getElementById('aiProposedActions');
+          var stEl = document.getElementById('aiCopyStatus');
+          if (thread) thread.innerHTML = '<div style="font-size:10.5px; color:#64748b;">Chat cleared.</div>';
+          if (actBox) actBox.innerHTML = '';
+          if (stEl) stEl.innerText = '';
+        }).cockpitClearAiHistory();
+      }
+      function openAiWorkspaceModal() { google.script.run.menuOpenAiCopilotWorkspace(); }
+      function openAiSettingsModal() { google.script.run.menuOpenAiSettingsAndProfileModal(); }
       function previewBeginnerCard(acct, amt) {
         var box = document.getElementById('beginnerCardOut');
         box.style.display = 'block';
@@ -1270,62 +1359,60 @@ function buildActionCockpitHtml(params) {
           }
         }).cockpitApplyLotCsv(csv, acct, tkr);
       }
-      function runDivDustRadar() {
-        document.getElementById('radarOut').innerText = 'Scanning 35d ETF calendar & account dust...';
-        google.script.run.withSuccessHandler(function(msg){ document.getElementById('radarOut').innerText = msg; }).cockpitPreviewDividendAndDustRadar();
-      }
-      function copyZeroPiiAiPrompt() {
-        var qEl = document.getElementById('aiQuestionInput');
-        var chk = document.getElementById('aiScaleChk');
-        var stEl = document.getElementById('aiCopyStatus');
+      function copyTextWithFallback(txt, stEl, successMsg) {
         var outEl = document.getElementById('aiOut');
         var advEl = document.getElementById('aiAdvDetails');
-        var q = qEl ? (qEl.value || '') : '';
-        var pv = (chk && chk.checked) ? 'HOMOMORPHIC_SCALED' : 'CLIFF_PRESERVING';
-        if (stEl) { stEl.style.color = '#475569'; stEl.innerText = 'Building Zero-PII context...'; }
-        google.script.run.withSuccessHandler(function(txt){
-          if (outEl) outEl.value = txt;
-          var doneUi = function(ok) {
-            if (!stEl) return;
-            if (ok) {
-              stEl.style.color = '#15803d';
-              stEl.innerText = '✓ Copied Zero-PII prompt! Paste (Ctrl+V) into Claude, Gemini, or ChatGPT.';
-            } else {
-              if (advEl) advEl.open = true;
-              if (outEl) { outEl.focus(); outEl.select(); }
-              stEl.style.color = '#b45309';
-              stEl.innerText = 'Prompt selected below — press Ctrl+C to copy.';
-            }
-          };
-          if (navigator && navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(txt).then(function(){ doneUi(true); }, function(){
-              var copied = false;
-              try {
-                var ta = document.createElement('textarea');
-                ta.value = txt;
-                ta.style.position = 'fixed';
-                ta.style.opacity = '0';
-                document.body.appendChild(ta);
-                ta.select();
-                copied = document.execCommand('copy');
-                document.body.removeChild(ta);
-              } catch (e) { copied = false; }
-              doneUi(copied);
-            });
+        if (outEl) outEl.value = txt;
+        var doneUi = function(ok) {
+          if (!stEl) return;
+          if (ok) {
+            stEl.style.color = '#15803d';
+            stEl.innerText = successMsg || '✓ Copied prompt! Paste (Ctrl+V) into Claude, Gemini, or ChatGPT.';
           } else {
+            if (advEl) advEl.open = true;
+            if (outEl) { outEl.focus(); outEl.select(); }
+            stEl.style.color = '#b45309';
+            stEl.innerText = 'Prompt selected below — press Ctrl+C to copy.';
+          }
+        };
+        if (navigator && navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(txt).then(function(){ doneUi(true); }, function(){
             var copied = false;
             try {
-              var ta2 = document.createElement('textarea');
-              ta2.value = txt;
-              ta2.style.position = 'fixed';
-              ta2.style.opacity = '0';
-              document.body.appendChild(ta2);
-              ta2.select();
+              var ta = document.createElement('textarea');
+              ta.value = txt;
+              ta.style.position = 'fixed';
+              ta.style.opacity = '0';
+              document.body.appendChild(ta);
+              ta.select();
               copied = document.execCommand('copy');
-              document.body.removeChild(ta2);
+              document.body.removeChild(ta);
             } catch (e) { copied = false; }
             doneUi(copied);
-          }
+          });
+        } else {
+          var copied2 = false;
+          try {
+            var ta2 = document.createElement('textarea');
+            ta2.value = txt;
+            ta2.style.position = 'fixed';
+            ta2.style.opacity = '0';
+            document.body.appendChild(ta2);
+            ta2.select();
+            copied2 = document.execCommand('copy');
+            document.body.removeChild(ta2);
+          } catch (e) { copied2 = false; }
+          doneUi(copied2);
+        }
+      }
+      function copyAiContextPrompt() {
+        var qEl = document.getElementById('aiQuestionInput');
+        var stEl = document.getElementById('aiCopyStatus');
+        var q = qEl ? (qEl.value || '') : '';
+        var pv = _selectedAiPrivacyMode();
+        if (stEl) { stEl.style.color = '#475569'; stEl.innerText = 'Building portfolio context...'; }
+        google.script.run.withSuccessHandler(function(txt){
+          copyTextWithFallback(txt, stEl, '✓ Copied Full Context Prompt! Paste (Ctrl+V) into Claude, ChatGPT, or Gemini.');
         }).cockpitBuildOneClickAiCoachPrompt(q, pv);
       }
       function parkForWave(acct) {
@@ -1339,25 +1426,17 @@ function buildActionCockpitHtml(params) {
         }).cockpitParkAccountCashForWave(acct);
       }
       function markPlaced(acct, tkr, amt) {
-        google.script.run.withSuccessHandler(function(msg){ document.getElementById('savOut').innerText = msg; }).cockpitMarkOrderPlaced({ accountId: acct, ticker: tkr, estDollars: amt });
-      }
-      function runSavRouter() {
-        var amt = parseFloat(document.getElementById('savAmt').value) || 0;
-        google.script.run.withSuccessHandler(function(res){ document.getElementById('savOut').innerText = res; }).cockpitPreviewPreTransferSavings(amt);
-      }
-      function previewLs() {
-        var amt = parseFloat(document.getElementById('lsAmt').value) || 0;
-        var w = parseInt(document.getElementById('lsWaves').value, 10) || 4;
-        google.script.run.withSuccessHandler(function(res){
-          document.getElementById('lsOut').innerText = res.summary;
-        }).cockpitPreviewLumpSum(amt, w);
+        var box = document.getElementById('ticketOut');
+        if (box) { box.style.display = 'block'; }
+        google.script.run.withSuccessHandler(function(msg){ if (box) box.innerText = msg; }).cockpitMarkOrderPlaced({ accountId: acct, ticker: tkr, estDollars: amt });
       }
     </script>
   `;
 
   const leakScan = typeof scanForPiiLeaks === 'function' ? scanForPiiLeaks(html) : { clean: true };
   const suffixScan = typeof scanForNonSyntheticAccountSuffixes === 'function' ? scanForNonSyntheticAccountSuffixes(html) : { clean: true };
-  return { html, conductor, zeroPiiClean: Boolean(leakScan.clean && suffixScan.clean), summary: `${conductor.state} | Queue $${queue.totalDeployableUsd || 0}` };
+  const secretScan = typeof scanForHardSecrets === 'function' ? scanForHardSecrets(html) : { clean: true };
+  return { html, conductor, zeroPiiClean: Boolean(leakScan.clean && suffixScan.clean && secretScan.clean), summary: `${conductor.state} | Queue $${queue.totalDeployableUsd || 0}` };
 }
 
 function cockpitPreviewInlineTicket(accountId, deployableCash) {
@@ -1396,9 +1475,13 @@ function cockpitGenerateAiPrompt(mode, privacyMode) {
 }
 
 function cockpitBuildOneClickAiCoachPrompt(userQuestion, privacyMode) {
+  const pvUpper = String(privacyMode || 'FULL_HOUSEHOLD').trim().toUpperCase();
+  const normalizedPv = pvUpper === 'HOMOMORPHIC_SCALED'
+    ? 'HOMOMORPHIC_SCALED'
+    : (pvUpper === 'CLIFF_PRESERVING' ? 'CLIFF_PRESERVING' : 'FULL_HOUSEHOLD');
   const res = buildAiCopilotPromptPack({
     mode: 'AUTO_COACH',
-    privacyMode: privacyMode === 'HOMOMORPHIC_SCALED' ? 'HOMOMORPHIC_SCALED' : 'CLIFF_PRESERVING',
+    privacyMode: normalizedPv,
     userQuestion: String(userQuestion || '').trim()
   });
   return res.promptText;
@@ -1409,26 +1492,363 @@ function cockpitParkAccountCashForWave(accountId) {
   return res.ok ? res.summary : (res.error || res.summary || 'Could not park cash.');
 }
 
-function menuOpenAiCopilotModal() {
+function cockpitRunAiCopilotTurn(userMessage, privacyMode) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  return runPortfolioOsAiCopilotTurn({
+    ss,
+    userMessage: String(userMessage || ''),
+    privacyMode: privacyMode || undefined
+  });
+}
+
+function cockpitConfirmAiAction(actionJson) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const spec = typeof actionJson === 'string' ? JSON.parse(actionJson) : (actionJson || {});
+  return executeConfirmedCopilotAction(spec, { ss });
+}
+
+function cockpitClearAiHistory() {
+  return clearAiCopilotChatHistory({});
+}
+
+function aiSettingsSave(payload) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  return saveAiCopilotAndHouseholdSettings(payload || {}, { ss });
+}
+
+function aiSettingsTestConnection(payload) {
+  return testAiProviderConnection(payload || {}, {});
+}
+
+function aiExportMcpSnapshotJson(privacyMode) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  return JSON.stringify(exportLiveHouseholdMcpSnapshot({ ss, privacyMode: privacyMode || 'FULL_HOUSEHOLD' }), null, 2);
+}
+
+function buildAiCopilotWorkspaceHtml(params) {
+  const p = params || {};
+  const ss = p.ss || (!__POS_UNIT_TEST_ISOLATION__ && typeof SpreadsheetApp !== 'undefined' && SpreadsheetApp.getActiveSpreadsheet ? SpreadsheetApp.getActiveSpreadsheet() : null);
+  const esc = (v) => String(v === undefined || v === null ? '' : v)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const settings = typeof resolveAiCopilotSettings === 'function'
+    ? resolveAiCopilotSettings({ propsStore: p.props })
+    : { provider: 'ANTHROPIC', providerLabel: 'Anthropic Claude', model: 'claude-sonnet-4-5', privacyMode: 'FULL_HOUSEHOLD', hasActiveApiKey: false };
+  const bundle = typeof exportAiProjectKnowledgeBundle === 'function'
+    ? exportAiProjectKnowledgeBundle({
+      ss,
+      accounts: p.accounts,
+      holdings: p.holdings,
+      txns: p.txns,
+      prices: p.prices,
+      policyParams: p.policyParams,
+      householdConfig: p.householdConfig,
+      asOfDate: p.asOfDate,
+      props: p.props,
+      privacyMode: settings.privacyMode || 'FULL_HOUSEHOLD'
+    })
+    : { combinedMarkdown: '', privacyMode: 'FULL_HOUSEHOLD', credentialsClean: true };
+  const history = typeof getAiCopilotChatHistory === 'function' ? getAiCopilotChatHistory({ propsStore: p.props }) : [];
+  const plannerChips = [
+    { label: 'Explain today & trades', q: "Walk me through today's conductor status, any cash waiting, and whether I should trade or wait." },
+    { label: 'Monthly $3.5k savings', q: 'Where should $3,500 of new monthly savings go first across Emergency, HSA, Retirement, and Taxable?' },
+    { label: 'Lump-sum $40k vs 4 waves', q: 'Compare deploying $40,000 today vs 4 monthly waves and show exact basket splits.' },
+    { label: 'TLH, Wash & 401(k)', q: 'Run a 61-day wash-sale scan, check High-Conviction TLH EV, and check Employer 401(k) counter-tilt.' },
+    { label: 'Rebalance & Swaps', q: 'Check equity/bond band drift and any tax-free swap opportunities inside Qualified accounts.' },
+    { label: 'Dec Tax & Backdoor Roth', q: 'Run December Solo 401(k)/tax checklist, Backdoor Roth pro-rata § 408(d)(2), and Q4 estimated tax safe harbor.' },
+    { label: 'Roth Glidepath & Stress', q: 'Simulate my multi-year Roth conversion glidepath, ACA/IRMAA headroom, and Guyton-Klinger stress guardrails.' },
+    { label: 'SS & Survivor § 1014', q: 'Evaluate Social Security tax-torpedo timing and Survivor § 1014 step-up protection.' }
+  ];
+  const chipsHtml = plannerChips.map((c, idx) =>
+    `<button type="button" onclick="wsAskChip(${idx})" id="wsChip_${idx}" data-q="${esc(c.q)}" style="font-size:11px; padding:4px 8px; background:#e0e7ff; color:#1e3a8a; border:1px solid #c7d2fe; border-radius:12px; cursor:pointer;">${esc(c.label)}</button>`
+  ).join('');
+  const histHtml = history.length > 0
+    ? history.map(h => `
+        <div style="margin-bottom:8px;">
+          <div style="background:#eff6ff; padding:6px 8px; border-radius:4px; font-size:11.5px; color:#1e3a8a; margin-bottom:3px;"><strong>You:</strong> ${esc(h.user)}</div>
+          <div style="background:#fff; border:1px solid #e2e8f0; padding:7px 9px; border-radius:4px; font-size:12px; color:#0f172a; white-space:pre-wrap;">${esc(h.assistant)}</div>
+        </div>`).join('')
+    : '<div style="font-size:12px; color:#64748b;">Ask a question on the left or click any deterministic routine pill above. All 18 Portfolio OS engines are wired into the AI Copilot.</div>';
+
+  const html = `
+    <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif; padding:12px; color:#111827; font-size:12px;">
+      <div style="background:#1b365d; color:#fff; padding:10px 14px; border-radius:5px; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center;">
+        <div>
+          <strong>🤖 Portfolio OS AI Copilot Workspace (v${esc(CONFIG.VERSION)})</strong>
+          <div style="font-size:11px; opacity:0.9;">Active Provider: ${esc(settings.providerLabel)} (${esc(settings.model)}) &bull; Privacy: ${esc(settings.privacyMode)}</div>
+        </div>
+        <button type="button" onclick="google.script.run.menuOpenAiSettingsAndProfileModal()" style="padding:5px 9px; background:rgba(255,255,255,0.18); color:#fff; border:1px solid rgba(255,255,255,0.3); border-radius:4px; cursor:pointer; font-size:11px;">⚙️ API Keys &amp; Profile</button>
+      </div>
+      <div style="display:grid; grid-template-columns:1.45fr 1fr; gap:12px;">
+        <div>
+          <div style="display:flex; gap:5px; flex-wrap:wrap; margin-bottom:8px;">${chipsHtml}</div>
+          <div id="wsThread" style="height:360px; overflow-y:auto; border:1px solid #cbd5e1; border-radius:5px; padding:8px; background:#f8fafc; margin-bottom:8px;">${histHtml}</div>
+          <div id="wsActions" style="margin-bottom:6px;"></div>
+          <div style="display:flex; gap:6px;">
+            <input id="wsInput" type="text" placeholder="Ask Claude, Gemini, OpenAI, or Grok anything about your portfolio..." style="flex:1; padding:6px 8px; border:1px solid #cbd5e1; border-radius:4px; font-size:12px;" onkeydown="if(event.key==='Enter'){wsSend();}" />
+            <button type="button" onclick="wsSend()" style="padding:6px 12px; background:#4338ca; color:#fff; border:none; border-radius:4px; cursor:pointer; font-weight:bold;">Ask AI</button>
+            <button type="button" onclick="wsClear()" style="padding:6px 9px; background:#e2e8f0; color:#334155; border:none; border-radius:4px; cursor:pointer;">Clear</button>
+          </div>
+          <div id="wsStatus" style="font-size:11px; color:#15803d; margin-top:4px; min-height:16px;"></div>
+        </div>
+        <div style="border:1px solid #cbd5e1; border-radius:5px; padding:9px; background:#f8fafc;">
+          <div style="font-weight:bold; color:#1b365d; margin-bottom:6px;">External Paid Chat &amp; Live Local MCP Bridge</div>
+          <div style="font-size:11px; color:#475569; margin-bottom:6px;">Prefer Claude Pro/Max, ChatGPT Plus/Pro, or Gemini Advanced web chat? Copy the complete 2-file Project/Gem pack (system rules + unredacted JSON + precomputed order tickets):</div>
+          <button type="button" onclick="wsCopyBundle()" style="width:100%; padding:6px 8px; background:#0f766e; color:#fff; border:none; border-radius:4px; cursor:pointer; font-weight:bold; margin-bottom:6px;">📋 Copy Project / Gem / Custom GPT Pack</button>
+          <textarea id="wsBundleBox" rows="12" readonly style="width:100%; font-family:monospace; font-size:10px; box-sizing:border-box; padding:5px; margin-bottom:8px;">${esc(bundle.combinedMarkdown || '')}</textarea>
+          <div style="font-weight:bold; color:#1b365d; margin-bottom:4px;">Claude Desktop / Gemini CLI / Cursor MCP</div>
+          <div style="font-size:10.5px; color:#475569; margin-bottom:5px;">Save a live household snapshot JSON and pass <code>--snapshot</code> to <code>mcp/portfolio_os_mcp_server.js</code>:</div>
+          <button type="button" onclick="wsExportMcp()" style="width:100%; padding:5px 8px; background:#334155; color:#fff; border:none; border-radius:4px; cursor:pointer; font-size:11px;">Export Live MCP Snapshot JSON</button>
+          <textarea id="wsMcpOut" rows="5" readonly placeholder="Click Export above for MCP snapshot JSON..." style="width:100%; font-family:monospace; font-size:10px; box-sizing:border-box; padding:4px; margin-top:4px;"></textarea>
+        </div>
+      </div>
+    </div>
+    <script>
+      var _wsActs = [];
+      function _wsEsc(s){ return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+      function wsAskChip(i){ var el=document.getElementById('wsChip_'+i); if(el){ document.getElementById('wsInput').value = el.getAttribute('data-q') || el.innerText; wsSend(); } }
+      function wsSend(){
+        var inp=document.getElementById('wsInput'), st=document.getElementById('wsStatus'), q=(inp.value||'').trim();
+        if(!q){ st.style.color='#b45309'; st.innerText='Enter a question first.'; return; }
+        st.style.color='#475569'; st.innerText='Running deterministic tools & contacting AI provider...';
+        google.script.run.withSuccessHandler(function(res){
+          if(!res){ return; }
+          if(res.needsApiKey && res.fallbackPromptText){ document.getElementById('wsBundleBox').value=res.fallbackPromptText; st.style.color='#b45309'; st.innerText=res.error; return; }
+          if(!res.ok){ st.style.color='#b91c1c'; st.innerText=res.error||'Error'; return; }
+          if(Array.isArray(res.history)){
+            var th=document.getElementById('wsThread');
+            th.innerHTML = res.history.map(function(h){
+              return '<div style="margin-bottom:8px;"><div style="background:#eff6ff;padding:6px 8px;border-radius:4px;font-size:11.5px;color:#1e3a8a;margin-bottom:3px;"><strong>You:</strong> '+_wsEsc(h.user)+'</div><div style="background:#fff;border:1px solid #e2e8f0;padding:7px 9px;border-radius:4px;font-size:12px;color:#0f172a;white-space:pre-wrap;">'+_wsEsc(h.assistant)+'</div></div>';
+            }).join('');
+            th.scrollTop = th.scrollHeight;
+          }
+          _wsActs = Array.isArray(res.proposedActions) ? res.proposedActions : [];
+          document.getElementById('wsActions').innerHTML = _wsActs.map(function(a, idx){
+            return '<div style="border:1px solid #f59e0b;background:#fffbeb;padding:6px;border-radius:4px;margin-bottom:4px;font-size:11px;"><div>'+_wsEsc(a.summary)+'</div><button type="button" onclick="wsConfirm('+idx+')" style="margin-top:4px;padding:4px 9px;background:#15803d;color:#fff;border:none;border-radius:3px;cursor:pointer;font-weight:bold;">✓ '+_wsEsc(a.buttonLabel||'Confirm & Apply')+'</button></div>';
+          }).join('');
+          st.style.color='#15803d'; st.innerText='✓ '+res.model+' answered ('+(res.toolCallsExecuted?res.toolCallsExecuted.length:0)+' tool calls)';
+          inp.value='';
+        }).cockpitRunAiCopilotTurn(q, '${esc(settings.privacyMode || 'FULL_HOUSEHOLD')}');
+      }
+      function wsConfirm(idx){
+        var act=_wsActs[idx], st=document.getElementById('wsStatus');
+        if(!act) return;
+        st.style.color='#475569'; st.innerText='Applying confirmed action...';
+        google.script.run.withSuccessHandler(function(r){ st.style.color=(r&&r.ok)?'#15803d':'#b91c1c'; st.innerText=(r&&(r.summary||r.error))||'Done'; }).cockpitConfirmAiAction(JSON.stringify(act));
+      }
+      function wsClear(){ google.script.run.withSuccessHandler(function(){ document.getElementById('wsThread').innerHTML=''; document.getElementById('wsActions').innerHTML=''; }).cockpitClearAiHistory(); }
+      function wsCopyBundle(){
+        var box=document.getElementById('wsBundleBox'), st=document.getElementById('wsStatus');
+        box.select();
+        if(navigator && navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(box.value).then(function(){ st.style.color='#15803d'; st.innerText='✓ Copied Project/Gem knowledge pack!'; }); }
+      }
+      function wsExportMcp(){
+        google.script.run.withSuccessHandler(function(json){
+          var el=document.getElementById('wsMcpOut'); el.value=json; el.select();
+          document.getElementById('wsStatus').innerText='✓ Generated live MCP Snapshot JSON below — save as portfolio_snapshot.json.';
+        }).aiExportMcpSnapshotJson('${esc(settings.privacyMode || 'FULL_HOUSEHOLD')}');
+      }
+    </script>
+  `;
+  return { html, credentialsClean: true };
+}
+
+function menuOpenAiCopilotWorkspace() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const ui = SpreadsheetApp.getUi();
-  const bundle = exportAiProjectKnowledgeBundle({ ss, privacyMode: 'CLIFF_PRESERVING' });
-  const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const html = `
-    <div style="font-family:Arial,sans-serif; padding:12px; font-size:12.5px; color:#111827;">
-      <div style="background:#1b365d; color:#fff; padding:10px 14px; border-radius:5px; margin-bottom:10px;">
-        <strong>🤖 Portfolio OS Zero-PII AI Copilot &amp; Claude / Gemini / ChatGPT Knowledge Pack</strong>
-        <div style="font-size:11px; opacity:0.9;">Zero-PII Verified &bull; Privacy Mode: ${esc(bundle.privacyMode)} &bull; Drop into a Claude Project, Gemini Gem, or ChatGPT Project</div>
-      </div>
-      <div style="margin-bottom:6px;"><strong>1. System Instructions + Sanitized Portfolio State (Copy-Paste Ready):</strong></div>
-      <textarea style="width:100%; height:360px; font-family:monospace; font-size:11px; padding:8px; box-sizing:border-box;" readonly>${esc(bundle.combinedMarkdown)}</textarea>
-      <div style="font-size:11px; color:#4b5563; margin-top:6px;">Local Node/Claude Desktop MCP users can also connect directly via <code>mcp/portfolio_os_mcp_server.js</code> using your Weekly Zero-PII Backup JSON.</div>
-    </div>
-  `;
+  const view = buildAiCopilotWorkspaceHtml({ ss });
   ui.showModalDialog(
-    HtmlService.createHtmlOutput(html).setWidth(820).setHeight(520),
-    'Portfolio OS AI Copilot Knowledge Pack (Zero-PII)'
+    HtmlService.createHtmlOutput(view.html).setWidth(920).setHeight(680),
+    'Portfolio OS AI Copilot Workspace'
   );
+}
+
+function buildAiSettingsAndProfileHtml(params) {
+  const p = params || {};
+  const ss = p.ss || (!__POS_UNIT_TEST_ISOLATION__ && typeof SpreadsheetApp !== 'undefined' && SpreadsheetApp.getActiveSpreadsheet ? SpreadsheetApp.getActiveSpreadsheet() : null);
+  const esc = (v) => String(v === undefined || v === null ? '' : v)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const settings = typeof resolveAiCopilotSettings === 'function'
+    ? resolveAiCopilotSettings({ propsStore: p.props })
+    : { provider: 'ANTHROPIC', model: 'claude-sonnet-4-5', customBaseUrl: '', privacyMode: 'FULL_HOUSEHOLD', maskedKeysByProvider: {} };
+  const hh = p.householdConfig || (typeof getEffectiveHouseholdConfig === 'function' ? getEffectiveHouseholdConfig() : CONFIG.HOUSEHOLD_CONFIG) || {};
+  const pol = p.policyParams || (typeof loadPolicyParams === 'function' ? loadPolicyParams(ss) : {});
+  const inv0 = (Array.isArray(hh.investors) && hh.investors[0]) || { id: 'PRIMARY', ageAtYearEnd: 50, coveredByWorkplacePlan: false };
+  const inv1 = (Array.isArray(hh.investors) && hh.investors[1]) || { id: 'SPOUSE', ageAtYearEnd: '', coveredByWorkplacePlan: false };
+  const hsaCov = String(hh.hsaCoverageType || (typeof getPolicyParam === 'function' ? getPolicyParam(pol, 'HSA_COVERAGE_TYPE', 'UNKNOWN') : 'UNKNOWN') || 'UNKNOWN');
+
+  const html = `
+    <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif; padding:14px; color:#111827; font-size:12.5px;">
+      <div style="background:#1b365d; color:#fff; padding:10px 14px; border-radius:5px; margin-bottom:12px;">
+        <strong>⚙️ AI Copilot API Keys &amp; Household Tax Profile (v${esc(CONFIG.VERSION)})</strong>
+        <div style="font-size:11px; opacity:0.9;">API keys &amp; profile details save strictly to Google Apps Script's private <code>ScriptProperties</code> — never to sheet cells or Git.</div>
+      </div>
+
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:14px;">
+        <div style="border:1px solid #cbd5e1; border-radius:5px; padding:10px; background:#f8fafc;">
+          <div style="font-weight:bold; color:#1e3a8a; margin-bottom:8px;">1. AI Provider &amp; API Key (All 4 Supported)</div>
+          <label style="display:block; margin-bottom:7px;"><strong>Provider:</strong><br/>
+            <select id="setProv" onchange="onProvChange()" style="width:100%; padding:5px;">
+              <option value="ANTHROPIC" ${settings.provider === 'ANTHROPIC' ? 'selected' : ''}>Anthropic Claude (claude-sonnet-4-5 / opus-4-5)</option>
+              <option value="GEMINI" ${settings.provider === 'GEMINI' ? 'selected' : ''}>Google Gemini (gemini-2.5-pro / 2.5-flash)</option>
+              <option value="OPENAI" ${settings.provider === 'OPENAI' ? 'selected' : ''}>OpenAI ChatGPT API (gpt-4.1 / gpt-4o / o4-mini)</option>
+              <option value="OPENROUTER_COMPAT" ${settings.provider === 'OPENROUTER_COMPAT' ? 'selected' : ''}>OpenRouter / xAI Grok / Custom OpenAI-Compatible</option>
+            </select>
+          </label>
+          <label style="display:block; margin-bottom:7px;"><strong>Model ID:</strong><br/>
+            <input id="setModel" type="text" value="${esc(settings.model || '')}" style="width:100%; padding:5px; box-sizing:border-box;" />
+          </label>
+          <label style="display:block; margin-bottom:7px;"><strong>Custom Base URL (OpenRouter / xAI Grok / Local):</strong><br/>
+            <input id="setUrl" type="text" value="${esc(settings.customBaseUrl || '')}" placeholder="Leave blank for default endpoint" style="width:100%; padding:5px; box-sizing:border-box;" />
+          </label>
+          <label style="display:block; margin-bottom:7px;"><strong>Paste API Key (${esc((settings.maskedKeysByProvider && settings.maskedKeysByProvider[settings.provider]) || 'Not set')}):</strong><br/>
+            <input id="setKey" type="password" oninput="autoDetectKey()" placeholder="Paste key (sk-ant-, AIza, sk-proj-, sk-or-, xai-...)" style="width:100%; padding:5px; box-sizing:border-box;" />
+          </label>
+          <label style="display:block; margin-bottom:8px;"><strong>Default AI Context Privacy:</strong><br/>
+            <select id="setPriv" style="width:100%; padding:5px;">
+              <option value="FULL_HOUSEHOLD" ${settings.privacyMode === 'FULL_HOUSEHOLD' ? 'selected' : ''}>Full Household Context (Recommended — strips keys/SSNs only)</option>
+              <option value="CLIFF_PRESERVING" ${settings.privacyMode === 'CLIFF_PRESERVING' ? 'selected' : ''}>Anonymized Account IDs (Zero-PII Exact Dollars)</option>
+              <option value="HOMOMORPHIC_SCALED" ${settings.privacyMode === 'HOMOMORPHIC_SCALED' ? 'selected' : ''}>Anonymized + Scaled Dollars</option>
+            </select>
+          </label>
+          <div style="display:flex; gap:6px;">
+            <button type="button" onclick="testConn()" style="flex:1; padding:6px; background:#0f766e; color:#fff; border:none; border-radius:4px; cursor:pointer; font-weight:bold;">🔌 Test Connection</button>
+            <button type="button" onclick="saveAll(false)" style="flex:1; padding:6px; background:#4338ca; color:#fff; border:none; border-radius:4px; cursor:pointer; font-weight:bold;">Save Settings &amp; Profile</button>
+          </div>
+          <div style="margin-top:6px;">
+            <button type="button" onclick="saveAll(true)" style="font-size:10.5px; padding:3px 7px; background:#fee2e2; color:#991b1b; border:1px solid #fecaca; border-radius:3px; cursor:pointer;">Remove Saved Key for Active Provider</button>
+          </div>
+        </div>
+
+        <div style="border:1px solid #cbd5e1; border-radius:5px; padding:10px; background:#f8fafc;">
+          <div style="font-weight:bold; color:#1b365d; margin-bottom:8px;">2. Household Tax &amp; Demographic Profile (LOCAL_HOUSEHOLD_JSON)</div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:7px;">
+            <label><strong>Filing Status:</strong><br/>
+              <select id="hhStatus" style="width:100%; padding:4px;">
+                <option value="mfj" ${String(hh.filingStatus).toLowerCase() === 'mfj' ? 'selected' : ''}>Married Filing Jointly</option>
+                <option value="single" ${String(hh.filingStatus).toLowerCase() === 'single' ? 'selected' : ''}>Single</option>
+                <option value="hoh" ${String(hh.filingStatus).toLowerCase() === 'hoh' ? 'selected' : ''}>Head of Household</option>
+                <option value="mfs" ${String(hh.filingStatus).toLowerCase() === 'mfs' ? 'selected' : ''}>Married Filing Separately</option>
+              </select>
+            </label>
+            <label><strong>State (2-letter):</strong><br/>
+              <input id="hhState" type="text" maxlength="2" value="${esc(hh.stateOfResidence || 'FL')}" style="width:100%; padding:4px; box-sizing:border-box;" />
+            </label>
+            <label><strong>Employment Regime:</strong><br/>
+              <select id="hhEmp" style="width:100%; padding:4px;">
+                <option value="SELF_EMPLOYED" ${hh.employmentRegime === 'SELF_EMPLOYED' ? 'selected' : ''}>Self-Employed / Business</option>
+                <option value="W2_FULL_TIME" ${hh.employmentRegime === 'W2_FULL_TIME' ? 'selected' : ''}>W-2 Salaried</option>
+                <option value="MIXED_HOUSEHOLD" ${hh.employmentRegime === 'MIXED_HOUSEHOLD' ? 'selected' : ''}>Mixed (W-2 + SE)</option>
+                <option value="RETIRED" ${hh.employmentRegime === 'RETIRED' ? 'selected' : ''}>Retired</option>
+              </select>
+            </label>
+            <label><strong>HSA Plan Status:</strong><br/>
+              <select id="hhHsa" style="width:100%; padding:4px;">
+                <option value="UNKNOWN" ${hsaCov === 'UNKNOWN' ? 'selected' : ''}>Unknown (confirm)</option>
+                <option value="QUALIFIED_FAMILY" ${hsaCov === 'QUALIFIED_FAMILY' ? 'selected' : ''}>Family HDHP ($8,750)</option>
+                <option value="QUALIFIED_SELF" ${hsaCov === 'QUALIFIED_SELF' ? 'selected' : ''}>Self HDHP ($4,400)</option>
+                <option value="NOT_QUALIFIED" ${hsaCov === 'NOT_QUALIFIED' ? 'selected' : ''}>Not HSA-Eligible ($0)</option>
+              </select>
+            </label>
+            <label><strong>Projected MAGI ($):</strong><br/>
+              <input id="hhMagi" type="number" value="${esc(hh.projectedMagi || '')}" style="width:100%; padding:4px; box-sizing:border-box;" />
+            </label>
+            <label><strong>Earned Income ($):</strong><br/>
+              <input id="hhEarned" type="number" value="${esc(hh.earnedIncomeUsd || '')}" style="width:100%; padding:4px; box-sizing:border-box;" />
+            </label>
+            <label><strong>Annual Spending ($):</strong><br/>
+              <input id="hhSpend" type="number" value="${esc(hh.annualSpendingNeedUsd || '')}" style="width:100%; padding:4px; box-sizing:border-box;" />
+            </label>
+            <label><strong>Primary Age (Yr-End):</strong><br/>
+              <input id="hhAge1" type="number" value="${esc(inv0.ageAtYearEnd || '')}" style="width:100%; padding:4px; box-sizing:border-box;" />
+            </label>
+          </div>
+          <div style="margin-top:8px; display:grid; grid-template-columns:1fr 1fr; gap:7px;">
+            <label><strong>Spouse/Partner Age (blank if Single):</strong><br/>
+              <input id="hhAge2" type="number" value="${esc(inv1.ageAtYearEnd || '')}" style="width:100%; padding:4px; box-sizing:border-box;" />
+            </label>
+            <label style="display:flex; align-items:center; gap:5px; margin-top:16px; font-size:11.5px;">
+              <input id="hh401k" type="checkbox" ${inv0.coveredByWorkplacePlan || inv1.coveredByWorkplacePlan ? 'checked' : ''} /> Workplace 401(k) Covered
+            </label>
+          </div>
+        </div>
+      </div>
+      <div id="setStatus" style="margin-top:10px; font-size:12px; font-weight:bold; color:#15803d;"></div>
+    </div>
+    <script>
+      var _defaults = { ANTHROPIC: 'claude-sonnet-4-5', GEMINI: 'gemini-2.5-pro', OPENAI: 'gpt-4.1', OPENROUTER_COMPAT: 'x-ai/grok-3' };
+      function onProvChange(){
+        var p = document.getElementById('setProv').value;
+        document.getElementById('setModel').value = _defaults[p] || 'gpt-4.1';
+      }
+      function autoDetectKey(){
+        var k = (document.getElementById('setKey').value || '').trim();
+        var sel = document.getElementById('setProv'), mod = document.getElementById('setModel'), url = document.getElementById('setUrl');
+        if(k.indexOf('sk-ant-')===0){ sel.value='ANTHROPIC'; mod.value='claude-sonnet-4-5'; url.value=''; }
+        else if(k.indexOf('AIza')===0){ sel.value='GEMINI'; mod.value='gemini-2.5-pro'; url.value=''; }
+        else if(k.indexOf('xai-')===0){ sel.value='OPENROUTER_COMPAT'; mod.value='grok-3'; url.value='https://api.x.ai/v1/chat/completions'; }
+        else if(k.indexOf('sk-or-')===0){ sel.value='OPENROUTER_COMPAT'; mod.value='anthropic/claude-sonnet-4.5'; url.value='https://openrouter.ai/api/v1/chat/completions'; }
+        else if(k.indexOf('sk-')===0){ sel.value='OPENAI'; mod.value='gpt-4.1'; url.value=''; }
+      }
+      function _collectPayload(clearKey){
+        var age1 = parseInt(document.getElementById('hhAge1').value, 10);
+        var age2Raw = document.getElementById('hhAge2').value;
+        var age2 = parseInt(age2Raw, 10);
+        var cov = document.getElementById('hh401k').checked;
+        var inv = [{ id: 'PRIMARY', ageAtYearEnd: isNaN(age1) ? 50 : age1, coveredByWorkplacePlan: cov }];
+        if(!isNaN(age2) && age2 > 0) inv.push({ id: 'SPOUSE', ageAtYearEnd: age2, coveredByWorkplacePlan: cov });
+        return {
+          provider: document.getElementById('setProv').value,
+          model: document.getElementById('setModel').value,
+          customBaseUrl: document.getElementById('setUrl').value,
+          apiKey: document.getElementById('setKey').value,
+          privacyMode: document.getElementById('setPriv').value,
+          clearKey: Boolean(clearKey),
+          householdConfig: {
+            filingStatus: document.getElementById('hhStatus').value,
+            stateOfResidence: (document.getElementById('hhState').value || 'FL').toUpperCase(),
+            employmentRegime: document.getElementById('hhEmp').value,
+            hsaCoverageType: document.getElementById('hhHsa').value,
+            projectedMagi: parseFloat(document.getElementById('hhMagi').value) || undefined,
+            earnedIncomeUsd: parseFloat(document.getElementById('hhEarned').value) || undefined,
+            annualSpendingNeedUsd: parseFloat(document.getElementById('hhSpend').value) || undefined,
+            investors: inv
+          }
+        };
+      }
+      function testConn(){
+        var st = document.getElementById('setStatus');
+        st.style.color='#475569'; st.innerText='Testing provider connection...';
+        google.script.run.withSuccessHandler(function(r){
+          st.style.color = (r && r.ok) ? '#15803d' : '#b91c1c';
+          st.innerText = (r && r.ok) ? ('✓ Connected to ' + r.providerLabel + ' (' + r.model + ') in ' + r.elapsedMs + 'ms!') : ((r && r.error) || 'Connection failed');
+        }).aiSettingsTestConnection(_collectPayload(false));
+      }
+      function saveAll(clearKey){
+        var st = document.getElementById('setStatus');
+        st.style.color='#475569'; st.innerText='Saving to private ScriptProperties...';
+        google.script.run.withSuccessHandler(function(r){
+          st.style.color = (r && r.ok) ? '#15803d' : '#b91c1c';
+          st.innerText = (r && r.ok) ? ('✓ Saved! Active: ' + r.settings.providerLabel + ' (' + r.settings.model + '). Refresh ⚡ Today to chat.') : 'Save failed';
+          document.getElementById('setKey').value = '';
+        }).aiSettingsSave(_collectPayload(clearKey));
+      }
+    </script>
+  `;
+  return { html, credentialsClean: true };
+}
+
+function menuOpenAiSettingsAndProfileModal() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const ui = SpreadsheetApp.getUi();
+  const view = buildAiSettingsAndProfileHtml({ ss });
+  ui.showModalDialog(
+    HtmlService.createHtmlOutput(view.html).setWidth(820).setHeight(620),
+    'AI Copilot Settings, API Keys & Household Profile'
+  );
+}
+
+function menuOpenAiCopilotModal() {
+  return menuOpenAiCopilotWorkspace();
 }
 
 function menuOpenActionCockpit() {
@@ -1776,11 +2196,24 @@ function menuPreviewMobileCheckInPage() {
 }
 
 /**
- * UX-06: Apps Script Web App Entrypoint (Deploy -> New deployment -> Web app -> Execute as: Me, Who has access: Only myself).
+ * UX-06 / v3.14.0: Apps Script Web App Entrypoint (Deploy -> New deployment -> Web app -> Execute as: Me, Who has access: Only myself).
+ * Supports both Mobile Check-In HTML and `?format=mcp_json` for Live Local MCP sync.
  */
 function doGet(e) {
   const ss = !__POS_UNIT_TEST_ISOLATION__ && typeof SpreadsheetApp !== 'undefined' && SpreadsheetApp.getActiveSpreadsheet ? SpreadsheetApp.getActiveSpreadsheet() : null;
-  const page = buildMobileCheckInWebPageHtml({ ss, event: e || {} });
+  const evt = e || {};
+  if (evt.parameter && String(evt.parameter.format || '').toLowerCase() === 'mcp_json') {
+    const access = typeof checkMobileWebAppAccess === 'function' ? checkMobileWebAppAccess(evt, {}) : { authorized: false, statusCode: 403, reason: 'ACCESS_FN_MISSING' };
+    if (!access.authorized) {
+      return ContentService.createTextOutput(JSON.stringify({ ok: false, statusCode: 403, error: access.reason || 'Unauthorized' }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+    const pv = String(evt.parameter.privacy || '').toLowerCase() === 'zero-pii' ? 'CLIFF_PRESERVING' : 'FULL_HOUSEHOLD';
+    const snap = exportLiveHouseholdMcpSnapshot({ ss, privacyMode: pv });
+    return ContentService.createTextOutput(JSON.stringify(snap, null, 2))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+  const page = buildMobileCheckInWebPageHtml({ ss, event: evt });
   return HtmlService.createHtmlOutput(page.html)
     .setTitle('Portfolio OS Mobile Check-In')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DENY);

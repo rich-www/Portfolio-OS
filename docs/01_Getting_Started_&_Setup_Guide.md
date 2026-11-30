@@ -1,4 +1,4 @@
-# 01 — Getting Started & Setup Guide (`v3.13.5`)
+# 01 — Getting Started & Setup Guide (`v3.14.0`)
 
 **Audience:** Both **brand-new DIY investors** switching from Betterment/Wealthfront (start in Simple 3-Tab View in ~10 minutes) and **advanced household operators** running multi-account tax-aware workflows.
 
@@ -52,13 +52,14 @@ When Portfolio OS sets up your Google Sheet, it creates all **10 tabs**, while *
 ### Step 1.3 — Initialize Your Workbook (First-Time Setup Only)
 1. In the Apps Script toolbar dropdown, select **`buildWorkbookStructure`** and click **Run**.
 2. Grant OAuth permissions for your Google account (**Review permissions** → choose account → **Advanced** → **Go to project** → **Allow**).
-3. Switch back to your Google Sheet and refresh (**`F5`**). You will see the **`Portfolio OS`** menu at the top:
+3. Switch back to your Google Sheet and refresh (**`F5`**). You will see the pruned, AI-first **`Portfolio OS`** menu at the top:
    * **`▶ Do my routine`** — Step-by-step guided routine sidebar
-   * **`⚡ Today`** — What to do now: live cash/wave queue, Paste-CSV drawer, & Zero-PII AI Copilot prompt builder
+   * **`⚡ Today`** — What to do now: live cash/wave queue, Paste-CSV drawer, & embedded multi-turn AI Copilot (`Ask AI` + `1-click Copy Full Prompt`)
+   * **`🤖 AI Copilot (full view)`** — Spacious full-screen AI workspace + Claude Project / Gemini Gem bundle + Live MCP snapshot exporter
    * **`Get today's wave orders`** — Generates/refreshes Tab 09 wave order tickets and fill recap
-   * **`📅 Calendar & deadlines`** — Weekly check-in email, Year-End Tax checklist, Backdoor Roth & Est. Tax guard
-   * **`⚙️ Settings & help`** — Setup Wizard, Simple/Expert view toggle, HSA/IRA Eligibility check, Robo Migration helper, Plain-English Glossary
-   * **`All tools (advanced)`** — Granular contribution, TLH, tax, CSV, and QA tools
+   * **`🔄 Sync & CSVs`** — SimpleFIN sync, Drive Lot CSV drop import, taxable share verification & SimpleFIN account discovery
+   * **`⚙️ Settings & help`** — AI Copilot API keys & Household Profile, Setup Wizard, Simple/Expert view toggle, `SpecID` check, Health/Backup, Triggers, Safe Layout Upgrade & Plain-English Glossary
+   * **`All tools (advanced)`** — Manual fallback triggers & QA test runners (`213` Core + `12` Ingestion)
 
 > [!CAUTION]
 > **Never run `All tools (advanced) → Developer, Privacy & QA → Build / reset workbook structure` once live lots are loaded!** That action factory-resets all tabs behind a `"type RESET"` confirmation prompt. Whenever you update `Code.gs` in the future, always click **`Portfolio OS` → `⚙️ Settings & help` → `Upgrade layouts safely (keeps lots)`** — it upgrades formulas, Named Ranges, and charts while preserving 100% of your Accounts (`Tab 02`), Tax Lots (`Tab 03`), Transactions (`Tab 04`), and Decision Logs (`Tab 08 Cols A:G`).
@@ -114,5 +115,9 @@ You can always update balances manually or paste CSVs inside **`⚡ Today`**. To
 5. Run the full verification suites under **`Portfolio OS` → `All tools (advanced)` → `Developer, Privacy & QA`**:
    * **`Run core acceptance suite (T1-T203)`** → **`203 / 203 PASS`**
    * **`Run ingestion acceptance tests (I-1 to I-12)`** → **`12 / 12 PASS`**
+
+5. **Optional AI Copilot Setup (2 Minutes — Workflow A or B):**
+   * **In-Sheet AI Copilot (Anthropic Claude, Google Gemini, OpenAI, OpenRouter/xAI Grok):** Click **`Portfolio OS` → `⚙️ Settings & help` → `AI Copilot, API keys & household profile`**, paste your API key (stored privately in `ScriptProperties`), verify your **Household Tax & Demographic Profile**, and click **`🔌 Test Connection`**.
+   * **Paid Web Chat (`Claude Pro / ChatGPT Plus / Gemini Advanced`) or Local MCP:** Skip API keys completely — use **`📋 Copy Full Prompt`** inside **`⚡ Today`** or export your Project Pack / MCP Snapshot inside **`🤖 AI Copilot (full view)`**. See **[04 — AI Copilot & Local MCP Bridge Guide](./04_AI_Copilot_&_MCP_Guide.md)**.
 
 Done! Proceed to **[02 — Operator Playbook & SOPs](./02_Operator_Playbook_&_SOPs.md)** or simply click **`Portfolio OS` → `▶ Do my routine`**.

@@ -236,6 +236,7 @@ try {
     const icsFuzzResp = mcp({ jsonrpc: '2.0', id: 16, method: 'tools/call', params: { name: 'pos_export_deadlines_ics_and_fuzz_check', arguments: { asOfDate: '2026-12-01', seedCount: 8 } } });
     const pkgD1Resp = mcp({ jsonrpc: '2.0', id: 17, method: 'tools/call', params: { name: 'pos_check_estate_hsa_and_survivor', arguments: { asOfDate: '2026-11-29' } } });
     const pkgD2Resp = mcp({ jsonrpc: '2.0', id: 18, method: 'tools/call', params: { name: 'pos_optimize_ss_taxable_rebal_and_unwind', arguments: { asOfDate: '2026-11-29', capGainsBudgetDollars: 5000 } } });
+    const fullCtxResp = mcp({ jsonrpc: '2.0', id: 19, method: 'tools/call', params: { name: 'pos_get_full_household_context_and_lots', arguments: { asOfDate: '2026-11-29' } } });
     const namedCalls = [
       ['pos_get_next_steps', callResp, 'pos_get_next_steps'],
       ['pos_simulate_cash_inflow', inflowResp, 'pos_simulate_cash_inflow'],
@@ -252,13 +253,14 @@ try {
       ['pos_check_fill_attribution_and_robo_exit', fillRoboResp, 'pos_check_fill_attribution_and_robo_exit'],
       ['pos_export_deadlines_ics_and_fuzz_check', icsFuzzResp, 'pos_export_deadlines_ics_and_fuzz_check'],
       ['pos_check_estate_hsa_and_survivor', pkgD1Resp, 'pos_check_estate_hsa_and_survivor'],
-      ['pos_optimize_ss_taxable_rebal_and_unwind', pkgD2Resp, 'pos_optimize_ss_taxable_rebal_and_unwind']
+      ['pos_optimize_ss_taxable_rebal_and_unwind', pkgD2Resp, 'pos_optimize_ss_taxable_rebal_and_unwind'],
+      ['pos_get_full_household_context_and_lots', fullCtxResp, 'pos_get_full_household_context_and_lots']
     ];
     const listedToolNames = ((listResp && listResp.result && listResp.result.tools) || []).map(t => t.name);
     const calledToolSet = new Set(namedCalls.map(([, , toolName]) => toolName));
     const missingToolCalls = listedToolNames.filter(n => !calledToolSet.has(n));
     const failedCalls = namedCalls.filter(([, resp]) => !resp || !resp.result || resp.error);
-    if (!initResp || !initResp.result || !initResp.result.serverInfo || initResp.result.serverInfo.version !== engineVersion || !listResp || !listResp.result || listedToolNames.length !== 15 || missingToolCalls.length > 0 || failedCalls.length > 0) {
+    if (!initResp || !initResp.result || !initResp.result.serverInfo || initResp.result.serverInfo.version !== engineVersion || !listResp || !listResp.result || listedToolNames.length !== 16 || missingToolCalls.length > 0 || failedCalls.length > 0) {
       const detail = [
         missingToolCalls.length > 0 ? `untested=[${missingToolCalls.join(',')}]` : '',
         failedCalls.map(([n, r]) => `${n}: ${r && r.error ? r.error.message : 'missing result'}`).join('; ')
@@ -278,6 +280,30 @@ try {
     const callText = callResp && callResp.result && callResp.result.content && callResp.result.content[0] ? callResp.result.content[0].text : '';
     if (callText.includes('STAGED_WAVE')) {
       runtimeError = new Error('MCP default synthetic demo leaked a STAGED_WAVE item with PHASE4_ACTIVE=false');
+    }
+
+    // v3.14.0 FULL_HOUSEHOLD MCP test: real-format account IDs & masked suffixes succeed, while hard secrets are blocked
+    const realFormatState = {
+      source: 'LIVE_TEST_SNAPSHOT',
+      householdConfig: { filingStatus: 'mfj', stateOfResidence: 'FL', projectedMagi: 320000 },
+      accounts: [{ accountId: 'FID' + '-BRK-' + '42', accountName: 'Fidelity Joint Taxable', custodian: 'Fidelity', accountNumber: '...' + '4242', owner: 'Rich', ownerAge: 52, taxBucket: 'Taxable', phase0Cleared: true, fractionalSupported: true }],
+      holdings: [{ lotId: 'L1', accountId: 'FID' + '-BRK-' + '42', taxBucket: 'Taxable', ticker: 'VTI', slotId: 'EQ_US_CORE', shares: 100, price: 340.02, marketValue: 34002, costBasis: 30000, acquisitionDate: '2024-01-10', daysHeld: 900 }],
+      txns: [],
+      policyParams: { PHASE4_ACTIVE: false },
+      prices: readSandboxGlobal(sandbox, 'CONFIG.REFERENCE_PRICES')
+    };
+    const mcpFull = createPortfolioOsMcpHandler({ rootDir, state: realFormatState });
+    const fullRealResp = mcpFull({ jsonrpc: '2.0', id: 20, method: 'tools/call', params: { name: 'pos_get_full_household_context_and_lots', arguments: { asOfDate: '2026-11-29' } } });
+    if (!fullRealResp || !fullRealResp.result || fullRealResp.error || !fullRealResp.result.content[0].text.includes('FID' + '-BRK-' + '42')) {
+      runtimeError = new Error('v3.14.0 MCP FULL_HOUSEHOLD failed on real-format account IDs');
+    }
+    const secretState = Object.assign({}, realFormatState, {
+      holdings: [{ lotId: 'L_SEC', accountId: 'FID' + '-BRK-' + '42', taxBucket: 'Taxable', ticker: 'VTI', slotId: 'EQ_US_CORE', shares: 10, price: 340, marketValue: 3400, costBasis: 3000, notes: 'sk-' + 'ant-api03-TESTKEY1234567890' }]
+    });
+    const mcpSec = createPortfolioOsMcpHandler({ rootDir, state: secretState });
+    const secResp = mcpSec({ jsonrpc: '2.0', id: 21, method: 'tools/call', params: { name: 'pos_get_full_household_context_and_lots', arguments: {} } });
+    if (!secResp || !secResp.result || !secResp.result.content[0].text.includes('[REDACTED_API_KEY]')) {
+      runtimeError = new Error('v3.14.0 MCP FULL_HOUSEHOLD failed to redact embedded API key secret');
     }
   }
 

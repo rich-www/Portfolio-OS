@@ -3036,7 +3036,7 @@ function buildWorkbookBackupPayload(params) {
       'MOBILE_CHECKIN_TOKEN'
     ]);
     for (const k of Object.keys(rawProps || {})) {
-      if (blockedKeys.has(k) || /ACCESS_URL|SECRET|TOKEN|PASSWORD|KEY|LOCAL_HOUSEHOLD|BENEFICIARY/i.test(k)) continue;
+      if (blockedKeys.has(k) || /ACCESS_URL|SECRET|TOKEN|PASSWORD|KEY|LOCAL_HOUSEHOLD|BENEFICIARY|AI_CHAT_HISTORY/i.test(k)) continue;
       propsMeta[k] = scrubCellText(String(rawProps[k] || ''));
     }
   } catch (e) { }

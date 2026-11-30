@@ -660,7 +660,17 @@ function exportSanitizedPublicTemplateSpec(params) {
       'DRIVE_BACKUP_FOLDER_ID',
       'LAST_HEALTH_ALERT_SENT_JSON',
       'RECONCILED_SALES_BY_TXN_JSON',
-      'ROUTINE_LOG_JSON'
+      'ROUTINE_LOG_JSON',
+      'MOBILE_CHECKIN_TOKEN',
+      'AI_PROVIDER',
+      'AI_MODEL',
+      'AI_CUSTOM_BASE_URL',
+      'AI_API_KEY_ANTHROPIC',
+      'AI_API_KEY_GEMINI',
+      'AI_API_KEY_OPENAI',
+      'AI_API_KEY_COMPAT',
+      'AI_DEFAULT_PRIVACY_MODE',
+      'AI_CHAT_HISTORY_JSON'
     ]
   };
 
@@ -1476,7 +1486,20 @@ function applyArchetypeSetupToWorkbook(ss, params) {
   if (!__POS_UNIT_TEST_ISOLATION__ && typeof PropertiesService !== 'undefined') {
     try {
       const sp = PropertiesService.getScriptProperties();
-      sp.setProperty('LOCAL_HOUSEHOLD_JSON', JSON.stringify(plan.householdConfig));
+      let existingLocal = {};
+      try {
+        const raw = sp.getProperty('LOCAL_HOUSEHOLD_JSON');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) existingLocal = parsed;
+        }
+      } catch (err) { existingLocal = {}; }
+      existingLocal.householdConfig = plan.householdConfig;
+      existingLocal.accounts = plan.starterAccounts;
+      if (typeof resolveHouseholdAccountRoles === 'function') {
+        existingLocal.accountRoles = resolveHouseholdAccountRoles(plan.starterAccounts);
+      }
+      sp.setProperty('LOCAL_HOUSEHOLD_JSON', JSON.stringify(existingLocal));
       if (p.unlockPhase0Confirmed) {
         sp.setProperty(CONFIG.INGESTION.SCRIPT_PROPS.LAST_SPECID_AUDIT_DATE || 'LAST_SPECID_AUDIT_DATE', new Date().toISOString().slice(0, 10));
       }

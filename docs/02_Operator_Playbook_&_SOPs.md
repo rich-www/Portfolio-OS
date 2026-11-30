@@ -1,6 +1,6 @@
-# 02 — Operator Playbook & Standard Operating Procedures (SOPs) (`v3.13.5`)
+# 02 — Operator Playbook & Standard Operating Procedures (SOPs) (`v3.14.0`)
 
-**Purpose:** Plain-English, step-by-step checklists for running Portfolio OS day-to-day. Most weeks require **0–5 minutes** total.
+**Purpose:** Plain-English, step-by-step checklists for running Portfolio OS day-to-day. Most weeks require **0–5 minutes** total — and the built-in **AI Copilot** runs every deterministic calculator on demand inside Google Sheets or your paid web chat.
 
 ---
 
@@ -10,24 +10,23 @@
 | :--- | :---: | :--- | :--- |
 | **Monday Morning (`07:00 ET`)** | **30 sec** | Read your **Weekly Check-In Email** | Subject tells you immediately: `"✅ Nothing to do this week"` (close email!) or `"N things (~M min)"`. |
 | **Whenever Action Is Needed** | **3–5 min** | **`Portfolio OS` → `▶ Do my routine`** | Opens the **Guided Routine Sidebar**: 1 step at a time, progress bar, plain-English order cards with exact **Fidelity / Schwab / Vanguard** click steps, `"Take me there"` jump button (auto-unhides sheets even in Simple 3-Tab View), and `?` glossary tooltips. |
-| **Power-User Workspace** | **3–5 min** | **`Portfolio OS` → `⚡ Today`** | Single surface for today's to-dos: `Wave plan` vs `Other cash & dividends`, Cash-Drag monitor, Paste-CSV drawer, 35-day Dividend & Dust radar, Pre-Transfer savings router, preview-only Lump-Sum comparator, and Zero-PII AI Copilot prompt builder. |
+| **Daily Hub + Live AI Copilot** | **2–5 min** | **`Portfolio OS` → `⚡ Today`** | Single surface for today's to-dos: `Wave plan` vs `Other cash & dividends`, Cash-Drag monitor, Paste-CSV drawer, **embedded multi-turn AI Copilot** (`Ask AI` + quick chips + `[✓ Confirm & Apply]` action cards + 1-click Full Prompt Copy for Claude / ChatGPT / Gemini). |
+| **Deep Planning & Tax Q&A** | **3–5 min** | **`Portfolio OS` → `🤖 AI Copilot (full view)`** | Spacious modal workspace with all `18` deterministic engines wired in (savings router, lump-sum waves, TLH, Dec 31 Solo 401(k)/Backdoor Roth, ACA/IRMAA, Stress Test, Survivor `§ 1014`), plus Claude Project / Gemini Gem bundle & Live MCP Snapshot export. |
 | **Stuck on a Term?** | **30 sec** | **`⚙️ Settings & help` → `Plain-English investing glossary`** | Search 22 plain-English investing definitions (`Limit order`, `Wash sale`, `SpecID`, `ACATS`, `Rebalance-Only`). |
 
 ---
 
-## Master Menu Directory (`v3.9.0` Verb-First Paths)
+## Master Menu Directory (`v3.14.0` Pruned AI-First Paths)
 
-| Routine / Event | Recommended Action Path | Where to Check in Sheet |
+| Routine / Event | Recommended Action Path | Where to Check / How It Runs |
 | :--- | :--- | :--- |
-| **Daily / Weekly Check-In** | **`▶ Do my routine`** *(or Monday `07:00 ET` email)* | Guided Routine Sidebar (`🎉 You're all caught up!`) |
-| **Deploy Cash or Monthly Deposit** | **`▶ Do my routine`** or **`All tools (advanced)` → `Money In & Rebalancing` → `Record a deposit` / `Get my buy orders`** | `05_Rebalance_&_Contribution_Engine` (Queue + Buy Tickets) |
+| **Daily / Weekly Check-In** | **`▶ Do my routine`** *(or **`⚡ Today`**)* | Guided Routine Sidebar / `⚡ Today` |
+| **Deploy Cash or Monthly Deposit** | **`▶ Do my routine`** or ask **`🤖 AI Copilot`** (`"Route $3,500 savings"`) *(manual: `All tools (advanced)` → `Get my buy orders`)* | `⚡ Today` Queue + Copilot Tool |
 | **Staged Lump-Sum Wave (T-1 / Trade Day)** | **`Portfolio OS` → `Get today's wave orders`** *(top-level action, or via button in `⚡ Today`)* | `09_Staged_Deployment_Plan` (`Sec 1` Plan & `Sec 2` Order Tickets / Fill Recap) |
-| **Check HSA / IRA / 401(k) Eligibility** | **`⚙️ Settings & help` → `Check HSA, IRA & 401(k) contribution eligibility`** | Eligibility & `REBALANCE_ONLY` Modal |
-| **Tax-Loss Harvesting & 30d Dividends** | **`All tools (advanced)` → `Tax-Loss Harvesting, Tax & Lifecycle` → `Check tax-loss harvesting`** | `06_TLH_&_Dividend_Router` (`Sec 1` & `Sec 2`) |
-| **Quarterly Rebalance & Tax-Budgeted Taxable Swaps** | **`All tools (advanced)` → `Money In & Rebalancing` → `Check portfolio balance & tax-free swaps`** / **`Tax-budgeted Taxable rebalance solver`** + **`⚙️ Settings & help` → `Confirm brokerage SpecID settings`** | `05_Rebalance_&_Contribution_Engine` (`Sec 5 & 6`) |
-| **Estate, HSA Receipts, Survivor & Unwind Planners** | **`All tools (advanced)` → `Tax-Loss Harvesting, Tax & Lifecycle` → `Estate & beneficiary readiness audit` / `HSA receipt reserve ledger` / `Survivor stress & Social Security optimizer` / `Concentrated position unwind planner`** | Modal & Private `ScriptProperties` |
-| **Dec Tax / Backdoor Roth / Est Tax** | **`📅 Calendar & deadlines` → `Year-end tax & Solo 401(k) checklist`** & **`Backdoor Roth & Q4 estimated-tax guard`** | `07_Liquidity_&_Tax_Planners` + Checklist Modal |
-| **Annual 1099-B & CPA Pack** | **`All tools (advanced)` → `Tax-Loss Harvesting, Tax & Lifecycle` → `Annual 1099-B & CPA tax pack`** | `04_Transactions_61d` + CPA Pack Dialog |
+| **Sync Balances & Import Lot CSVs** | **`🔄 Sync & CSVs` → `Sync brokerage balances now` / `Import dropped brokerage lot CSVs` / `Verify taxable share totals`** | `02_Accounts_Master`, `03_Holdings_&_Lots` & `04_Transactions_61d` |
+| **AI Keys, Model & Tax Profile** | **`⚙️ Settings & help` → `AI Copilot, API keys & household profile`** | Private `ScriptProperties` (`AI_API_KEY_*` & `LOCAL_HOUSEHOLD_JSON`) |
+| **Check HSA / IRA / 401(k) / TLH / Rebalance / Dec Tax / Stress / Estate** | Ask **`🤖 AI Copilot`** directly via any quick chip or question (calls deterministic V8 tools automatically) | In-Sheet AI Copilot or Claude/ChatGPT/Gemini via `04_AI_Copilot_&_MCP_Guide.md` |
+| **Annual 1099-B, Weekly Email & `.ics` Calendar** | **`All tools (advanced)` → `Manual fallback & tax tools`** | `04_Transactions_61d`, `.ics` modal & CPA Pack Dialog |
 
 ---
 

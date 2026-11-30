@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.14.0] - 2026-11-29
+
+### Added & Redesigned (`AI-COPILOT-01`..`09`: First-Class Unredacted AI Copilot, 4-Provider Agent, Pruned UI & Live MCP)
+- **4-Provider In-Sheet Tool-Calling AI Copilot (`13_AiAgentCopilot.js`, `06_CustomMenu.js`):**
+  - Added native multi-turn `UrlFetchApp` adapters for **Anthropic Claude** (`claude-sonnet-4-5` / `opus-4-5`), **Google Gemini** (`gemini-2.5-pro` / `2.5-flash` with `x-goog-api-key` header auth and `thoughtSignature` preservation), **OpenAI ChatGPT API** (`gpt-4.1` / `gpt-4o` / `o4-mini`), and **OpenRouter / xAI Grok / Custom OpenAI-Compatible** endpoints, with API-key prefix auto-detection (`sk-ant-`, `AIza`, `sk-proj-`, `sk-or-`, `xai-`) and live `[🔌 Test Connection]`.
+  - Wired **18 deterministic tools** (`13` read/simulation tools covering buy tickets, wave plans, savings router, lump-sum comparator, 61d wash/TLH, rebalance/taxable solver, Dec 31 tax & Backdoor Roth, `0%` LTCG/ACA/DAF/RMD, glidepath/stress/SS/survivor `§ 1014`, HSA/IRA eligibility, lot/txn/dividend/fill inspection, CSV dry-run, policy/glossary + `5` two-phase human-confirmed `stage_*` actions rendering 1-click `[✓ Confirm & Apply]` buttons backed by `COPILOT_CONFIRMED_ACTION` governance logs).
+- **Full-Household Context Mode & Hard-Secret Gate (`00_Config.js`, `12_AiCopilotBridge.js`, `11_SchemaMigrationsAndAdapters.js`):**
+  - Added `FULL_HOUSEHOLD` context mode (default in `⚡ Today`, `🤖 AI Copilot (full view)`, and local MCP) preserving real account names, last-4 suffixes, owner names, up to `200` tax lots, `60` transactions, and a pre-calculated `precomputedDigest` (inline buy tickets, rebalance summary, eligibility & wave status) for single-turn external paid chats (**Claude Pro/Max**, **ChatGPT Plus/Pro**, **Gemini Advanced**).
+  - Added `scanForHardSecrets()` and `maskUnredactedOperationalText()` to strip API keys, SimpleFIN URLs, SSNs, and raw 8–12 digit account numbers while keeping `CLIFF_PRESERVING` and `HOMOMORPHIC_SCALED` available as optional privacy toggles and wiping all `AI_API_KEY_*` & `AI_CHAT_HISTORY_JSON` properties in `clearedSecretProps`.
+- **In-Sheet Household Tax & Demographic Profile Modal (`UX-ITER-01` + Settings, `06_CustomMenu.js`, `13_AiAgentCopilot.js`):** Added **`AI Copilot, API keys & household profile`** (`820×620`) allowing users to manage private `ScriptProperties` API keys and `LOCAL_HOUSEHOLD_JSON.householdConfig` (`filingStatus`, `stateOfResidence`, `employmentRegime`, `hsaCoverageType`, MAGI, earned income, spending goal, ages) without touching `Code.gs` or overwriting `accounts`/`stagedDeploymentWaves`.
+- **Pruned AI-First Menu & Redesigned `⚡ Today` (`06_CustomMenu.js`):** Pruned the menu bar to a crisp AI-first structure (`▶ Do my routine`, `⚡ Today`, `🤖 AI Copilot (full view)`, `Get today's wave orders`, `🔄 Sync & CSVs`, `⚙️ Settings & help`, `All tools (advanced)`), promoted **🤖 Portfolio OS AI Copilot** (chips, multi-turn chat, `[✓ Confirm & Apply]`, and 1-click Full Context Copy) into the top hub of `⚡ Today`, and replaced cluttered static bottom mini-calculators (`Route ACH`, `Lump-sum`, `35d Dividend Radar`) with Copilot tools.
+- **Upgraded Local MCP Server (`16` Tools + Live-URL Sync, `mcp/portfolio_os_mcp_server.js`, `06_CustomMenu.js`):** Fixed real-portfolio false-positive blocks by enforcing `scanForHardSecrets()` in default `FULL_HOUSEHOLD` mode (optional `--privacy zero-pii`), added tool #16 `pos_get_full_household_context_and_lots`, and added `--live-url` / `?format=mcp_json` live Web App snapshot sync alongside `--snapshot`.
+- **Tests & Docs:** Updated `T83`, `T127`, `T135`, `T145`, `T191`, `T193`, `T195`, added `T204`–`T213` (`213` Core + `12` Ingestion = `225` tests) plus MCP `FULL_HOUSEHOLD` smoke tests, and rewrote `docs/04_AI_Copilot_&_MCP_Guide.md` for both In-Sheet BYOK and External Paid Chat / Local MCP workflows.
+
+---
+
 ## [3.13.5] - 2026-11-29
 
 ### Fixed & Improved (`CT-01`..`CT-09` & `AI-01`..`AI-05`: One Place to Act + Public-Release & AI Prompt Fixes)

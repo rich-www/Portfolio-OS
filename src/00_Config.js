@@ -6,13 +6,13 @@
  * Architecture: Google Sheets Front-End + Script Automation Engine
  *
  * IMPORTANT (Google Apps Script Code.gs): Always paste 01_Operating_Workbook/Portfolio_OS_AppsScript_Bundle.js
- * (all 13 modules combined, including onOpen) — never paste a single src/*.js module by itself.
+ * (all 14 modules combined, including onOpen) — never paste a single src/*.js module by itself.
  */
 
 var __POS_UNIT_TEST_ISOLATION__ = false;
 
 const CONFIG = {
-  VERSION: '3.13.5',
+  VERSION: '3.14.0',
   SCHEMA_VERSION: 3,
   POLICY_VERSION: '1.4.8',
   LAST_UPDATED: '2026-11-29',
@@ -21,9 +21,13 @@ const CONFIG = {
   MENU_IDS: {
     DO_MY_ROUTINE: '▶ Do my routine',
     COCKPIT: '⚡ Today',
+    AI_COPILOT_WORKSPACE: '🤖 AI Copilot (full view)',
     CALENDAR_DEADLINES: '📅 Calendar & deadlines',
+    SYNC_AND_CSVS_MENU: '🔄 Sync & CSVs',
     SETTINGS_HELP: '⚙️ Settings & help',
     ALL_TOOLS_ADVANCED: 'All tools (advanced)',
+    MANUAL_QA_TOOLS: 'Manual & QA tools',
+    AI_SETTINGS_PROFILE: 'AI Copilot, API keys & household profile',
     RECORD_DEPOSIT: 'Record a deposit',
     GET_BUY_ORDERS: 'Get my buy orders',
     CLEAR_BUY_ORDERS: 'Clear buy order list',
@@ -73,7 +77,7 @@ const CONFIG = {
     TAXABLE_REBALANCE_SOLVER: 'Tax-budgeted taxable rebalance solver',
     SURVIVOR_AND_SS_OPTIMIZER: 'Survivor & Social Security optimizer',
     CONCENTRATED_UNWIND_PLANNER: 'Concentrated position multi-year unwind',
-    RUN_CORE_TESTS: 'Run core acceptance suite (T1-T203)',
+    RUN_CORE_TESTS: 'Run core acceptance suite (T1-T213)',
     RUN_INGESTION_TESTS: 'Run ingestion acceptance tests (I-1 to I-12)',
     BUILD_RESET_WORKBOOK: 'Build / reset workbook structure'
   },
@@ -608,7 +612,16 @@ const CONFIG = {
       SCHEMA_VERSION: 'SCHEMA_VERSION',
       LAST_ACKNOWLEDGED_CONFIG_HASH: 'LAST_ACKNOWLEDGED_CONFIG_HASH',
       BENEFICIARY_REGISTRY_JSON: 'BENEFICIARY_REGISTRY_JSON',
-      HSA_RECEIPTS_LEDGER_JSON: 'HSA_RECEIPTS_LEDGER_JSON'
+      HSA_RECEIPTS_LEDGER_JSON: 'HSA_RECEIPTS_LEDGER_JSON',
+      AI_PROVIDER: 'AI_PROVIDER',
+      AI_MODEL: 'AI_MODEL',
+      AI_CUSTOM_BASE_URL: 'AI_CUSTOM_BASE_URL',
+      AI_API_KEY_ANTHROPIC: 'AI_API_KEY_ANTHROPIC',
+      AI_API_KEY_GEMINI: 'AI_API_KEY_GEMINI',
+      AI_API_KEY_OPENAI: 'AI_API_KEY_OPENAI',
+      AI_API_KEY_COMPAT: 'AI_API_KEY_COMPAT',
+      AI_DEFAULT_PRIVACY_MODE: 'AI_DEFAULT_PRIVACY_MODE',
+      AI_CHAT_HISTORY_JSON: 'AI_CHAT_HISTORY_JSON'
     },
     LOT_SOURCES: {
       CUSTODIAN_CSV: 'CUSTODIAN_CSV',
@@ -1658,6 +1671,8 @@ function getEffectiveHouseholdConfig() {
         const parsed = JSON.parse(raw);
         if (parsed && parsed.householdConfig && typeof parsed.householdConfig === 'object') {
           return Object.assign({}, CONFIG.HOUSEHOLD_CONFIG, parsed.householdConfig);
+        } else if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && parsed.filingStatus) {
+          return Object.assign({}, CONFIG.HOUSEHOLD_CONFIG, parsed);
         }
       }
     }
@@ -3078,6 +3093,76 @@ function scanForNonSyntheticAccountSuffixes(text) {
     matchCount: matches.length,
     matches
   };
+}
+
+/**
+ * v3.14.0 Hard-Secret Scanner (FULL_HOUSEHOLD operational gate):
+ * Blocks credentialed SimpleFIN URLs, AI provider API keys, SSNs, and raw unmasked 8-12 digit
+ * brokerage account numbers while permitting real account nicknames, masked last-4s (e.g. ...1234),
+ * custodian account IDs, owner names, and exact financial figures.
+ */
+function scanForHardSecrets(text) {
+  const str = String(text || '');
+  const matches = [];
+  const patterns = [
+    /https?:\/\/[^\s'"`<>:@]+:[^\s'"`<>@]+@[^\s'"`<>]+/g,
+    /\bsk-ant-[A-Za-z0-9_-]{8,}\b/g,
+    /\bsk-proj-[A-Za-z0-9_-]{8,}\b/g,
+    /\bsk-or-v1-[A-Za-z0-9_-]{8,}\b/g,
+    /\bsk-[A-Za-z0-9_-]{20,}\b/g,
+    /\bAIza[0-9A-Za-z_-]{16,}\b/g,
+    /\bxai-[A-Za-z0-9_-]{8,}\b/g,
+    /\b\d{3}-\d{2}-\d{4}\b/g,
+    /\b[A-Z]\d{8,11}\b/g,
+    /(?<![A-Za-z0-9_.-])(?!1[6-9]\d{8}(?![0-9]))\d{9,12}\b/g
+  ];
+  for (const re of patterns) {
+    const found = str.match(re);
+    if (found && found.length) matches.push(...found);
+  }
+  return {
+    clean: matches.length === 0,
+    matchCount: matches.length,
+    matches
+  };
+}
+
+/**
+ * Strips hard secrets (credentialed URLs, API keys, SSNs) and masks raw 8-12 digit account numbers
+ * to ...last4 while preserving full operational portfolio context for FULL_HOUSEHOLD AI Copilot/MCP.
+ */
+function maskUnredactedOperationalText(text) {
+  let s = String(text === undefined || text === null ? '' : text);
+  if (!s) return s;
+  s = s.replace(/https?:\/\/[^\s'"`<>:@]+:[^\s'"`<>@]+@[^\s'"`<>]+/g, '[REDACTED_CREDENTIAL_URL]');
+  s = s.replace(/\bsk-(?:ant|proj|or-v1)-[A-Za-z0-9_-]{8,}\b/g, '[REDACTED_API_KEY]');
+  s = s.replace(/\bsk-[A-Za-z0-9_-]{20,}\b/g, '[REDACTED_API_KEY]');
+  s = s.replace(/\bAIza[0-9A-Za-z_-]{16,}\b/g, '[REDACTED_API_KEY]');
+  s = s.replace(/\bxai-[A-Za-z0-9_-]{8,}\b/g, '[REDACTED_API_KEY]');
+  s = s.replace(/\b\d{3}-\d{2}-\d{4}\b/g, '[REDACTED_SSN]');
+  s = s.replace(/\b[A-Z]\d{8,11}\b/g, (m) => '...' + m.slice(-4));
+  s = s.replace(/(?<![A-Za-z0-9_.-])(?!1[6-9]\d{8}(?![0-9]))\d{9,12}\b/g, (m) => '...' + m.slice(-4));
+  return s;
+}
+
+function maskUnredactedOperationalDeep(value, seen) {
+  if (value === null || value === undefined) return value;
+  if (typeof value === 'string') return maskUnredactedOperationalText(value);
+  if (typeof value !== 'object') return value;
+  const activeSeen = seen || new Set();
+  if (activeSeen.has(value)) return '[Circular]';
+  const nextSeen = new Set(activeSeen);
+  nextSeen.add(value);
+  if (Array.isArray(value)) return value.map(item => maskUnredactedOperationalDeep(item, nextSeen));
+  const out = {};
+  for (const key of Object.keys(value)) {
+    if (/^(?:apiKey|simpleFinAccessUrl|MOBILE_CHECKIN_TOKEN)$/i.test(key) || /^AI_API_KEY_/i.test(key)) {
+      out[key] = value[key] ? '[REDACTED_API_KEY]' : '';
+    } else {
+      out[key] = maskUnredactedOperationalDeep(value[key], nextSeen);
+    }
+  }
+  return out;
 }
 
 /**
