@@ -16,7 +16,7 @@ const CONFIG = {
   VERSION: '3.20.2',
   SCHEMA_VERSION: 3,
   POLICY_VERSION: '1.4.8',
-  LAST_UPDATED: '2026-11-30',
+  LAST_UPDATED: '2026-12-02',
 
   // UX-03: Stable Verb-First Menu Label Registry (single source cited by onOpen, Conductor & weekly check-in email)
   MENU_IDS: {
