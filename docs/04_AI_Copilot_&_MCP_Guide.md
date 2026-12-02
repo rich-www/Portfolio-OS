@@ -1,4 +1,4 @@
-# 04 — External Paid Chat & Local MCP Bridge Guide (`v3.20.1`)
+# 04 — External Paid Chat & Local MCP Bridge Guide (`v3.20.2`)
 
 **Purpose:** Connect Portfolio OS directly to your frontier subscription (**Claude Pro/Max**, **ChatGPT Plus/Pro**, **Gemini Advanced**) or local desktop agent (**Claude Desktop**, **Gemini CLI**, **Cursor**) with **zero API keys stored inside Google Sheets**, **zero per-token API billing**, **100% of portfolio math, cash waterfalls, limit collars, `SpecID` lot picking, HSA/IRA eligibility, and 61-day wash-sale firewalls pre-computed deterministically by Portfolio OS's V8 engine**, plus a human-confirmed round-trip **`📥 Apply Validated AI Proposal`** importer (with 1-click Undo) for Vanguard/IBKR/PDF lots, Guided IPS setup updates, and Governance memos.
 

@@ -12,7 +12,7 @@
 var __POS_UNIT_TEST_ISOLATION__ = false;
 
 const CONFIG = {
-  VERSION: '3.20.1',
+  VERSION: '3.20.2',
   SCHEMA_VERSION: 3,
   POLICY_VERSION: '1.4.8',
   LAST_UPDATED: '2026-11-30',
@@ -79,7 +79,7 @@ const CONFIG = {
     CONCENTRATED_UNWIND_PLANNER: 'Concentrated position multi-year unwind',
     ANNUAL_VALUE_REPORT: 'Annual value, fee-savings & tax-alpha report',
     VERIFY_PUBLIC_TEMPLATE: 'Verify public template readiness (dry-run)',
-    RUN_CORE_TESTS: 'Run core acceptance suite (T1-T267)',
+    RUN_CORE_TESTS: 'Run core acceptance suite (T1-T268)',
     RUN_INGESTION_TESTS: 'Run ingestion acceptance tests (I-1 to I-12)',
     BUILD_RESET_WORKBOOK: 'Build / reset workbook structure'
   },

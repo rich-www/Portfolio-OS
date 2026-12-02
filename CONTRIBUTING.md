@@ -42,7 +42,7 @@ Every annual tax-pack PR **must**:
    ```powershell
    pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build_bundle.ps1
    ```
-2. **Run Headless V8 Suite, MCP Smoke & Zero-PII CI (`267` Core + `12` Ingestion = `279` tests + `30/30` offline evals):**
+2. **Run Headless V8 Suite, MCP Smoke & Zero-PII CI (`268` Core + `12` Ingestion = `280` tests + `30/30` offline evals):**
    ```bash
    npm test
    ```

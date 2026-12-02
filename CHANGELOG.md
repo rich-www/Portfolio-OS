@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.20.2] - 2026-12-02
+
+### `R320-14` Overdue Staged-Wave Guard (pulled forward ahead of the `2026-12-17` Wave 2 date)
+- **`10_StagedDeploymentEngine.js`, `13_AiAgentCopilot.js`:** An incomplete wave whose `tradeDate` has passed is now flagged `OVERDUE_VERIFY_FILLS`. This applies to `evaluateStagedWaveStatuses()` (`overdue` / `executionStatus`), to `computeStagedWaveExecutionPlan()` (red verify-fills banner and mode), and to the MCP `preview_staged_waves` tool. While a wave is overdue, `brokerExecutionSpec[]` is empty, so nothing reaches a broker MCP until fills are reconciled in Tab `03` / Tab `09`.
+- The overdue check uses the **later** of the requested `asOfDate` and the engine date, so a back-dated MCP request can't re-open executable specs.
+- Tab `09` Col `E` keeps its raw `NEXT DUE` / `SCHEDULED` / `COMPLETED` values, so the sheet's `MATCH("NEXT DUE")` formula and conditional formatting are unchanged.
+- Added acceptance test `T268` (`268` Core + `12` Ingestion = `280` tests). `T36` now runs each wave on its own trade date. *(Batch 2 tests are renumbered `T269`–`T273` because test IDs must stay contiguous.)*
+
+---
+
 ## [3.20.1] - 2026-12-02
 
 ### Batch 1 — CI Parity, AI Proposal Trust Boundary & Execution Safety (`R320-01`–`R320-07`)

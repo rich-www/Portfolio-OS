@@ -291,7 +291,8 @@ function runAllAcceptanceTests(headless) {
       _runIsolatedTest('T264', 'R320-04: Undo History < 7,500-Byte Budget, Hidden-Sheet Offload, Fail-Closed Clear & Explicit Warning', _testT264_R32004UndoHistoryByteBudgetAndOffload),
       _runIsolatedTest('T265', 'R320-05: Engine Date Governs Lot Future-Date Checks & Tab 08 Timestamps (Model asOfDate = Skew Warning Only)', _testT265_R32005EngineDateAnchorsProposals),
       _runIsolatedTest('T266', 'R320-06: Next-Step Guidance Quotes Real Copy-Prompt Button Label & Active Privacy Mode', _testT266_R32006CopyPromptLabelAndPrivacyMode),
-      _runIsolatedTest('T267', 'R320-07: BrokerExecutionSpec Fail-Closed (Safety+64-hex Hash, qty>0, SELL Lot IDs, NOT_APPLICABLE_BUY, No Custodian Guessing)', _testT267_R32007BrokerExecutionSpecHardening)
+      _runIsolatedTest('T267', 'R320-07: BrokerExecutionSpec Fail-Closed (Safety+64-hex Hash, qty>0, SELL Lot IDs, NOT_APPLICABLE_BUY, No Custodian Guessing)', _testT267_R32007BrokerExecutionSpecHardening),
+      _runIsolatedTest('T268', 'R320-14: Past-Due Incomplete Wave = OVERDUE_VERIFY_FILLS & Suppresses brokerExecutionSpec (No Back-Dating)', _testT268_R32014OverdueWaveSuppressesBrokerSpecs)
     ];
   } finally {
     __POS_UNIT_TEST_ISOLATION__ = false;
@@ -1335,7 +1336,9 @@ function _testT36_StagedDeployment8WaveSequentialConvergence() {
       holdings: curHoldings,
       accounts,
       txns: [],
-      prices: CONFIG.REFERENCE_PRICES
+      prices: CONFIG.REFERENCE_PRICES,
+      // R320-14: run each wave on its own trade date (otherwise real-today past a trade date => OVERDUE_VERIFY_FILLS)
+      asOfDate: (DEFAULT_STAGED_WAVES[expectedW - 1] || {}).tradeDate
     });
     detectedWaves.push(plan.selectedWave);
     if (plan.selectedWave !== expectedW || !plan.mode.startsWith('LIVE_EXECUTION')) {
@@ -10874,6 +10877,45 @@ function _testT267_R32007BrokerExecutionSpecHardening() {
     passed,
     expected: 'Specs=2 (BUY VTI NOT_APPLICABLE_BUY/UNKNOWN_CUSTODIAN, SELL VEA SPECIFIC_LOT/Schwab), NoSafety=0, NoFlag=0, Unsigned=0',
     actual: `Specs=${specs.length}(${specs.map(s => `${s.action}:${s.symbol}:${s.taxLotMethod}:${s.custodian}`).join('|')}), NoSafety=${noSafety.length}, NoFlag=${noFlag.length}, Unsigned=${unsigned.length}`
+  };
+}
+
+function _testT268_R32014OverdueWaveSuppressesBrokerSpecs() {
+  const accounts = CONFIG.DEFAULT_ACCOUNTS;
+  const holdings = buildSyntheticDemoHouseholdFixture().lots;
+  const ctxBase = { accounts, holdings, txns: [], prices: CONFIG.REFERENCE_PRICES };
+  const w1 = (DEFAULT_STAGED_WAVES[0] || {}).tradeDate;
+  const w2 = (DEFAULT_STAGED_WAVES[1] || {}).tradeDate;
+
+  // Before Wave 1 trade date: live plan, not overdue
+  const pre = executePortfolioOsCopilotTool('preview_staged_waves', { waveNumber: 1, asOfDate: '2026-11-16' }, Object.assign({}, ctxBase, { asOfDate: '2026-11-16' }));
+  // Engine date after Wave 1 trade date, request back-dated to before it: guard must still trip
+  const backdated = executePortfolioOsCopilotTool('preview_staged_waves', { waveNumber: 1, asOfDate: '2026-11-16' }, Object.assign({}, ctxBase, { asOfDate: '2026-11-25' }));
+  const w1Row = ((backdated.waveStatuses || {}).waves || []).find(w => w.wave === 1) || {};
+  // Direct engine call for Wave 2 one day after its trade date
+  const plan2 = computeStagedWaveExecutionPlan({ requestedWave: 2, holdings, accounts, txns: [], prices: CONFIG.REFERENCE_PRICES, asOfDate: '2026-12-18' });
+  // Tab 09 Col E compatibility: raw status values never become OVERDUE_VERIFY_FILLS
+  const statusEval = evaluateStagedWaveStatuses(holdings, accounts, { asOfDate: '2026-12-18' });
+  const rawStatusesClean = statusEval.waves.every(w => ['COMPLETED', 'NEXT DUE', 'SCHEDULED'].includes(w.status));
+  const w2Eval = statusEval.waves.find(w => w.wave === 2) || {};
+
+  const passed = w1 === '2026-11-23' && w2 === '2026-12-17' &&
+    pre.overdueVerifyFills === false &&
+    backdated.overdueVerifyFills === true && backdated.brokerExecutionSpec.length === 0 &&
+    String(backdated.executionGuard).includes('OVERDUE_VERIFY_FILLS') &&
+    (w1Row.completed === true || w1Row.status === 'OVERDUE_VERIFY_FILLS') &&
+    plan2.overdueVerifyFills === true && plan2.windowStatus.code === 'OVERDUE_VERIFY_FILLS' &&
+    plan2.brokerExecutionSpec.length === 0 && String(plan2.mode).includes('OVERDUE_VERIFY_FILLS') &&
+    rawStatusesClean && (w2Eval.completed === true || w2Eval.executionStatus === 'OVERDUE_VERIFY_FILLS') &&
+    isStagedWaveOverdue({ tradeDate: '2026-12-17' }, false, '2026-12-17') === false &&
+    isStagedWaveOverdue({ tradeDate: '2026-12-17' }, false, '2026-12-18') === true &&
+    isStagedWaveOverdue({ tradeDate: '2026-12-17' }, true, '2026-12-18') === false;
+  return {
+    id: 'T268',
+    name: 'R320-14: Past-Due Incomplete Wave = OVERDUE_VERIFY_FILLS & Suppresses brokerExecutionSpec (No Back-Dating)',
+    passed,
+    expected: 'Pre=live, Backdated(engine 11-25)=OVERDUE+0 specs, Wave2@12-18=OVERDUE+0 specs+red banner, Tab09 raw statuses unchanged',
+    actual: `Pre=${pre.overdueVerifyFills}(${(pre.brokerExecutionSpec || []).length} specs), Back=${backdated.overdueVerifyFills}(${(backdated.brokerExecutionSpec || []).length}), W1=${w1Row.status}, P2=${plan2.overdueVerifyFills}/${plan2.windowStatus && plan2.windowStatus.code}/${(plan2.brokerExecutionSpec || []).length}, RawOk=${rawStatusesClean}, W2=${w2Eval.executionStatus}`
   };
 }
 
