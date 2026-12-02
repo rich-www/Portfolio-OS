@@ -22,6 +22,20 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
+# R320-01: Snapshot SHA-256 of all product source files before the build so mid-run Drive sync rewrites/truncations fail the train.
+function Get-ProductSourceHashes {
+  $map = @{}
+  foreach ($d in @('src', 'core', 'tests', 'mcp', 'bin', 'schemas', 'types', 'taxpacks', 'scripts')) {
+    $dp = Join-Path $root $d
+    if (-not (Test-Path $dp)) { continue }
+    foreach ($fi in (Get-ChildItem -Path $dp -Recurse -File)) {
+      $map[$fi.FullName.Substring($root.Length + 1)] = (Get-FileHash -Algorithm SHA256 -Path $fi.FullName).Hash
+    }
+  }
+  return $map
+}
+$preRunHashes = Get-ProductSourceHashes
+
 Write-Host '1/4 Running deterministic Apps Script bundle build & static gates...' -ForegroundColor Cyan
 $buildOut = pwsh -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'build_bundle.ps1')
 if ($LASTEXITCODE -ne 0) { throw 'build_bundle.ps1 failed.' }
@@ -37,6 +51,13 @@ if (-not $nodeCmd) {
 }
 node (Join-Path $root 'tests/run_headless_ci.js')
 if ($LASTEXITCODE -ne 0) { throw 'Node headless CI failed; release aborted.' }
+
+$postRunHashes = Get-ProductSourceHashes
+$driftFiles = @(@($preRunHashes.Keys) + @($postRunHashes.Keys) | Sort-Object -Unique | Where-Object { $preRunHashes[$_] -ne $postRunHashes[$_] })
+if ($driftFiles.Count -gt 0) {
+  throw "R320-01 Source drift during release train: $($driftFiles -join ', ') changed between build start and CI end (possible Google Drive sync race). Inspect 'git diff' and re-run."
+}
+Write-Host "  [PASS] R320-01 source stability: $($postRunHashes.Count) product files unchanged across build + CI." -ForegroundColor Green
 
 Write-Host "3/4 Checking OSS-09 Live-Money Freeze Window as of $AsOfDate..." -ForegroundColor Cyan
 $dt = [DateTime]::ParseExact($AsOfDate.Substring(0, 10), 'yyyy-MM-dd', [System.Globalization.CultureInfo]::InvariantCulture)

@@ -4873,18 +4873,63 @@ function validateAndApplyNormalizedLotProposal(proposalPayload, options) {
     if (cleanLots.length > 0) {
       const sumShares = Number(cleanLots.reduce((s, x) => s + x.shares, 0).toFixed(6));
       const sumBasisUsd = Number(cleanLots.reduce((s, x) => s + x.costBasisTotal, 0).toFixed(2));
-      if (posObj.statementTotalShares !== undefined && posObj.statementTotalShares !== null && posObj.statementTotalShares !== '') {
-        const stmtSh = Number(posObj.statementTotalShares);
-        if (!Number.isFinite(stmtSh) || Math.abs(sumShares - stmtSh) > 0.001) {
-          errors.push(`Position[${pIdx}] (${ticker}) Share Checksum Mismatch: sum(lots.shares)=${sumShares} vs statementTotalShares=${posObj.statementTotalShares}.`);
+      // R320-02: Statement totals are mandatory (finite) on every position — never optional.
+      const isBlankVal = v => v === undefined || v === null || String(v).trim() === '';
+      const stmtSh = isBlankVal(posObj.statementTotalShares) ? NaN : Number(posObj.statementTotalShares);
+      const stmtCb = isBlankVal(posObj.statementTotalCostBasisUsd) ? NaN : Number(posObj.statementTotalCostBasisUsd);
+      if (!Number.isFinite(stmtSh)) {
+        errors.push(`Position[${pIdx}] (${ticker}): statementTotalShares is required and must be a finite number copied from the statement's position total.`);
+      } else if (Math.abs(sumShares - stmtSh) > 0.001) {
+        errors.push(`Position[${pIdx}] (${ticker}) Share Checksum Mismatch: sum(lots.shares)=${sumShares} vs statementTotalShares=${posObj.statementTotalShares}.`);
+      }
+      if (!Number.isFinite(stmtCb)) {
+        errors.push(`Position[${pIdx}] (${ticker}): statementTotalCostBasisUsd is required and must be a finite number copied from the statement's position total.`);
+      } else if (Math.abs(sumBasisUsd - stmtCb) > 0.10) {
+        errors.push(`Position[${pIdx}] (${ticker}) Basis Checksum Mismatch: sum(lots.costBasis)=${sumBasisUsd.toFixed(2)} vs statementTotalCostBasisUsd=${posObj.statementTotalCostBasisUsd}.`);
+      }
+
+      // R320-02: Model-supplied totals are self-attested. Independent verification must come from the
+      // user typing the statement totals into the drawer, or from live SimpleFIN aggregate rows in Tab 03.
+      const confirmKey = `${resolvedAcct}::${ticker}`;
+      const confMap = opts.userConfirmedStatementTotals && typeof opts.userConfirmedStatementTotals === 'object' ? opts.userConfirmedStatementTotals : {};
+      const userConf = confMap[confirmKey] || confMap[`${rawAcct}::${ticker}`] || null;
+      let sharesVerifiedBy = '';
+      let basisVerifiedBy = '';
+      let userConfirmedShares = '';
+      let userConfirmedBasisUsd = '';
+      if (userConf && typeof userConf === 'object') {
+        if (!isBlankVal(userConf.shares)) {
+          userConfirmedShares = String(userConf.shares).trim();
+          const uSh = Number(String(userConf.shares).replace(/,/g, ''));
+          if (!Number.isFinite(uSh) || Math.abs(uSh - sumShares) > 0.001) {
+            errors.push(`Position[${pIdx}] (${ticker}) User-Confirmed Share Total Mismatch: you entered ${userConfirmedShares} but sum(lots.shares)=${sumShares}.`);
+          } else {
+            sharesVerifiedBy = 'USER_CONFIRMED';
+          }
+        }
+        const rawUserBasis = !isBlankVal(userConf.costBasisUsd) ? userConf.costBasisUsd : userConf.basisUsd;
+        if (!isBlankVal(rawUserBasis)) {
+          userConfirmedBasisUsd = String(rawUserBasis).trim();
+          const uCb = Number(String(rawUserBasis).replace(/[$,]/g, ''));
+          if (!Number.isFinite(uCb) || Math.abs(uCb - sumBasisUsd) > 0.10) {
+            errors.push(`Position[${pIdx}] (${ticker}) User-Confirmed Basis Total Mismatch: you entered ${userConfirmedBasisUsd} but sum(lots.costBasis)=${sumBasisUsd.toFixed(2)}.`);
+          } else {
+            basisVerifiedBy = 'USER_CONFIRMED';
+          }
         }
       }
-      if (posObj.statementTotalCostBasisUsd !== undefined && posObj.statementTotalCostBasisUsd !== null && posObj.statementTotalCostBasisUsd !== '') {
-        const stmtCb = Number(posObj.statementTotalCostBasisUsd);
-        if (!Number.isFinite(stmtCb) || Math.abs(sumBasisUsd - stmtCb) > 0.10) {
-          errors.push(`Position[${pIdx}] (${ticker}) Basis Checksum Mismatch: sum(lots.costBasis)=${sumBasisUsd.toFixed(2)} vs statementTotalCostBasisUsd=${posObj.statementTotalCostBasisUsd}.`);
-        }
+      const simpleFinSrc = CONFIG.INGESTION.LOT_SOURCES.SIMPLEFIN_AGG;
+      const liveAgg = (holdings || []).filter(h => h &&
+        String(h.accountId || '').trim() === resolvedAcct &&
+        String(h.ticker || '').trim().toUpperCase() === ticker &&
+        String(h.lotSource || '') === simpleFinSrc);
+      if (liveAgg.length > 0) {
+        const liveSh = Number(liveAgg.reduce((s, h) => s + (parseFloat(h.shares) || 0), 0).toFixed(6));
+        const liveCb = Number(liveAgg.reduce((s, h) => s + (parseFloat(h.costBasis) || 0), 0).toFixed(2));
+        if (!sharesVerifiedBy && Math.abs(liveSh - sumShares) <= 0.001) sharesVerifiedBy = 'SIMPLEFIN_LIVE';
+        if (!basisVerifiedBy && liveCb > 0 && Math.abs(liveCb - sumBasisUsd) <= 0.10) basisVerifiedBy = 'SIMPLEFIN_LIVE';
       }
+
       if (acctMeta && ticker) {
         normalizedPositions.push({
           accountId: resolvedAcct,
@@ -4893,8 +4938,13 @@ function validateAndApplyNormalizedLotProposal(proposalPayload, options) {
           ticker,
           sumShares,
           sumBasisUsd,
-          statementTotalShares: posObj.statementTotalShares !== undefined ? Number(posObj.statementTotalShares) : null,
-          statementTotalCostBasisUsd: posObj.statementTotalCostBasisUsd !== undefined ? Number(posObj.statementTotalCostBasisUsd) : null,
+          statementTotalShares: Number.isFinite(stmtSh) ? stmtSh : null,
+          statementTotalCostBasisUsd: Number.isFinite(stmtCb) ? stmtCb : null,
+          checksumKey: confirmKey,
+          sharesVerifiedBy,
+          basisVerifiedBy,
+          userConfirmedShares,
+          userConfirmedBasisUsd,
           lots: cleanLots
         });
       }
@@ -4911,6 +4961,24 @@ function validateAndApplyNormalizedLotProposal(proposalPayload, options) {
       errors: cleanErrs,
       groups: [],
       summary: `[VALIDATION FAILED] ${cleanErrs.join(' | ')}`
+    };
+  }
+
+  // R320-02: Every position's share AND basis totals must be independently verified before any Tab 03 write.
+  const unverifiedPositions = normalizedPositions.filter(pos => !pos.sharesVerifiedBy || !pos.basisVerifiedBy);
+  const applyReady = unverifiedPositions.length === 0;
+  if (!dryRun && !applyReady) {
+    const blockErr = `Apply blocked (R320-02): ${unverifiedPositions.length} position(s) have Missing / Unconfirmed statement checksums (${unverifiedPositions.map(x => x.ticker).join(', ')}). Type the share and cost-basis totals exactly as printed on your statement, then Preview & Validate again.`;
+    const cleanBlock = typeof maskUnredactedOperationalText === 'function' ? maskUnredactedOperationalText(blockErr) : blockErr;
+    return {
+      ok: false,
+      valid: false,
+      dryRun,
+      applyReady: false,
+      custodian: String(p.custodian || 'EXT_STATEMENT'),
+      errors: [cleanBlock],
+      groups: [],
+      summary: `[VALIDATION FAILED] ${cleanBlock}`
     };
   }
 
@@ -4934,11 +5002,8 @@ function validateAndApplyNormalizedLotProposal(proposalPayload, options) {
     undoPriorSnapshot.push({
       accountId: pos.accountId,
       ticker: pos.ticker,
-      priorLots: priorLots.map(l => ({
-        acquisitionDate: l.acquisitionDate instanceof Date ? l.acquisitionDate.toISOString().slice(0, 10) : String(l.acquisitionDate || '').slice(0, 10),
-        shares: parseFloat(l.shares) || 0,
-        costBasisTotal: parseFloat(l.costBasis !== undefined ? l.costBasis : l.costBasisTotal) || 0
-      }))
+      // R320-03: full-fidelity snapshot incl. lotSource/reconStatus (Cols R:S) and § 1091(d)/§ 1223(3) Cols U:W
+      priorLots: _snapshotPriorLotsForUndo(hSheet, priorLots, pos.accountId, pos.ticker)
     });
 
     const priorForAnomaly = priorLots.map(l => ({
@@ -5005,8 +5070,17 @@ function validateAndApplyNormalizedLotProposal(proposalPayload, options) {
       priorBasisUsd,
       proposedBasisUsd: pos.sumBasisUsd,
       basisDeltaUsd,
-      checksumSharesPassed: pos.statementTotalShares !== null,
-      checksumBasisPassed: pos.statementTotalCostBasisUsd !== null,
+      checksumKey: pos.checksumKey,
+      statementTotalShares: pos.statementTotalShares,
+      statementTotalCostBasisUsd: pos.statementTotalCostBasisUsd,
+      checksumSharesPassed: Boolean(pos.sharesVerifiedBy),
+      checksumBasisPassed: Boolean(pos.basisVerifiedBy),
+      checksumVerified: Boolean(pos.sharesVerifiedBy && pos.basisVerifiedBy),
+      checksumSource: (pos.sharesVerifiedBy && pos.basisVerifiedBy)
+        ? Array.from(new Set([pos.sharesVerifiedBy, pos.basisVerifiedBy])).join('+')
+        : 'UNCONFIRMED',
+      userConfirmedShares: pos.userConfirmedShares,
+      userConfirmedBasisUsd: pos.userConfirmedBasisUsd,
       fifoAnomaly: Boolean(fifoCheck && fifoCheck.anomalyDetected),
       fifoCheck,
       preserved1091dCount: preservedMatches.length,
@@ -5015,6 +5089,7 @@ function validateAndApplyNormalizedLotProposal(proposalPayload, options) {
   }
 
   let logId = '';
+  let undoPersist = null;
   if (!dryRun) {
     const rawDetail = `[${custodianLabel}] ` + groups.map(g =>
       `${g.accountId} ${g.ticker}: ${g.priorShares} sh ($${g.priorBasisUsd.toFixed(2)}) -> ${g.proposedShares} sh ($${g.proposedBasisUsd.toFixed(2)}, ${g.proposedLotCount} lots)`
@@ -5036,24 +5111,16 @@ function validateAndApplyNormalizedLotProposal(proposalPayload, options) {
       logId = 'LOG_AI_LOTS_' + asOfDate.replace(/-/g, '');
     }
 
-    if (typeof _readAiPropsStore === 'function' && typeof _writeAiPropsStore === 'function') {
-      try {
-        const sp = _readAiPropsStore({ propsStore: opts.propsStore });
-        let hist = [];
-        try {
-          const parsedHist = JSON.parse(sp.get('AI_PROPOSAL_UNDO_HISTORY_JSON') || '[]');
-          if (Array.isArray(parsedHist)) hist = parsedHist;
-        } catch (e) { hist = []; }
-        hist.unshift({
-          logId,
-          asOfDate,
-          timestampIso: new Date().toISOString(),
-          proposalKind: 'NORMALIZED_LOTS',
-          previousHoldings: undoPriorSnapshot
-        });
-        _writeAiPropsStore({ AI_PROPOSAL_UNDO_HISTORY_JSON: JSON.stringify(hist.slice(0, 10)) }, [], { propsStore: opts.propsStore });
-      } catch (e) { }
-    }
+    // R320-04: byte-budgeted undo persistence (no silent catch; overflow offloads or clears stale history + warns)
+    undoPersist = typeof _persistAiProposalUndoEntry === 'function'
+      ? _persistAiProposalUndoEntry({
+        logId,
+        asOfDate,
+        timestampIso: new Date().toISOString(),
+        proposalKind: 'NORMALIZED_LOTS',
+        previousHoldings: undoPriorSnapshot
+      }, { propsStore: opts.propsStore, ss })
+      : { undoAvailable: false, storage: 'NONE', warning: 'Undo unavailable for this apply: undo persistence helper not loaded.' };
 
     if (ss && !__POS_UNIT_TEST_ISOLATION__) {
       try {
@@ -5064,14 +5131,17 @@ function validateAndApplyNormalizedLotProposal(proposalPayload, options) {
     }
   }
 
-  const rawSummary = `[${dryRun ? 'PREVIEW VALID' : 'APPLIED'} | ${custodianLabel}] ` + groups.map(g =>
-    `${g.accountId} ${g.ticker}: ${g.priorLotCount} lots (${g.priorShares} sh, $${g.priorBasisUsd.toFixed(2)}) -> ${g.proposedLotCount} lots (${g.proposedShares} sh, $${g.proposedBasisUsd.toFixed(2)})${g.preserved1091dCount > 0 ? ` [Preserved ${g.preserved1091dCount} §1091(d) lot(s)]` : ''}${g.fifoAnomaly ? ' [⚠️ FIFO ANOMALY]' : ''}`
-  ).join(' | ');
+  const statusTag = dryRun ? (applyReady ? 'PREVIEW VALID' : 'PREVIEW — CHECKSUM UNCONFIRMED') : 'APPLIED';
+  const rawSummary = `[${statusTag} | ${custodianLabel}] ` + groups.map(g =>
+    `${g.accountId} ${g.ticker}: ${g.priorLotCount} lots (${g.priorShares} sh, $${g.priorBasisUsd.toFixed(2)}) -> ${g.proposedLotCount} lots (${g.proposedShares} sh, $${g.proposedBasisUsd.toFixed(2)})${g.checksumVerified ? '' : ' [❌ Missing / Unconfirmed Checksum]'}${g.preserved1091dCount > 0 ? ` [Preserved ${g.preserved1091dCount} §1091(d) lot(s)]` : ''}${g.fifoAnomaly ? ' [⚠️ FIFO ANOMALY]' : ''}`
+  ).join(' | ') + (undoPersist && undoPersist.warning ? ` | ⚠️ ${undoPersist.warning}` : '');
 
   return {
     ok: groups.length > 0,
     valid: true,
     dryRun,
+    applyReady,
+    unconfirmedChecksumCount: unverifiedPositions.length,
     custodian: custodianLabel,
     errors: [],
     groups,
@@ -5080,8 +5150,100 @@ function validateAndApplyNormalizedLotProposal(proposalPayload, options) {
     totalProposedBasisUsd,
     preserved1091dCount: totalPreserved1091d,
     logId,
+    undoAvailable: undoPersist ? Boolean(undoPersist.undoAvailable) : false,
+    undoStorage: undoPersist ? String(undoPersist.storage || 'NONE') : 'NONE',
+    undoWarning: undoPersist ? String(undoPersist.warning || '') : '',
     summary: typeof maskUnredactedOperationalText === 'function' ? maskUnredactedOperationalText(rawSummary) : rawSummary
   };
+}
+
+function _isoDateCellForUndo(v) {
+  if (v instanceof Date && !isNaN(v.getTime())) {
+    const tz = (!__POS_UNIT_TEST_ISOLATION__ && typeof Session !== 'undefined' && Session.getScriptTimeZone) ? Session.getScriptTimeZone() : '';
+    return (tz && typeof Utilities !== 'undefined' && Utilities.formatDate) ? Utilities.formatDate(v, tz, 'yyyy-MM-dd') : v.toISOString().slice(0, 10);
+  }
+  return String(v === undefined || v === null ? '' : v).trim().slice(0, 10);
+}
+
+/**
+ * R320-03: Full-fidelity prior-lot snapshot for AI proposal Undo. Reads Tab 03 rows directly (Cols A:W) so
+ * lotSource / reconStatus (Cols R:S) and § 1091(d) Unadjusted_Cost_Basis / Wash_Sale_Basis_Adj_1091d and
+ * § 1223(3) Tacked_Acquisition_Date_1223 (Cols U:W) survive a rollback. Falls back to holdings objects.
+ * Empty optional fields are omitted to keep the undo entry inside the Script Properties byte budget.
+ */
+function _snapshotPriorLotsForUndo(hSheet, fallbackLots, accountId, ticker) {
+  const compact = (lot) => {
+    const out = { acquisitionDate: lot.acquisitionDate, shares: lot.shares, costBasisTotal: lot.costBasisTotal };
+    for (const k of ['lotSource', 'reconStatus', 'unadjustedBasis', 'washSaleBasisAdj', 'tackedAcquisitionDate']) {
+      const v = lot[k];
+      if (v !== undefined && v !== null && v !== '' && !(typeof v === 'number' && (v === 0 || !Number.isFinite(v)))) out[k] = v;
+    }
+    return out;
+  };
+  if (hSheet && typeof hSheet.getLastRow === 'function' && typeof hSheet.getRange === 'function') {
+    const out = [];
+    const lastRow = hSheet.getLastRow();
+    if (lastRow >= 4) {
+      const rows = hSheet.getRange(4, 1, lastRow - 3, 23).getValues();
+      for (const r of rows) {
+        if (String(r[1] || '').trim() !== accountId || String(r[3] || '').trim().toUpperCase() !== ticker) continue;
+        out.push(compact({
+          acquisitionDate: _isoDateCellForUndo(r[10]),
+          shares: parseFloat(r[5]) || 0,
+          costBasisTotal: parseFloat(r[8]) || 0,
+          lotSource: String(r[17] || '').trim(),
+          reconStatus: String(r[18] || '').trim(),
+          unadjustedBasis: parseFloat(r[20]),
+          washSaleBasisAdj: parseFloat(r[21]),
+          tackedAcquisitionDate: _isoDateCellForUndo(r[22])
+        }));
+      }
+    }
+    return out;
+  }
+  return (fallbackLots || []).map(l => compact({
+    acquisitionDate: _isoDateCellForUndo(l.acquisitionDate),
+    shares: parseFloat(l.shares) || 0,
+    costBasisTotal: parseFloat(l.costBasis !== undefined ? l.costBasis : l.costBasisTotal) || 0,
+    lotSource: String(l.lotSource || '').trim(),
+    reconStatus: String(l.reconciliationStatus || l.reconStatus || '').trim(),
+    unadjustedBasis: parseFloat(l.unadjustedBasis),
+    washSaleBasisAdj: parseFloat(l.washSaleBasisAdj),
+    tackedAcquisitionDate: _isoDateCellForUndo(l.tackedAcquisitionDate)
+  }));
+}
+
+/**
+ * R320-03: After `reconcileCustodianCsvLots` rewrites Cols A:T for an Undo, restore each prior lot's
+ * lotSource / reconStatus (Cols R:S) and § 1091(d) / § 1223(3) Cols U:W onto its deterministic Lot_ID row.
+ */
+function _restorePriorLotMetadataAfterUndo(hSheet, accountId, ticker, priorLots) {
+  if (!hSheet || typeof hSheet.getDataRange !== 'function' || !Array.isArray(priorLots) || priorLots.length === 0) return 0;
+  const data = hSheet.getDataRange().getValues();
+  const rowByLotId = {};
+  for (let r = 3; r < data.length; r++) {
+    if (data[r] && data[r][0]) rowByLotId[String(data[r][0])] = r;
+  }
+  let restored = 0;
+  priorLots.forEach((lot, idx) => {
+    const dateCompact = String(lot.acquisitionDate || '00000000').replace(/-/g, '');
+    const lotId = `${accountId}_${ticker}_${dateCompact}_L${idx + 1}`;
+    const r = rowByLotId[lotId];
+    if (r === undefined) return;
+    if (lot.lotSource || lot.reconStatus) {
+      hSheet.getRange(r + 1, 18, 1, 2).setValues([[lot.lotSource || data[r][17], lot.reconStatus || data[r][18]]]);
+    }
+    const has = v => v !== undefined && v !== null && v !== '';
+    if (has(lot.unadjustedBasis) || has(lot.washSaleBasisAdj) || has(lot.tackedAcquisitionDate)) {
+      hSheet.getRange(r + 1, 21, 1, 3).setValues([[
+        has(lot.unadjustedBasis) ? lot.unadjustedBasis : '',
+        has(lot.washSaleBasisAdj) ? lot.washSaleBasisAdj : '',
+        has(lot.tackedAcquisitionDate) ? lot.tackedAcquisitionDate : ''
+      ]]);
+    }
+    restored++;
+  });
+  return restored;
 }
 
 

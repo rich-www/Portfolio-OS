@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.20.1] - 2026-12-02
+
+### Batch 1 — CI Parity, AI Proposal Trust Boundary & Execution Safety (`R320-01`–`R320-07`)
+- **`R320-01` Build & release drift gates (`scripts/build_bundle.ps1`, `scripts/release_train.ps1`, `scripts/export_clean_public_repo.ps1`):** The bundle is read back after writing and compared by SHA-256. Every `src/*.js` and `core/*.js` file must byte-match its slice of the bundle and stay unchanged during the build. Every registered `T`/`I-` test must have contiguous IDs and a defined function, which catches working-tree truncation. Brace checks now cover `core/*.js`. The release train fails if any product file changes between build start and CI end, and the clean-room exporter refuses to run while tracked files differ from committed `HEAD`.
+- **`R320-02` Statement checksum trust boundary (`08_IngestionEngine.js`, `13_AiAgentCopilot.js`, `06_CustomMenu.js`):** Every `NORMALIZED_LOTS` position now requires finite `statementTotalShares` and `statementTotalCostBasisUsd`. Model-supplied totals no longer count as verification. The preview shows a red **`❌ Missing / Unconfirmed Checksum`** with inputs for the statement totals, and **`✓ Confirm & Apply`** stays disabled (and the server refuses to apply) until each position is user-confirmed or matches a live SimpleFIN aggregate row.
+- **`R320-03` Lossless undo (`08_IngestionEngine.js`, `13_AiAgentCopilot.js`):** The undo snapshot now records each prior lot's `lotSource` / `reconStatus` (Cols `R:S`) and `§ 1091(d)` / `§ 1223(3)` Cols `U:W`. `undoLastAiProposal()` restores them onto the deterministic `Lot_ID` rows.
+- **`R320-04` Undo storage budget (`13_AiAgentCopilot.js`, `08_IngestionEngine.js`, `11_SchemaMigrationsAndAdapters.js`):** Added `_persistAiProposalUndoEntry()`, which keeps `AI_PROPOSAL_UNDO_HISTORY_JSON` under `7,500` UTF-8 bytes. Oversized snapshots move to a hidden `_AI_Undo_Snapshots` sheet keyed by `logId`. If storage overflows or fails, prior undo history is cleared and an explicit **"Undo unavailable for this apply"** warning is returned instead of a silent `ok: true`. The public-template sanitizer deletes the hidden sheet, and the readiness auditor flags it.
+- **`R320-05` Engine-date anchoring (`13_AiAgentCopilot.js`):** Lot future-date checks and Tab `08` timestamps use only the engine date. A model-supplied `asOfDate` produces a skew warning.
+- **`R320-06` Copy-prompt label (`12_AiCopilotBridge.js`, `06_CustomMenu.js`, `tests/run_headless_ci.js`):** Next-step guidance now quotes the real **`📋 Copy Full Prompt + Portfolio Context`** button (single source: `getAiCopyPromptButtonLabel()`) and names the active privacy mode. A CI lint rejects stale labels.
+- **`R320-07` Broker execution specs (`02_MonthlyEngine.js`):** `buildBrokerExecutionSpecs()` emits nothing unless `safetyPassed === true` and `ticketSha256` is a valid 64-hex hash. It also rejects non-positive quantities on buys and sells, marks buys `NOT_APPLICABLE_BUY`, drops sells without `specificLotIds`, and uses the registered custodian or `UNKNOWN_CUSTODIAN` instead of guessing from account IDs.
+- Added acceptance tests `T261`–`T267` (`267` Core + `12` Ingestion = `279` tests + `30/30` evals). Updated `T239`, `T246` and `T253` for the new buy lot method and user-confirmed totals.
+
+---
+
 ## [3.20.0] - 2026-11-30
 
 ### Wave D — `LLM-16` Unified 5-Stage Session Rail & 1-Click Undo + `LLM-20` Annual Value & Tax-Alpha Report + `LLM-17`/`18`/`19` Polish

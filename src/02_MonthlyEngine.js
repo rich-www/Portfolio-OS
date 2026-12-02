@@ -2148,25 +2148,34 @@ function resolveEffectiveFractionalSupport(targetAccount, orderOrDeployableUsd, 
 
 /**
  * Wave B: Emits canonical Dual-MCP "Brain + Hands" BrokerExecutionSpec objects for approved executable orders.
+ * R320-07 fail-closed rules:
+ *  - Emits NOTHING unless the bundle passed the pre-trade safety gate (`safetyPassed === true`) AND carries a
+ *    valid 64-hex `ticketSha256` (no 'UNSIGNED_NO_HASH' specs reach a broker MCP).
+ *  - Rejects non-positive quantities on BOTH buys and sells.
+ *  - BUY specs use `taxLotMethod: 'NOT_APPLICABLE_BUY'`; SELL specs require non-empty `specificLotIds`.
+ *  - Custodian comes only from the registered account (`UNKNOWN_CUSTODIAN` otherwise) — never inferred from IDs.
  */
 function buildBrokerExecutionSpecs(orders, options) {
   const o = options || {};
   const list = Array.isArray(orders) ? orders : [];
   const accts = Array.isArray(o.accounts) ? o.accounts : [];
-  const specSha = String(o.ticketSha256 || '').trim() || 'UNSIGNED_NO_HASH';
+  const specSha = String(o.ticketSha256 || '').trim().toLowerCase();
+  if (o.safetyPassed !== true || !/^[0-9a-f]{64}$/.test(specSha)) return [];
   const specs = [];
   for (const ord of list) {
     if (!ord) continue;
-    const sh = parseFloat(ord.shares) || 0;
+    const sh = parseFloat(ord.shares);
+    if (!Number.isFinite(sh) || sh <= 0) continue;
     const actRaw = String(ord.actionType || ord.action || 'BUY').toUpperCase();
     const isSell = actRaw.includes('SELL');
-    if (!isSell && sh <= 0) continue;
     if (ord.blockedByWashSale || String(ord.priceStatus || '').includes('UNAVAILABLE') || String(ord.spreadStatus || '').startsWith('HALT_')) continue;
     if (!String(ord.ticker || '').trim() || /^(?:CASH|POLICY|SWVXX)$/i.test(String(ord.ticker || '').trim())) continue;
+    const lotIds = Array.isArray(ord.specificLotIds) ? ord.specificLotIds.map(x => String(x || '').trim()).filter(Boolean) : [];
+    if (isSell && lotIds.length === 0) continue;
 
     const acctId = String(ord.accountId || '').trim();
     const acctObj = accts.find(a => a && a.accountId === acctId) || {};
-    const cust = String(acctObj.custodian || (/TAX-02|HSA|R401K|T401K/i.test(acctId) ? 'Fidelity' : 'Schwab'));
+    const cust = String(acctObj.custodian || '').trim() || 'UNKNOWN_CUSTODIAN';
     const acctMask = typeof maskAccountSuffix === 'function'
       ? maskAccountSuffix(acctObj.accountNumber || '', acctId)
       : ('...' + acctId.slice(-4));
@@ -2195,11 +2204,11 @@ function buildBrokerExecutionSpecs(orders, options) {
       maxSpreadBps,
       timeInForce: 'DAY',
       executionWindowEt: String(ord.executionWindow || ord.timing || micro.window || '10:00-11:30 AM ET'),
-      taxLotMethod: 'SPECIFIC_LOT',
-      specificLotIds: Array.isArray(ord.specificLotIds) ? ord.specificLotIds.slice() : [],
+      taxLotMethod: isSell ? 'SPECIFIC_LOT' : 'NOT_APPLICABLE_BUY',
+      specificLotIds: isSell ? lotIds : [],
       ruleTrail,
       ticketSha256: specSha,
-      safetyPassed: o.safetyPassed !== false,
+      safetyPassed: true,
       humanApprovalRequired: true
     });
   }

@@ -443,6 +443,25 @@ try {
       piiLeaks += totalHere;
     }
   }
+
+  // R320-06 UI Label Lint: guidance text must quote the real External Paid Chat button label (single source of truth).
+  if (!runtimeError) {
+    const canonicalLabel = typeof sandbox.getAiCopyPromptButtonLabel === 'function' ? sandbox.getAiCopyPromptButtonLabel() : '';
+    const staleLabelRe = /Copy Zero-PII AI Prompt|Copy Zero-PII Prompt/;
+    // CHANGELOG.md is historical record and may legitimately quote retired labels.
+    const staleHits = checkFiles
+      .filter(fp => path.basename(fp) !== 'CHANGELOG.md')
+      .filter(fp => staleLabelRe.test(fs.readFileSync(fp, 'utf8')))
+      .map(fp => path.relative(rootDir, fp));
+    const menuSrc = fs.readFileSync(path.join(srcDir, '06_CustomMenu.js'), 'utf8');
+    const docsWithLabel = ['README.md', 'docs/04_AI_Copilot_&_MCP_Guide.md']
+      .map(rel => path.join(rootDir, rel))
+      .filter(abs => fs.existsSync(abs))
+      .filter(abs => !fs.readFileSync(abs, 'utf8').includes(canonicalLabel));
+    if (!canonicalLabel || staleHits.length > 0 || !menuSrc.includes('${getAiCopyPromptButtonLabel()}') || docsWithLabel.length > 0) {
+      runtimeError = new Error(`R320-06 UI label lint failed: label="${canonicalLabel}", stale=[${staleHits.join(', ')}], buttonUsesLabelFn=${menuSrc.includes('${getAiCopyPromptButtonLabel()}')}, docsMissingLabel=[${docsWithLabel.map(a => path.relative(rootDir, a)).join(', ')}]`);
+    }
+  }
 } catch (err) {
   runtimeError = err;
 } finally {

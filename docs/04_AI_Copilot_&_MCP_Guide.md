@@ -1,4 +1,4 @@
-# 04 — External Paid Chat & Local MCP Bridge Guide (`v3.20.0`)
+# 04 — External Paid Chat & Local MCP Bridge Guide (`v3.20.1`)
 
 **Purpose:** Connect Portfolio OS directly to your frontier subscription (**Claude Pro/Max**, **ChatGPT Plus/Pro**, **Gemini Advanced**) or local desktop agent (**Claude Desktop**, **Gemini CLI**, **Cursor**) with **zero API keys stored inside Google Sheets**, **zero per-token API billing**, **100% of portfolio math, cash waterfalls, limit collars, `SpecID` lot picking, HSA/IRA eligibility, and 61-day wash-sale firewalls pre-computed deterministically by Portfolio OS's V8 engine**, plus a human-confirmed round-trip **`📥 Apply Validated AI Proposal`** importer (with 1-click Undo) for Vanguard/IBKR/PDF lots, Guided IPS setup updates, and Governance memos.
 
@@ -116,13 +116,14 @@ Connect **Claude Desktop**, **Gemini CLI**, or **Cursor** directly to Portfolio 
 
 ---
 
-## Round-Trip **`📥 Apply Validated AI Proposal`** & 1-Click Undo (`LLM → Sheet`, `v3.19.0–v3.20.0`)
+## Round-Trip **`📥 Apply Validated AI Proposal`** & 1-Click Undo (`LLM → Sheet`, `v3.19.0–v3.20.1`)
 
 Both **`⚡ Today`** and **`🤖 AI Copilot (full view)`** include a collapsible **`📥 Apply Validated AI Proposal`** drawer that closes the loop safely without granting any LLM write permissions:
 1. Copy **`📄 Copy Statement Normalizer Prompt`** (`NORMALIZE_STATEMENT`) or **`🧭 Copy Guided IPS Interview Prompt`** (`IPS_INTERVIEW`) — or emit a `GOVERNANCE_DECISION_MEMO` — from Claude / ChatGPT / Gemini.
 2. Paste the AI's JSON response (`PortfolioOS_AiProposal_v1`, markdown code fences stripped automatically) and click **`Preview & Validate Diff`**.
-3. Apps Script deterministically checks `DomainContract` `#14` (`AiProposalEnvelope`), share/cost-basis checksums (`±0.001` shares / `±$0.10` basis), `<= asOfDate` constraints, allowlisted `Policy_Config` & `LOCAL_HOUSEHOLD_JSON` keys, translates any `ACCT-*` aliases back locally, preserves `§ 1091(d)` Cols `U:W` adjustments, and renders a color-coded Old → New table (**`✓ Confirm & Apply` stays disabled until Preview passes `valid: true`**).
-4. Applying writes safely, stamps `08_Governance_&_Decision_Log` (Cols `A:G` only), saves prior values to `AI_PROPOSAL_UNDO_HISTORY_JSON`, and triggers `autoExportLatestHouseholdSnapshotToDrive()` so your local MCP server hot-reloads the updated workbook state automatically. Need to revert? Click **`↩ Undo Last Proposal`** inside **`⚡ Today`** or **`▶ Do my routine`** (`undoLastAiProposal`) to restore prior lots/settings and log `AI_PROPOSAL_UNDONE` to Tab `08`.
+3. Apps Script deterministically checks `DomainContract` `#14` (`AiProposalEnvelope`), share/cost-basis checksums (`±0.001` shares / `±$0.10` basis), `<= asOfDate` constraints (always the engine's date — a model-supplied `asOfDate` only triggers a skew warning), allowlisted `Policy_Config` & `LOCAL_HOUSEHOLD_JSON` keys, translates any `ACCT-*` aliases back locally, preserves `§ 1091(d)` Cols `U:W` adjustments, and renders a color-coded Old → New table (**`✓ Confirm & Apply` stays disabled until Preview passes `valid: true`**).
+   * **Statement checksums must be independently confirmed (`v3.20.1`):** every `NORMALIZED_LOTS` position must include `statementTotalShares` and `statementTotalCostBasisUsd`, but the AI's own totals are never trusted on their own. Until you type the share and cost-basis totals exactly as printed on your statement into the boxes under **`❌ Missing / Unconfirmed Checksum`** (or a live SimpleFIN aggregate row in Tab `03` already matches), **`✓ Confirm & Apply` stays disabled** and the server refuses the write.
+4. Applying writes safely, stamps `08_Governance_&_Decision_Log` (Cols `A:G` only), saves prior values (including Tab `03` lot provenance and `§ 1091(d)` / `§ 1223(3)` Cols `U:W`) to `AI_PROPOSAL_UNDO_HISTORY_JSON` under a `7,500`-byte budget — large lot snapshots move to a hidden `_AI_Undo_Snapshots` sheet, and if neither fits you see a red **"Undo unavailable for this apply"** warning instead of a silent failure — and triggers `autoExportLatestHouseholdSnapshotToDrive()` so your local MCP server hot-reloads the updated workbook state automatically. Need to revert? Click **`↩ Undo Last Proposal`** inside **`⚡ Today`** or **`▶ Do my routine`** (`undoLastAiProposal`) to restore prior lots/settings and log `AI_PROPOSAL_UNDONE` to Tab `08`.
 
 ---
 

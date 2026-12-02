@@ -1160,7 +1160,7 @@ function buildActionCockpitHtml(params) {
           <input id="aiQuestionInput" type="text" placeholder="Optional question (e.g., How was $1,250 vs $25,000 cash split?)" style="width:100%; box-sizing:border-box; font-size:11px; padding:4px 6px; border:1px solid #cbd5e1; border-radius:3px;" onkeydown="if(event.key==='Enter'){copyAiContextPrompt();}" />
         </div>
         <div style="display:flex; gap:4px; flex-wrap:wrap;">
-          <button type="button" onclick="copyAiContextPrompt()" style="flex:1; font-size:10.5px; font-weight:bold; padding:4px 8px; background:#4338ca; color:#fff; border:none; border-radius:3px; cursor:pointer;">📋 Copy Full Prompt + Portfolio Context</button>
+          <button type="button" onclick="copyAiContextPrompt()" style="flex:1; font-size:10.5px; font-weight:bold; padding:4px 8px; background:#4338ca; color:#fff; border:none; border-radius:3px; cursor:pointer;">${getAiCopyPromptButtonLabel()}</button>
           <button type="button" onclick="openAiWorkspaceModal()" style="font-size:10.5px; padding:4px 7px; background:#1b365d; color:#fff; border:none; border-radius:3px; cursor:pointer;">⤢ MCP &amp; Packs</button>
         </div>
         <div id="aiCopyStatus" style="font-size:10.5px; color:#15803d; margin-top:4px; min-height:14px;"></div>
@@ -1410,8 +1410,22 @@ function buildActionCockpitHtml(params) {
         google.script.run.withSuccessHandler(function(msg){ if (box) box.innerText = msg; }).cockpitMarkOrderPlaced({ accountId: acct, ticker: tkr, estDollars: amt });
       }
       var _lastValidatedProposalRaw = '';
+      var _lastValidatedTotalsJson = '{}';
+      function _collectStmtTotals(outEl) {
+        var o = {};
+        if (!outEl || !outEl.querySelectorAll) return o;
+        var els = outEl.querySelectorAll('.posStmtInput');
+        for (var i = 0; i < els.length; i++) {
+          var k = els[i].getAttribute('data-key'), f = els[i].getAttribute('data-field'), v = (els[i].value || '').trim();
+          if (!k || !f || v === '') continue;
+          o[k] = o[k] || {};
+          o[k][f] = v;
+        }
+        return o;
+      }
       function onAiProposalTextChanged() {
         _lastValidatedProposalRaw = '';
+        _lastValidatedTotalsJson = '{}';
         var btn = document.getElementById('aiProposalApplyBtn');
         if (btn) { btn.disabled = true; btn.style.opacity = '0.5'; }
       }
@@ -1430,13 +1444,16 @@ function buildActionCockpitHtml(params) {
         var out = document.getElementById('aiProposalOut');
         var btn = document.getElementById('aiProposalApplyBtn');
         if (btn) { btn.disabled = true; btn.style.opacity = '0.5'; }
+        _lastValidatedProposalRaw = '';
+        var totalsJson = JSON.stringify(_collectStmtTotals(out));
         if (out) out.innerText = 'Validating PortfolioOS_AiProposal_v1 & checksums...';
         google.script.run.withSuccessHandler(function(rawJson){
           try {
             var res = JSON.parse(rawJson || '{}');
             if (out) out.innerHTML = res.previewHtml || res.summary || 'Validated.';
-            if (res.valid) {
+            if (res.valid && res.applyReady !== false) {
               _lastValidatedProposalRaw = raw;
+              _lastValidatedTotalsJson = totalsJson;
               if (btn) { btn.disabled = false; btn.style.opacity = '1'; }
             }
           } catch (e) {
@@ -1444,7 +1461,7 @@ function buildActionCockpitHtml(params) {
           }
         }).withFailureHandler(function(err){
           if (out) out.innerText = 'Preview failed: ' + ((err && err.message) || String(err));
-        }).cockpitPreviewAiProposal(raw);
+        }).cockpitPreviewAiProposal(raw, totalsJson);
       }
       function applyAiProposal() {
         var raw = (document.getElementById('aiProposalPasteBox').value || '').trim();
@@ -1468,7 +1485,7 @@ function buildActionCockpitHtml(params) {
           }
         }).withFailureHandler(function(err){
           if (out) out.innerText = 'Apply failed: ' + ((err && err.message) || String(err));
-        }).cockpitApplyAiProposal(raw);
+        }).cockpitApplyAiProposal(raw, _lastValidatedTotalsJson);
       }
       function undoLastProposalFromCockpit() {
         var out = document.getElementById('aiProposalOut');
@@ -1531,13 +1548,30 @@ function cockpitGenerateAiPrompt(mode, privacyMode) {
   return res.promptText;
 }
 
-function cockpitPreviewAiProposal(rawText) {
-  const res = previewValidatedAiProposal(String(rawText || ''), {});
+/** R320-02: Parses the drawer's user-typed statement totals ({ 'acct::TICKER': { shares, costBasisUsd } }). */
+function _parseUserConfirmedStatementTotals(totalsJson) {
+  if (!totalsJson) return {};
+  try {
+    const parsed = typeof totalsJson === 'string' ? JSON.parse(totalsJson) : totalsJson;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const out = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (!k || !v || typeof v !== 'object') continue;
+      out[String(k)] = { shares: v.shares !== undefined ? String(v.shares) : '', costBasisUsd: v.costBasisUsd !== undefined ? String(v.costBasisUsd) : '' };
+    }
+    return out;
+  } catch (e) {
+    return {};
+  }
+}
+
+function cockpitPreviewAiProposal(rawText, totalsJson) {
+  const res = previewValidatedAiProposal(String(rawText || ''), { userConfirmedStatementTotals: _parseUserConfirmedStatementTotals(totalsJson) });
   return JSON.stringify(res);
 }
 
-function cockpitApplyAiProposal(rawText) {
-  const res = applyValidatedAiProposal(String(rawText || ''), {});
+function cockpitApplyAiProposal(rawText, totalsJson) {
+  const res = applyValidatedAiProposal(String(rawText || ''), { userConfirmedStatementTotals: _parseUserConfirmedStatementTotals(totalsJson) });
   return JSON.stringify(res);
 }
 
@@ -1743,8 +1777,22 @@ function buildAiCopilotWorkspaceHtml(params) {
     </div>
     <script>
       var _wsLastValidatedProposal = '';
+      var _wsLastValidatedTotalsJson = '{}';
+      function _wsCollectStmtTotals(outEl){
+        var o = {};
+        if (!outEl || !outEl.querySelectorAll) return o;
+        var els = outEl.querySelectorAll('.posStmtInput');
+        for (var i = 0; i < els.length; i++) {
+          var k = els[i].getAttribute('data-key'), f = els[i].getAttribute('data-field'), v = (els[i].value || '').trim();
+          if (!k || !f || v === '') continue;
+          o[k] = o[k] || {};
+          o[k][f] = v;
+        }
+        return o;
+      }
       function wsOnProposalChanged(){
         _wsLastValidatedProposal = '';
+        _wsLastValidatedTotalsJson = '{}';
         var b = document.getElementById('wsProposalApplyBtn');
         if (b) { b.disabled = true; b.style.opacity = '0.5'; }
       }
@@ -1753,14 +1801,16 @@ function buildAiCopilotWorkspaceHtml(params) {
         var out = document.getElementById('wsProposalOut');
         var b = document.getElementById('wsProposalApplyBtn');
         if (b) { b.disabled = true; b.style.opacity = '0.5'; }
+        _wsLastValidatedProposal = '';
+        var totalsJson = JSON.stringify(_wsCollectStmtTotals(out));
         out.innerText = 'Validating proposal envelope & checksums...';
         google.script.run.withSuccessHandler(function(rawJson){
           try {
             var res = JSON.parse(rawJson || '{}');
             out.innerHTML = res.previewHtml || res.summary || 'Validated.';
-            if (res.valid) { _wsLastValidatedProposal = raw; if (b) { b.disabled = false; b.style.opacity = '1'; } }
+            if (res.valid && res.applyReady !== false) { _wsLastValidatedProposal = raw; _wsLastValidatedTotalsJson = totalsJson; if (b) { b.disabled = false; b.style.opacity = '1'; } }
           } catch (e) { out.innerText = 'Preview error: ' + e.message; }
-        }).withFailureHandler(function(err){ out.innerText = (err && err.message) || String(err); }).cockpitPreviewAiProposal(raw);
+        }).withFailureHandler(function(err){ out.innerText = (err && err.message) || String(err); }).cockpitPreviewAiProposal(raw, totalsJson);
       }
       function wsApplyProposal(){
         var raw = (document.getElementById('wsProposalBox').value || '').trim();
@@ -1774,7 +1824,7 @@ function buildAiCopilotWorkspaceHtml(params) {
             var res = JSON.parse(rawJson || '{}');
             out.innerHTML = res.previewHtml || res.summary || 'Applied.';
           } catch (e) { out.innerText = 'Apply error: ' + e.message; }
-        }).withFailureHandler(function(err){ out.innerText = (err && err.message) || String(err); }).cockpitApplyAiProposal(raw);
+        }).withFailureHandler(function(err){ out.innerText = (err && err.message) || String(err); }).cockpitApplyAiProposal(raw, _wsLastValidatedTotalsJson);
       }
       function _wsSelectedPv(){
         var s = document.getElementById('wsPrivSelect');

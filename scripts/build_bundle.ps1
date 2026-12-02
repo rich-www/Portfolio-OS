@@ -5,20 +5,68 @@ $registryPath = Join-Path $root 'core\engine_registry.js'
 $conceptLibPath = Join-Path $root 'core\concept_library.js'
 $nl = [Environment]::NewLine
 $bundleParts = @()
+$sliceSources = @()  # R320-01: (label, path, content) captured at bundle time for post-build parity
 foreach ($f in $files) {
-  $bundleParts += "// ==================== $($f.Name) ====================" + $nl + (Get-Content -Raw -Encoding UTF8 -Path $f.FullName)
+  $srcText = Get-Content -Raw -Encoding UTF8 -Path $f.FullName
+  $sliceSources += [pscustomobject]@{ Label = "src/$($f.Name)"; Path = $f.FullName; Text = $srcText }
+  $bundleParts += "// ==================== $($f.Name) ====================" + $nl + $srcText
   if ($f.Name -eq '00_Config.js') {
     if (Test-Path $registryPath) {
-      $bundleParts += "// ==================== core/engine_registry.js ====================" + $nl + (Get-Content -Raw -Encoding UTF8 -Path $registryPath)
+      $regText = Get-Content -Raw -Encoding UTF8 -Path $registryPath
+      $sliceSources += [pscustomobject]@{ Label = 'core/engine_registry.js'; Path = $registryPath; Text = $regText }
+      $bundleParts += "// ==================== core/engine_registry.js ====================" + $nl + $regText
     }
     if (Test-Path $conceptLibPath) {
-      $bundleParts += "// ==================== core/concept_library.js ====================" + $nl + (Get-Content -Raw -Encoding UTF8 -Path $conceptLibPath)
+      $conText = Get-Content -Raw -Encoding UTF8 -Path $conceptLibPath
+      $sliceSources += [pscustomobject]@{ Label = 'core/concept_library.js'; Path = $conceptLibPath; Text = $conText }
+      $bundleParts += "// ==================== core/concept_library.js ====================" + $nl + $conText
     }
   }
 }
 $bundleText = $bundleParts -join ($nl + $nl)
 $bundlePath = Join-Path $root '01_Operating_Workbook\Portfolio_OS_AppsScript_Bundle.js'
-[System.IO.File]::WriteAllText($bundlePath, $bundleText, (New-Object System.Text.UTF8Encoding $false))
+$utf8NoBom = New-Object System.Text.UTF8Encoding $false
+[System.IO.File]::WriteAllText($bundlePath, $bundleText, $utf8NoBom)
+
+# R320-01 Gate A: Read-back byte parity (detects Drive for Desktop rewriting the bundle immediately after write)
+$sha = [System.Security.Cryptography.SHA256]::Create()
+$expectedHash = [System.BitConverter]::ToString($sha.ComputeHash($utf8NoBom.GetBytes($bundleText))).Replace('-', '')
+$actualHash = [System.BitConverter]::ToString($sha.ComputeHash([System.IO.File]::ReadAllBytes($bundlePath))).Replace('-', '')
+if ($expectedHash -ne $actualHash) {
+  throw "R320-01 Bundle read-back parity failed: on-disk bundle SHA-256 differs from built text (possible Google Drive sync race). Re-run after Drive settles."
+}
+
+# R320-01 Gate B: Per-slice parity — every src/*.js + core/*.js must still byte-match its slice inside the written bundle
+$bundleOnDisk = [System.IO.File]::ReadAllText($bundlePath, $utf8NoBom)
+foreach ($s in $sliceSources) {
+  $nowText = Get-Content -Raw -Encoding UTF8 -Path $s.Path
+  if ($nowText -cne $s.Text) {
+    throw "R320-01 Source drift: $($s.Label) changed on disk during the build (possible Google Drive sync race / truncation). Check 'git diff' and re-run."
+  }
+  $marker = "// ==================== $(if ($s.Label -like 'src/*') { $s.Label.Substring(4) } else { $s.Label }) ===================="
+  $idx = $bundleOnDisk.IndexOf($marker + $nl, [System.StringComparison]::Ordinal)
+  if ($idx -lt 0 -or [string]::CompareOrdinal($bundleOnDisk, $idx + $marker.Length + $nl.Length, $s.Text, 0, $s.Text.Length) -ne 0) {
+    throw "R320-01 Bundle slice parity failed for $($s.Label): bundle slice does not byte-match source file."
+  }
+}
+
+# R320-01 Gate C: Test-harness structural integrity (catches tail truncations like the v3.20.0 _testT238/_testT239 incident)
+foreach ($h in @(@{ File = 'src\07_TestHarness_T1_T14.js'; Rx = "_runIsolatedTest\('T(\d+)',\s*'(?:[^'\\]|\\.)*',\s*([A-Za-z0-9_]+)\)"; Prefix = 'T' },
+                 @{ File = 'src\09_TestHarness_Ingestion_I1_I5.js'; Rx = "runIso\('I-(\d+)',\s*'(?:[^'\\]|\\.)*',\s*([A-Za-z0-9_]+)\)"; Prefix = 'I-' })) {
+  $hRaw = Get-Content -Raw -Encoding UTF8 -Path (Join-Path $root $h.File)
+  $regs = [regex]::Matches($hRaw, $h.Rx)
+  if ($regs.Count -eq 0) { throw "R320-01 Harness gate: no registered tests found in $($h.File)" }
+  $ids = @($regs | ForEach-Object { [int]$_.Groups[1].Value })
+  for ($i = 0; $i -lt $ids.Count; $i++) {
+    if ($ids[$i] -ne ($i + 1)) { throw "R320-01 Harness gate: $($h.File) test IDs not contiguous at position $($i + 1) (found $($h.Prefix)$($ids[$i]))" }
+  }
+  foreach ($m in $regs) {
+    $fnRef = $m.Groups[2].Value
+    if ($hRaw -notmatch "(?m)^function\s+$([regex]::Escape($fnRef))\s*\(") {
+      throw "R320-01 Harness gate: $($h.Prefix)$($m.Groups[1].Value) references missing function $fnRef in $($h.File) (truncated working tree?)"
+    }
+  }
+}
 
 $fnMatches = [regex]::Matches($bundleText, '(?m)^function\s+([A-Za-z0-9_]+)\s*\(')
 $fnNames = $fnMatches | ForEach-Object { $_.Groups[1].Value }
@@ -27,7 +75,8 @@ if ($dups.Count -gt 0) {
   throw ("Duplicate top-level functions detected: " + ($dups -join ', '))
 }
 
-foreach ($f in $files) {
+$braceFiles = @($files) + @(Get-ChildItem -Path (Join-Path $root 'core') -Filter '*.js' -ErrorAction SilentlyContinue)
+foreach ($f in $braceFiles) {
   $raw = Get-Content -Raw -Encoding UTF8 -Path $f.FullName
   $o = ([regex]::Matches($raw, '\{')).Count
   $c = ([regex]::Matches($raw, '\}')).Count

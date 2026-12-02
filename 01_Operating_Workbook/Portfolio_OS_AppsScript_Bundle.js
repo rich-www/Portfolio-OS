@@ -13,7 +13,7 @@
 var __POS_UNIT_TEST_ISOLATION__ = false;
 
 const CONFIG = {
-  VERSION: '3.20.0',
+  VERSION: '3.20.1',
   SCHEMA_VERSION: 3,
   POLICY_VERSION: '1.4.8',
   LAST_UPDATED: '2026-11-30',
@@ -80,7 +80,7 @@ const CONFIG = {
     CONCENTRATED_UNWIND_PLANNER: 'Concentrated position multi-year unwind',
     ANNUAL_VALUE_REPORT: 'Annual value, fee-savings & tax-alpha report',
     VERIFY_PUBLIC_TEMPLATE: 'Verify public template readiness (dry-run)',
-    RUN_CORE_TESTS: 'Run core acceptance suite (T1-T260)',
+    RUN_CORE_TESTS: 'Run core acceptance suite (T1-T267)',
     RUN_INGESTION_TESTS: 'Run ingestion acceptance tests (I-1 to I-12)',
     BUILD_RESET_WORKBOOK: 'Build / reset workbook structure'
   },
@@ -8243,25 +8243,34 @@ function resolveEffectiveFractionalSupport(targetAccount, orderOrDeployableUsd, 
 
 /**
  * Wave B: Emits canonical Dual-MCP "Brain + Hands" BrokerExecutionSpec objects for approved executable orders.
+ * R320-07 fail-closed rules:
+ *  - Emits NOTHING unless the bundle passed the pre-trade safety gate (`safetyPassed === true`) AND carries a
+ *    valid 64-hex `ticketSha256` (no 'UNSIGNED_NO_HASH' specs reach a broker MCP).
+ *  - Rejects non-positive quantities on BOTH buys and sells.
+ *  - BUY specs use `taxLotMethod: 'NOT_APPLICABLE_BUY'`; SELL specs require non-empty `specificLotIds`.
+ *  - Custodian comes only from the registered account (`UNKNOWN_CUSTODIAN` otherwise) — never inferred from IDs.
  */
 function buildBrokerExecutionSpecs(orders, options) {
   const o = options || {};
   const list = Array.isArray(orders) ? orders : [];
   const accts = Array.isArray(o.accounts) ? o.accounts : [];
-  const specSha = String(o.ticketSha256 || '').trim() || 'UNSIGNED_NO_HASH';
+  const specSha = String(o.ticketSha256 || '').trim().toLowerCase();
+  if (o.safetyPassed !== true || !/^[0-9a-f]{64}$/.test(specSha)) return [];
   const specs = [];
   for (const ord of list) {
     if (!ord) continue;
-    const sh = parseFloat(ord.shares) || 0;
+    const sh = parseFloat(ord.shares);
+    if (!Number.isFinite(sh) || sh <= 0) continue;
     const actRaw = String(ord.actionType || ord.action || 'BUY').toUpperCase();
     const isSell = actRaw.includes('SELL');
-    if (!isSell && sh <= 0) continue;
     if (ord.blockedByWashSale || String(ord.priceStatus || '').includes('UNAVAILABLE') || String(ord.spreadStatus || '').startsWith('HALT_')) continue;
     if (!String(ord.ticker || '').trim() || /^(?:CASH|POLICY|SWVXX)$/i.test(String(ord.ticker || '').trim())) continue;
+    const lotIds = Array.isArray(ord.specificLotIds) ? ord.specificLotIds.map(x => String(x || '').trim()).filter(Boolean) : [];
+    if (isSell && lotIds.length === 0) continue;
 
     const acctId = String(ord.accountId || '').trim();
     const acctObj = accts.find(a => a && a.accountId === acctId) || {};
-    const cust = String(acctObj.custodian || (/TAX-02|HSA|R401K|T401K/i.test(acctId) ? 'Fidelity' : 'Schwab'));
+    const cust = String(acctObj.custodian || '').trim() || 'UNKNOWN_CUSTODIAN';
     const acctMask = typeof maskAccountSuffix === 'function'
       ? maskAccountSuffix(acctObj.accountNumber || '', acctId)
       : ('...' + acctId.slice(-4));
@@ -8290,11 +8299,11 @@ function buildBrokerExecutionSpecs(orders, options) {
       maxSpreadBps,
       timeInForce: 'DAY',
       executionWindowEt: String(ord.executionWindow || ord.timing || micro.window || '10:00-11:30 AM ET'),
-      taxLotMethod: 'SPECIFIC_LOT',
-      specificLotIds: Array.isArray(ord.specificLotIds) ? ord.specificLotIds.slice() : [],
+      taxLotMethod: isSell ? 'SPECIFIC_LOT' : 'NOT_APPLICABLE_BUY',
+      specificLotIds: isSell ? lotIds : [],
       ruleTrail,
       ticketSha256: specSha,
-      safetyPassed: o.safetyPassed !== false,
+      safetyPassed: true,
       humanApprovalRequired: true
     });
   }
@@ -19739,7 +19748,7 @@ function buildActionCockpitHtml(params) {
           <input id="aiQuestionInput" type="text" placeholder="Optional question (e.g., How was $1,250 vs $25,000 cash split?)" style="width:100%; box-sizing:border-box; font-size:11px; padding:4px 6px; border:1px solid #cbd5e1; border-radius:3px;" onkeydown="if(event.key==='Enter'){copyAiContextPrompt();}" />
         </div>
         <div style="display:flex; gap:4px; flex-wrap:wrap;">
-          <button type="button" onclick="copyAiContextPrompt()" style="flex:1; font-size:10.5px; font-weight:bold; padding:4px 8px; background:#4338ca; color:#fff; border:none; border-radius:3px; cursor:pointer;">📋 Copy Full Prompt + Portfolio Context</button>
+          <button type="button" onclick="copyAiContextPrompt()" style="flex:1; font-size:10.5px; font-weight:bold; padding:4px 8px; background:#4338ca; color:#fff; border:none; border-radius:3px; cursor:pointer;">${getAiCopyPromptButtonLabel()}</button>
           <button type="button" onclick="openAiWorkspaceModal()" style="font-size:10.5px; padding:4px 7px; background:#1b365d; color:#fff; border:none; border-radius:3px; cursor:pointer;">⤢ MCP &amp; Packs</button>
         </div>
         <div id="aiCopyStatus" style="font-size:10.5px; color:#15803d; margin-top:4px; min-height:14px;"></div>
@@ -19989,8 +19998,22 @@ function buildActionCockpitHtml(params) {
         google.script.run.withSuccessHandler(function(msg){ if (box) box.innerText = msg; }).cockpitMarkOrderPlaced({ accountId: acct, ticker: tkr, estDollars: amt });
       }
       var _lastValidatedProposalRaw = '';
+      var _lastValidatedTotalsJson = '{}';
+      function _collectStmtTotals(outEl) {
+        var o = {};
+        if (!outEl || !outEl.querySelectorAll) return o;
+        var els = outEl.querySelectorAll('.posStmtInput');
+        for (var i = 0; i < els.length; i++) {
+          var k = els[i].getAttribute('data-key'), f = els[i].getAttribute('data-field'), v = (els[i].value || '').trim();
+          if (!k || !f || v === '') continue;
+          o[k] = o[k] || {};
+          o[k][f] = v;
+        }
+        return o;
+      }
       function onAiProposalTextChanged() {
         _lastValidatedProposalRaw = '';
+        _lastValidatedTotalsJson = '{}';
         var btn = document.getElementById('aiProposalApplyBtn');
         if (btn) { btn.disabled = true; btn.style.opacity = '0.5'; }
       }
@@ -20009,13 +20032,16 @@ function buildActionCockpitHtml(params) {
         var out = document.getElementById('aiProposalOut');
         var btn = document.getElementById('aiProposalApplyBtn');
         if (btn) { btn.disabled = true; btn.style.opacity = '0.5'; }
+        _lastValidatedProposalRaw = '';
+        var totalsJson = JSON.stringify(_collectStmtTotals(out));
         if (out) out.innerText = 'Validating PortfolioOS_AiProposal_v1 & checksums...';
         google.script.run.withSuccessHandler(function(rawJson){
           try {
             var res = JSON.parse(rawJson || '{}');
             if (out) out.innerHTML = res.previewHtml || res.summary || 'Validated.';
-            if (res.valid) {
+            if (res.valid && res.applyReady !== false) {
               _lastValidatedProposalRaw = raw;
+              _lastValidatedTotalsJson = totalsJson;
               if (btn) { btn.disabled = false; btn.style.opacity = '1'; }
             }
           } catch (e) {
@@ -20023,7 +20049,7 @@ function buildActionCockpitHtml(params) {
           }
         }).withFailureHandler(function(err){
           if (out) out.innerText = 'Preview failed: ' + ((err && err.message) || String(err));
-        }).cockpitPreviewAiProposal(raw);
+        }).cockpitPreviewAiProposal(raw, totalsJson);
       }
       function applyAiProposal() {
         var raw = (document.getElementById('aiProposalPasteBox').value || '').trim();
@@ -20047,7 +20073,7 @@ function buildActionCockpitHtml(params) {
           }
         }).withFailureHandler(function(err){
           if (out) out.innerText = 'Apply failed: ' + ((err && err.message) || String(err));
-        }).cockpitApplyAiProposal(raw);
+        }).cockpitApplyAiProposal(raw, _lastValidatedTotalsJson);
       }
       function undoLastProposalFromCockpit() {
         var out = document.getElementById('aiProposalOut');
@@ -20110,13 +20136,30 @@ function cockpitGenerateAiPrompt(mode, privacyMode) {
   return res.promptText;
 }
 
-function cockpitPreviewAiProposal(rawText) {
-  const res = previewValidatedAiProposal(String(rawText || ''), {});
+/** R320-02: Parses the drawer's user-typed statement totals ({ 'acct::TICKER': { shares, costBasisUsd } }). */
+function _parseUserConfirmedStatementTotals(totalsJson) {
+  if (!totalsJson) return {};
+  try {
+    const parsed = typeof totalsJson === 'string' ? JSON.parse(totalsJson) : totalsJson;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const out = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (!k || !v || typeof v !== 'object') continue;
+      out[String(k)] = { shares: v.shares !== undefined ? String(v.shares) : '', costBasisUsd: v.costBasisUsd !== undefined ? String(v.costBasisUsd) : '' };
+    }
+    return out;
+  } catch (e) {
+    return {};
+  }
+}
+
+function cockpitPreviewAiProposal(rawText, totalsJson) {
+  const res = previewValidatedAiProposal(String(rawText || ''), { userConfirmedStatementTotals: _parseUserConfirmedStatementTotals(totalsJson) });
   return JSON.stringify(res);
 }
 
-function cockpitApplyAiProposal(rawText) {
-  const res = applyValidatedAiProposal(String(rawText || ''), {});
+function cockpitApplyAiProposal(rawText, totalsJson) {
+  const res = applyValidatedAiProposal(String(rawText || ''), { userConfirmedStatementTotals: _parseUserConfirmedStatementTotals(totalsJson) });
   return JSON.stringify(res);
 }
 
@@ -20322,8 +20365,22 @@ function buildAiCopilotWorkspaceHtml(params) {
     </div>
     <script>
       var _wsLastValidatedProposal = '';
+      var _wsLastValidatedTotalsJson = '{}';
+      function _wsCollectStmtTotals(outEl){
+        var o = {};
+        if (!outEl || !outEl.querySelectorAll) return o;
+        var els = outEl.querySelectorAll('.posStmtInput');
+        for (var i = 0; i < els.length; i++) {
+          var k = els[i].getAttribute('data-key'), f = els[i].getAttribute('data-field'), v = (els[i].value || '').trim();
+          if (!k || !f || v === '') continue;
+          o[k] = o[k] || {};
+          o[k][f] = v;
+        }
+        return o;
+      }
       function wsOnProposalChanged(){
         _wsLastValidatedProposal = '';
+        _wsLastValidatedTotalsJson = '{}';
         var b = document.getElementById('wsProposalApplyBtn');
         if (b) { b.disabled = true; b.style.opacity = '0.5'; }
       }
@@ -20332,14 +20389,16 @@ function buildAiCopilotWorkspaceHtml(params) {
         var out = document.getElementById('wsProposalOut');
         var b = document.getElementById('wsProposalApplyBtn');
         if (b) { b.disabled = true; b.style.opacity = '0.5'; }
+        _wsLastValidatedProposal = '';
+        var totalsJson = JSON.stringify(_wsCollectStmtTotals(out));
         out.innerText = 'Validating proposal envelope & checksums...';
         google.script.run.withSuccessHandler(function(rawJson){
           try {
             var res = JSON.parse(rawJson || '{}');
             out.innerHTML = res.previewHtml || res.summary || 'Validated.';
-            if (res.valid) { _wsLastValidatedProposal = raw; if (b) { b.disabled = false; b.style.opacity = '1'; } }
+            if (res.valid && res.applyReady !== false) { _wsLastValidatedProposal = raw; _wsLastValidatedTotalsJson = totalsJson; if (b) { b.disabled = false; b.style.opacity = '1'; } }
           } catch (e) { out.innerText = 'Preview error: ' + e.message; }
-        }).withFailureHandler(function(err){ out.innerText = (err && err.message) || String(err); }).cockpitPreviewAiProposal(raw);
+        }).withFailureHandler(function(err){ out.innerText = (err && err.message) || String(err); }).cockpitPreviewAiProposal(raw, totalsJson);
       }
       function wsApplyProposal(){
         var raw = (document.getElementById('wsProposalBox').value || '').trim();
@@ -20353,7 +20412,7 @@ function buildAiCopilotWorkspaceHtml(params) {
             var res = JSON.parse(rawJson || '{}');
             out.innerHTML = res.previewHtml || res.summary || 'Applied.';
           } catch (e) { out.innerText = 'Apply error: ' + e.message; }
-        }).withFailureHandler(function(err){ out.innerText = (err && err.message) || String(err); }).cockpitApplyAiProposal(raw);
+        }).withFailureHandler(function(err){ out.innerText = (err && err.message) || String(err); }).cockpitApplyAiProposal(raw, _wsLastValidatedTotalsJson);
       }
       function _wsSelectedPv(){
         var s = document.getElementById('wsPrivSelect');
@@ -21566,7 +21625,14 @@ function runAllAcceptanceTests(headless) {
       _runIsolatedTest('T257', 'Wave D: LLM-17 Non-Destructive Public Template Readiness Auditor & Expanded Secret Wipe List', _testT257_Llm17PublicTemplateReadinessAuditor),
       _runIsolatedTest('T258', 'Wave D: Menu Spec Handler Coverage (30 Items <= 32 Cap) & New Modal Entrypoints', _testT258_MenuSpecHandlersAndWaveDEntrypoints),
       _runIsolatedTest('T259', 'Wave D: Full 4-Wave Integration (2027 Tax Pack + Proposal Apply/Undo + Value Report + Hygiene Audit)', _testT259_FullFourWaveIntegrationScenario),
-      _runIsolatedTest('T260', 'v3.20.0 Wave D Release Gate (260 Core + 12 Ingestion = 272 Tests, 15 Tools, 14 Contracts & 4-Wave Complete)', _testT260_V3200WaveDReleaseGate)
+      _runIsolatedTest('T260', 'v3.20.0 Wave D Release Gate (260 Core + 12 Ingestion = 272 Tests, 15 Tools, 14 Contracts & 4-Wave Complete)', _testT260_V3200WaveDReleaseGate),
+      _runIsolatedTest('T261', 'R320-01: Test-Harness Structural Integrity (Contiguous IDs & Every Registered Test Function Defined)', _testT261_R32001HarnessStructuralIntegrity),
+      _runIsolatedTest('T262', 'R320-02: NORMALIZED_LOTS Requires Finite Statement Totals + User-Confirmed or SimpleFIN-Verified Checksums', _testT262_R32002StatementChecksumTrustBoundary),
+      _runIsolatedTest('T263', 'R320-03: AI Proposal Undo Restores Tab 03 Cols U:W (§ 1091(d) / § 1223(3)) + lotSource/reconStatus', _testT263_R32003UndoRestoresColsUWAndProvenance),
+      _runIsolatedTest('T264', 'R320-04: Undo History < 7,500-Byte Budget, Hidden-Sheet Offload, Fail-Closed Clear & Explicit Warning', _testT264_R32004UndoHistoryByteBudgetAndOffload),
+      _runIsolatedTest('T265', 'R320-05: Engine Date Governs Lot Future-Date Checks & Tab 08 Timestamps (Model asOfDate = Skew Warning Only)', _testT265_R32005EngineDateAnchorsProposals),
+      _runIsolatedTest('T266', 'R320-06: Next-Step Guidance Quotes Real Copy-Prompt Button Label & Active Privacy Mode', _testT266_R32006CopyPromptLabelAndPrivacyMode),
+      _runIsolatedTest('T267', 'R320-07: BrokerExecutionSpec Fail-Closed (Safety+64-hex Hash, qty>0, SELL Lot IDs, NOT_APPLICABLE_BUY, No Custodian Guessing)', _testT267_R32007BrokerExecutionSpecHardening)
     ];
   } finally {
     __POS_UNIT_TEST_ISOLATION__ = false;
@@ -31092,7 +31158,8 @@ function _testT239_BrokerExecutionSpecDualMcpContract() {
     prices: CONFIG.REFERENCE_PRICES
   });
   const buySpecs = Array.isArray(buyRes.brokerExecutionSpec) ? buyRes.brokerExecutionSpec : [];
-  const buyValid = buySpecs.length >= 1 && buySpecs.every(sp => validateDomainContract('BrokerExecutionSpec', sp).valid && sp.orderType === 'LIMIT' && sp.taxLotMethod === 'SPECIFIC_LOT' && sp.humanApprovalRequired === true && sp.ticketSha256);
+  // R320-07: buys carry NOT_APPLICABLE_BUY (SPECIFIC_LOT only applies to sells with non-empty specificLotIds)
+  const buyValid = buySpecs.length >= 1 && buySpecs.every(sp => validateDomainContract('BrokerExecutionSpec', sp).valid && sp.orderType === 'LIMIT' && sp.taxLotMethod === 'NOT_APPLICABLE_BUY' && sp.humanApprovalRequired === true && /^[0-9a-f]{64}$/.test(sp.ticketSha256));
   const waveSpecs = Array.isArray(waveRes.brokerExecutionSpec) ? waveRes.brokerExecutionSpec : [];
   const waveValid = waveSpecs.every(sp => validateDomainContract('BrokerExecutionSpec', sp).valid && sp.humanApprovalRequired === true);
 
@@ -31101,7 +31168,7 @@ function _testT239_BrokerExecutionSpecDualMcpContract() {
     id: 'T239',
     name: 'Wave B: Dual-MCP Brain+Hands BrokerExecutionSpec Contract (Tickets & Waves)',
     passed,
-    expected: 'BuySpecs>=1(Valid+LIMIT+SPECIFIC_LOT+HumanApproval)=true, WaveSpecsValid=true',
+    expected: 'BuySpecs>=1(Valid+LIMIT+NOT_APPLICABLE_BUY+HumanApproval+64hex)=true, WaveSpecsValid=true',
     actual: `BuySpecs=${buySpecs.length}(Valid=${buyValid}), WaveSpecs=${waveSpecs.length}(Valid=${waveValid})`
   };
 }
@@ -31347,7 +31414,8 @@ function _testT246_Llm12NormalizedLotsValidatorChecksumAndApply() {
   const failShare = previewValidatedAiProposal(badShareSum, { ss: fakeSs, accounts: accts, asOfDate: '2026-11-30', propsStore });
   const failDate = previewValidatedAiProposal(futureDate, { ss: fakeSs, accounts: accts, asOfDate: '2026-11-30', propsStore });
   const prevOk = previewValidatedAiProposal(goodProposal, { ss: fakeSs, accounts: accts, asOfDate: '2026-11-30', propsStore });
-  const appOk = applyValidatedAiProposal(goodProposal, { ss: fakeSs, accounts: accts, asOfDate: '2026-11-30', propsStore });
+  // R320-02: user types the statement totals into the drawer (keyed by real account ID after ACCT-* translation)
+  const appOk = applyValidatedAiProposal(goodProposal, { ss: fakeSs, accounts: accts, asOfDate: '2026-11-30', propsStore, userConfirmedStatementTotals: { [`${realId}::VTI`]: { shares: '25', costBasisUsd: '7,300.00' } } });
 
   const hRowsAfter = hSheet.getDataRange().getValues();
   const preservedWash = hRowsAfter.find(r => r[1] === realId && r[3] === 'VTI' && Number(r[5]) === 10 && Number(r[21]) === 150 && r[22] === '2024-12-01');
@@ -31619,7 +31687,8 @@ function _testT253_Llm16UndoLastAiProposalLifecycle() {
     payload: { policyUpdates: { LTCG_ANNUAL_BUDGET: 40000 }, householdUpdates: { filingStatus: 'mfj', fiTargetBaseUsd: 3000000 } }
   };
 
-  applyValidatedAiProposal(lotsProp, { ss: fakeSs, accounts: accts, propsStore, asOfDate: '2026-11-30' });
+  // R320-02: user-confirmed statement totals (typed in the drawer) are required before any Tab 03 write
+  applyValidatedAiProposal(lotsProp, { ss: fakeSs, accounts: accts, propsStore, asOfDate: '2026-11-30', userConfirmedStatementTotals: { 'ACCT-TAX-01::VTI': { shares: '25', costBasisUsd: '7300' } } });
   applyValidatedAiProposal(profProp, { ss: fakeSs, accounts: accts, propsStore, asOfDate: '2026-11-30' });
 
   const prevUndo1 = previewLastAiProposalUndo({ propsStore });
@@ -31873,6 +31942,279 @@ function _testT260_V3200WaveDReleaseGate() {
     passed,
     expected: 'VERSION>=3.20.0, Tools=15, Contracts=14, WaveDFnsLoaded=true',
     actual: `v${CONFIG.VERSION}, Tools=${getPortfolioOsEngineRegistry().length}, Contracts=${Object.keys(DOMAIN_CONTRACT_REQUIRED_KEYS).length}, HashOk=${/^[0-9a-f]{64}$/.test(hash)}`
+  };
+}
+
+function _testT261_R32001HarnessStructuralIntegrity() {
+  const rootObj = typeof globalThis !== 'undefined' ? globalThis : this;
+  const src = String(runAllAcceptanceTests);
+  const re = /_runIsolatedTest\('T(\d+)',\s*'(?:[^'\\]|\\.)*',\s*([A-Za-z0-9_]+)\)/g;
+  const ids = [];
+  const missing = [];
+  let m;
+  while ((m = re.exec(src)) !== null) {
+    ids.push(Number(m[1]));
+    if (typeof rootObj[m[2]] !== 'function') missing.push(m[2]);
+  }
+  const contiguous = ids.length > 0 && ids.every((id, i) => id === i + 1);
+  const ingOk = typeof runIngestionAcceptanceTests === 'function';
+  const passed = contiguous && missing.length === 0 && ids[ids.length - 1] >= 267 && ingOk;
+  return {
+    id: 'T261',
+    name: 'R320-01: Test-Harness Structural Integrity (Contiguous IDs & Every Registered Test Function Defined)',
+    passed,
+    expected: 'Contiguous T1..Tn (n>=267), MissingFns=0, IngestionRunner=true',
+    actual: `Count=${ids.length}, Last=T${ids[ids.length - 1]}, Contiguous=${contiguous}, Missing=${missing.length}${missing.length ? `(${missing.slice(0, 3).join(',')})` : ''}, Ing=${ingOk}`
+  };
+}
+
+function _mkR320ProposalFixture(extraRows) {
+  const hInit = [
+    ['Tab 03'], ['Sub'],
+    ['Lot_ID', 'Account_ID', 'Tax_Bucket', 'Ticker', 'Slot_ID', 'Shares', 'Price', 'MV', 'Basis', 'CPS', 'Acq_Date', 'Days', 'Term', 'GL$', 'GL%', 'TLH', 'Action', 'Source', 'Status', 'Updated', 'Unadj', 'WashAdj', 'Tacked']
+  ];
+  for (const r of (extraRows || [])) hInit.push(r);
+  const hSheet = _mkFullMockSheet(hInit);
+  const logSheet = _mkFullMockSheet([['Tab 08'], ['Sub'], ['Log_ID', 'Date', 'Type', 'Detail', 'PortVal', 'Impact', 'ApprovedBy']]);
+  const sheets = {};
+  sheets[CONFIG.TABS.HOLDINGS_LOTS] = hSheet;
+  sheets[CONFIG.TABS.GOVERNANCE_DECISION_LOG] = logSheet;
+  const fakeSs = {
+    getSheetByName: (n) => sheets[n] || null,
+    insertSheet: (n) => {
+      const sh = _mkFullMockSheet([]);
+      sh.hideSheet = () => { sh._hidden = true; };
+      sheets[n] = sh;
+      return sh;
+    }
+  };
+  return { hSheet, logSheet, fakeSs, sheets };
+}
+
+function _mkR320LotRow(acct, bucket, ticker, shares, basis, acqDate, source, status, unadj, washAdj, tacked) {
+  const r = new Array(23).fill('');
+  r[0] = `${acct}_${ticker}_${String(acqDate || '00000000').replace(/-/g, '')}_L1`;
+  r[1] = acct; r[2] = bucket; r[3] = ticker; r[4] = 'EQ_US_CORE';
+  r[5] = shares; r[8] = basis; r[10] = acqDate;
+  r[17] = source; r[18] = status;
+  if (unadj !== undefined) r[20] = unadj;
+  if (washAdj !== undefined) r[21] = washAdj;
+  if (tacked !== undefined) r[22] = tacked;
+  return r;
+}
+
+function _testT262_R32002StatementChecksumTrustBoundary() {
+  const accts = [
+    { accountId: 'ACCT-TAX-01', accountName: 'Taxable 1', custodian: 'Vanguard', accountNumber: '...0003', taxBucket: 'Taxable', phase0Cleared: true },
+    { accountId: 'ACCT-TRAD-01', accountName: 'Trad IRA', custodian: 'Schwab', accountNumber: '...0007', taxBucket: 'Tax-Deferred', phase0Cleared: true }
+  ];
+  const fx = _mkR320ProposalFixture([
+    _mkR320LotRow('ACCT-TRAD-01', 'Tax-Deferred', 'SCHR', 25, 7300, '', CONFIG.INGESTION.LOT_SOURCES.SIMPLEFIN_AGG, CONFIG.INGESTION.RECON_STATUS.VERIFIED)
+  ]);
+  const base = { schema: 'PortfolioOS_AiProposal_v1', proposalKind: 'NORMALIZED_LOTS', asOfDate: '2026-11-30' };
+  const lots = [{ acquisitionDate: '2025-01-15', shares: 10, costBasisUsd: 2800 }, { acquisitionDate: '2026-06-10', shares: 15, costBasisUsd: 4500 }];
+  const missingTotals = Object.assign({}, base, { payload: { accountId: 'ACCT-TAX-01', ticker: 'VTI', lots } });
+  const selfAttested = Object.assign({}, base, { payload: { accountId: 'ACCT-TAX-01', ticker: 'VTI', statementTotalShares: 25, statementTotalCostBasisUsd: 7300, lots } });
+  const sfMatched = Object.assign({}, base, { payload: { accountId: 'ACCT-TRAD-01', ticker: 'SCHR', statementTotalShares: 25, statementTotalCostBasisUsd: 7300, lots: [{ acquisitionDate: '', shares: 25, costBasisUsd: 7300 }] } });
+  const common = { ss: fx.fakeSs, accounts: accts, asOfDate: '2026-11-30', propsStore: {} };
+
+  const rMissing = previewValidatedAiProposal(missingTotals, common);
+  const rUnconf = previewValidatedAiProposal(selfAttested, common);
+  const rowsBefore = fx.hSheet.getDataRange().getValues().length;
+  const aUnconf = applyValidatedAiProposal(selfAttested, common);
+  const rowsAfterBlocked = fx.hSheet.getDataRange().getValues().length;
+  const rWrongUser = previewValidatedAiProposal(selfAttested, Object.assign({}, common, { userConfirmedStatementTotals: { 'ACCT-TAX-01::VTI': { shares: '26', costBasisUsd: '7300' } } }));
+  const parsedTotals = _parseUserConfirmedStatementTotals('{"ACCT-TAX-01::VTI":{"shares":"25","costBasisUsd":"$7,300.00"}}');
+  const rUser = previewValidatedAiProposal(selfAttested, Object.assign({}, common, { userConfirmedStatementTotals: parsedTotals }));
+  const rSimpleFin = previewValidatedAiProposal(sfMatched, common);
+
+  const unconfHtml = String(rUnconf.previewHtml || '');
+  const passed = rMissing.valid === false && rMissing.errors.some(e => e.includes('statementTotalShares is required')) &&
+    rUnconf.valid === true && rUnconf.applyReady === false &&
+    unconfHtml.includes('❌ Missing / Unconfirmed Checksum') && !unconfHtml.includes('Checksum OK') && unconfHtml.includes('posStmtInput') &&
+    aUnconf.ok === false && rowsAfterBlocked === rowsBefore &&
+    rWrongUser.valid === false &&
+    rUser.valid === true && rUser.applyReady === true && rUser.groups[0].checksumSource === 'USER_CONFIRMED' &&
+    rSimpleFin.valid === true && rSimpleFin.applyReady === true && rSimpleFin.groups[0].checksumSource === 'SIMPLEFIN_LIVE';
+  return {
+    id: 'T262',
+    name: 'R320-02: NORMALIZED_LOTS Requires Finite Statement Totals + User-Confirmed or SimpleFIN-Verified Checksums',
+    passed,
+    expected: 'Missing=invalid, SelfAttested=preview(applyReady=false,red)+apply blocked(no Tab03 write), WrongUser=invalid, User=ready, SimpleFIN=ready',
+    actual: `Missing=${rMissing.valid}, Unconf=${rUnconf.valid}/${rUnconf.applyReady}, ApplyBlocked=${aUnconf.ok === false}(rows ${rowsBefore}->${rowsAfterBlocked}), Wrong=${rWrongUser.valid}, User=${rUser.applyReady}(${rUser.groups && rUser.groups[0] ? rUser.groups[0].checksumSource : ''}), SF=${rSimpleFin.applyReady}(${rSimpleFin.groups && rSimpleFin.groups[0] ? rSimpleFin.groups[0].checksumSource : ''})`
+  };
+}
+
+function _testT263_R32003UndoRestoresColsUWAndProvenance() {
+  const accts = [{ accountId: 'ACCT-TAX-01', accountName: 'Taxable 1', custodian: 'Vanguard', accountNumber: '...0003', taxBucket: 'Taxable', phase0Cleared: true }];
+  const fx = _mkR320ProposalFixture([
+    _mkR320LotRow('ACCT-TAX-01', 'Taxable', 'VTI', 10, 2800, '2025-01-15', CONFIG.INGESTION.LOT_SOURCES.SYNTHETIC_TX, CONFIG.INGESTION.RECON_STATUS.UNVERIFIED_SYNTHETIC, 2650, 150, '2024-12-01')
+  ]);
+  const propsStore = {};
+  // Proposal re-lots the position (shares differ, so the § 1091(d) match key does not carry Cols U:W forward)
+  const prop = {
+    schema: 'PortfolioOS_AiProposal_v1', proposalKind: 'NORMALIZED_LOTS', asOfDate: '2026-11-30',
+    payload: { accountId: 'ACCT-TAX-01', ticker: 'VTI', statementTotalShares: 12, statementTotalCostBasisUsd: 3400, lots: [{ acquisitionDate: '2025-02-01', shares: 12, costBasisUsd: 3400 }] }
+  };
+  const app = applyValidatedAiProposal(prop, { ss: fx.fakeSs, accounts: accts, asOfDate: '2026-11-30', propsStore, userConfirmedStatementTotals: { 'ACCT-TAX-01::VTI': { shares: '12', costBasisUsd: '3400' } } });
+  const midRows = fx.hSheet.getDataRange().getValues().slice(3).filter(r => r[1] === 'ACCT-TAX-01' && r[3] === 'VTI');
+  const undo = undoLastAiProposal({ ss: fx.fakeSs, accounts: accts, propsStore, asOfDate: '2026-11-30' });
+  const after = fx.hSheet.getDataRange().getValues().slice(3).filter(r => r[1] === 'ACCT-TAX-01' && r[3] === 'VTI');
+  const r0 = after[0] || [];
+  const passed = app.ok === true && midRows.length === 1 && Number(midRows[0][5]) === 12 &&
+    undo.ok === true && after.length === 1 &&
+    Number(r0[5]) === 10 && Number(r0[8]) === 2800 && r0[10] === '2025-01-15' &&
+    Number(r0[20]) === 2650 && Number(r0[21]) === 150 && String(r0[22]) === '2024-12-01' &&
+    r0[17] === CONFIG.INGESTION.LOT_SOURCES.SYNTHETIC_TX && r0[18] === CONFIG.INGESTION.RECON_STATUS.UNVERIFIED_SYNTHETIC;
+  return {
+    id: 'T263',
+    name: 'R320-03: AI Proposal Undo Restores Tab 03 Cols U:W (§ 1091(d) / § 1223(3)) + lotSource/reconStatus',
+    passed,
+    expected: 'Apply=12sh, Undo=10sh/$2800 + U:W=(2650,150,2024-12-01) + SYNTHETIC_TX/UNVERIFIED_SYNTHETIC',
+    actual: `Apply=${app.ok}(${midRows[0] ? midRows[0][5] : 0}sh), Undo=${undo.ok}, Rows=${after.length}, Sh=${r0[5]}, UW=(${r0[20]},${r0[21]},${r0[22]}), Src=${r0[17]}/${r0[18]}`
+  };
+}
+
+function _testT264_R32004UndoHistoryByteBudgetAndOffload() {
+  const budget = getAiProposalUndoByteBudget();
+  const accts = [{ accountId: 'ACCT-TAX-01', accountName: 'Taxable 1', custodian: 'Vanguard', accountNumber: '...0003', taxBucket: 'Taxable', phase0Cleared: true }];
+  const bigRows = [];
+  for (let i = 0; i < 120; i++) {
+    const d = new Date(Date.UTC(2023, 0, 2 + i)).toISOString().slice(0, 10);
+    const row = _mkR320LotRow('ACCT-TAX-01', 'Taxable', 'VXUS', 1 + (i % 7), 60 + i, d, CONFIG.INGESTION.LOT_SOURCES.CUSTODIAN_CSV, CONFIG.INGESTION.RECON_STATUS.VERIFIED);
+    row[0] = `ACCT-TAX-01_VXUS_${d.replace(/-/g, '')}_L${i + 1}`;
+    bigRows.push(row);
+  }
+  const prop = {
+    schema: 'PortfolioOS_AiProposal_v1', proposalKind: 'NORMALIZED_LOTS', asOfDate: '2026-11-30',
+    payload: { accountId: 'ACCT-TAX-01', ticker: 'VXUS', statementTotalShares: 50, statementTotalCostBasisUsd: 3000, lots: [{ acquisitionDate: '2026-01-05', shares: 50, costBasisUsd: 3000 }] }
+  };
+  const conf = { 'ACCT-TAX-01::VXUS': { shares: '50', costBasisUsd: '3000' } };
+
+  // (a) Oversized snapshot WITH hidden-sheet support -> offloaded stub stays under budget, Undo restores all 120 lots
+  const fxA = _mkR320ProposalFixture(bigRows.map(r => r.slice()));
+  const propsA = {};
+  const appA = applyValidatedAiProposal(prop, { ss: fxA.fakeSs, accounts: accts, asOfDate: '2026-11-30', propsStore: propsA, userConfirmedStatementTotals: conf });
+  const histA = String(propsA.AI_PROPOSAL_UNDO_HISTORY_JSON || '');
+  const histABytes = _utf8ByteLengthOf(histA);
+  const stubA = (JSON.parse(histA || '[]')[0]) || {};
+  const auditA = auditPublicTemplateReadiness({ ss: fxA.fakeSs, propsStore: {} });
+  const undoA = undoLastAiProposal({ ss: fxA.fakeSs, accounts: accts, propsStore: propsA, asOfDate: '2026-11-30' });
+  const restoredA = fxA.hSheet.getDataRange().getValues().slice(3).filter(r => r[1] === 'ACCT-TAX-01' && r[3] === 'VXUS').length;
+  const chunksLeft = fxA.sheets._AI_Undo_Snapshots ? fxA.sheets._AI_Undo_Snapshots.getLastRow() : -1;
+
+  // (b) Oversized snapshot WITHOUT offload support -> explicit warning + stale prior history cleared
+  const fxB = _mkR320ProposalFixture(bigRows.map(r => r.slice()));
+  delete fxB.fakeSs.insertSheet;
+  const propsB = { AI_PROPOSAL_UNDO_HISTORY_JSON: JSON.stringify([{ logId: 'LOG_OLD', asOfDate: '2026-11-01', proposalKind: 'GOVERNANCE_DECISION_MEMO', title: 'stale' }]) };
+  const appB = applyValidatedAiProposal(prop, { ss: fxB.fakeSs, accounts: accts, asOfDate: '2026-11-30', propsStore: propsB, userConfirmedStatementTotals: conf });
+  const undoB = undoLastAiProposal({ ss: fxB.fakeSs, accounts: accts, propsStore: propsB, asOfDate: '2026-11-30' });
+
+  // (c) Many small entries -> history always trimmed under the byte budget (LIFO, max 10)
+  const propsC = {};
+  for (let i = 0; i < 25; i++) {
+    _persistAiProposalUndoEntry({ logId: `LOG_${100 + i}`, asOfDate: '2026-11-30', proposalKind: 'GOVERNANCE_DECISION_MEMO', title: 'x'.repeat(900) }, { propsStore: propsC });
+  }
+  const histC = JSON.parse(propsC.AI_PROPOSAL_UNDO_HISTORY_JSON || '[]');
+  const histCBytes = _utf8ByteLengthOf(propsC.AI_PROPOSAL_UNDO_HISTORY_JSON || '');
+
+  // (d) Storage write throws -> never silently ok
+  const propsD = {};
+  Object.defineProperty(propsD, 'AI_PROPOSAL_UNDO_HISTORY_JSON', { enumerable: true, configurable: true, get: () => '[]', set: () => { throw new Error('Quota exceeded'); } });
+  const resD = _persistAiProposalUndoEntry({ logId: 'LOG_200', asOfDate: '2026-11-30', proposalKind: 'GOVERNANCE_DECISION_MEMO', title: 't' }, { propsStore: propsD });
+
+  const passed = appA.ok === true && appA.undoAvailable === true && stubA.offloadedTo === 'HIDDEN_SHEET' && histABytes < budget &&
+    auditA.privateUndoSnapshotSheet === true && auditA.readyToShareAsIs === false &&
+    undoA.ok === true && restoredA === 120 && chunksLeft === 1 &&
+    appB.ok === true && appB.undoAvailable === false && String(appB.undoWarning).includes('Undo unavailable for this apply') &&
+    String(appB.previewHtml).includes('Undo unavailable for this apply') &&
+    propsB.AI_PROPOSAL_UNDO_HISTORY_JSON === '[]' && undoB.ok === false &&
+    histC.length >= 1 && histC.length <= 10 && histCBytes < budget && histC[0].logId === 'LOG_124' &&
+    resD.undoAvailable === false && String(resD.warning).includes('Quota exceeded');
+  return {
+    id: 'T264',
+    name: 'R320-04: Undo History < 7,500-Byte Budget, Hidden-Sheet Offload, Fail-Closed Clear & Explicit Warning',
+    passed,
+    expected: 'A=offload(stub<7500B)+undo 120 lots+chunks cleaned, B=warn+history cleared, C=<=10 & <7500B, D=write error surfaced',
+    actual: `A=${appA.undoAvailable}/${stubA.offloadedTo}/${histABytes}B/undo=${undoA.ok}/${restoredA}lots/chunkRows=${chunksLeft}, B=${appB.undoAvailable}/${propsB.AI_PROPOSAL_UNDO_HISTORY_JSON}/undo=${undoB.ok}, C=${histC.length}/${histCBytes}B, D=${resD.undoAvailable}`
+  };
+}
+
+function _testT265_R32005EngineDateAnchorsProposals() {
+  const accts = [{ accountId: 'ACCT-TAX-01', accountName: 'Taxable 1', custodian: 'Vanguard', accountNumber: '...0003', taxBucket: 'Taxable', phase0Cleared: true }];
+  const fx = _mkR320ProposalFixture([]);
+  const futureLots = {
+    schema: 'PortfolioOS_AiProposal_v1', proposalKind: 'NORMALIZED_LOTS', asOfDate: '2028-01-01',
+    payload: { accountId: 'ACCT-TAX-01', ticker: 'VTI', statementTotalShares: 5, statementTotalCostBasisUsd: 1500, lots: [{ acquisitionDate: '2027-06-01', shares: 5, costBasisUsd: 1500 }] }
+  };
+  const memo = {
+    schema: 'PortfolioOS_AiProposal_v1', proposalKind: 'GOVERNANCE_DECISION_MEMO', asOfDate: '2030-01-01',
+    payload: { title: 'Skewed memo', rationaleSummary: 'Model claims a far-future date.', dollarImpactUsd: 0 }
+  };
+  const propsStore = {};
+  const rLots = previewValidatedAiProposal(futureLots, { ss: fx.fakeSs, accounts: accts, asOfDate: '2026-11-30', propsStore, userConfirmedStatementTotals: { 'ACCT-TAX-01::VTI': { shares: '5', costBasisUsd: '1500' } } });
+  const rMemo = applyValidatedAiProposal(memo, { ss: fx.fakeSs, accounts: accts, asOfDate: '2026-11-30', propsStore });
+  const logRow = fx.logSheet.getDataRange().getValues()[3] || [];
+  const passed = rLots.valid === false && rLots.errors.some(e => e.includes('cannot be in the future')) &&
+    rMemo.ok === true && String(logRow[1]) === '2026-11-30' && rMemo.asOfDate === '2026-11-30' &&
+    String(rMemo.asOfSkewWarning).includes('2030-01-01');
+  return {
+    id: 'T265',
+    name: 'R320-05: Engine Date Governs Lot Future-Date Checks & Tab 08 Timestamps (Model asOfDate = Skew Warning Only)',
+    passed,
+    expected: 'FutureLot(model asOf 2028)=invalid, Tab08 Date=2026-11-30, SkewWarning mentions 2030-01-01',
+    actual: `Lots=${rLots.valid}, MemoOk=${rMemo.ok}, LogDate=${logRow[1]}, Skew=${Boolean(rMemo.asOfSkewWarning)}`
+  };
+}
+
+function _testT266_R32006CopyPromptLabelAndPrivacyMode() {
+  const label = getAiCopyPromptButtonLabel();
+  const accounts = [{ accountId: 'ACCT-TAX-02', accountName: 'Taxable 2', custodian: 'Fidelity', accountNumber: '...0004', taxBucket: 'Taxable', phase0Cleared: true, fractionalSupported: true }];
+  const queue = { queueItems: [{ priority: 'P1', sourceType: 'TAXABLE_CASH', actionMode: 'DEPLOY_TODAY', accountId: 'ACCT-TAX-02', deployableCash: 3500, provenanceNote: 'Settled deposit' }], totalDeployableUsd: 3500 };
+  const baseArgs = { accounts, holdings: [], txns: [], prices: CONFIG.REFERENCE_PRICES, queue, isPhase4Active: false, asOfDate: '2026-12-02', skipAutoRecon: true, skipSpecIdCheck: true, checkQuarterlyDrift: false };
+  const full = evaluateOperatorNextSteps(Object.assign({}, baseArgs, { privacyMode: 'FULL_HOUSEHOLD' }));
+  const cliff = evaluateOperatorNextSteps(Object.assign({}, baseArgs, { privacyMode: 'CLIFF_PRESERVING' }));
+  const fullW = String(full.whereToGoFirst || '');
+  const cliffW = String(cliff.whereToGoFirst || '');
+  const passed = label === '📋 Copy Full Prompt + Portfolio Context' &&
+    fullW.includes(label) && !fullW.includes('Copy Zero-PII ' + 'AI Prompt') && fullW.includes('Full Household mode') &&
+    cliffW.includes(label) && cliffW.includes('Cliff-Preserving Zero-PII');
+  return {
+    id: 'T266',
+    name: 'R320-06: Next-Step Guidance Quotes Real Copy-Prompt Button Label & Active Privacy Mode',
+    passed,
+    expected: 'whereToGoFirst quotes "📋 Copy Full Prompt + Portfolio Context" and names Full Household / Cliff-Preserving mode',
+    actual: `State=${full.state}, Full="${fullW.slice(0, 140)}", Cliff=${cliffW.includes('Cliff-Preserving Zero-PII')}`
+  };
+}
+
+function _testT267_R32007BrokerExecutionSpecHardening() {
+  const goodSha = 'ab'.repeat(32);
+  const accts = [{ accountId: 'ACCT-TAX-02', accountNumber: '...0004', taxBucket: 'Taxable' }, { accountId: 'ACCT-TAX-01', custodian: 'Schwab', accountNumber: '...0003', taxBucket: 'Taxable' }];
+  const orders = [
+    { accountId: 'ACCT-TAX-02', ticker: 'VTI', actionType: 'BUY', shares: 10, limitPrice: 300 },
+    { accountId: 'ACCT-TAX-02', ticker: 'VXUS', actionType: 'BUY', shares: 0, limitPrice: 60 },
+    { accountId: 'ACCT-TAX-01', ticker: 'AVDV', actionType: 'SELL', shares: -5, limitPrice: 70, specificLotIds: ['L1'] },
+    { accountId: 'ACCT-TAX-01', ticker: 'VTI', actionType: 'SELL', shares: 5, limitPrice: 300, specificLotIds: [] },
+    { accountId: 'ACCT-TAX-01', ticker: 'VEA', actionType: 'SELL', shares: 4, limitPrice: 50, specificLotIds: ['ACCT-TAX-01_VEA_20240110_L1'] }
+  ];
+  const specs = buildBrokerExecutionSpecs(orders, { accounts: accts, ticketSha256: goodSha, safetyPassed: true });
+  const noSafety = buildBrokerExecutionSpecs(orders, { accounts: accts, ticketSha256: goodSha, safetyPassed: false });
+  const noFlag = buildBrokerExecutionSpecs(orders, { accounts: accts, ticketSha256: goodSha });
+  const unsigned = buildBrokerExecutionSpecs(orders, { accounts: accts, ticketSha256: 'UNSIGNED_NO_HASH', safetyPassed: true });
+  const buy = specs.find(s => s.action === 'BUY') || {};
+  const sell = specs.find(s => s.action === 'SELL') || {};
+  const passed = specs.length === 2 &&
+    buy.symbol === 'VTI' && buy.taxLotMethod === 'NOT_APPLICABLE_BUY' && buy.specificLotIds.length === 0 && buy.custodian === 'UNKNOWN_CUSTODIAN' &&
+    sell.symbol === 'VEA' && sell.taxLotMethod === 'SPECIFIC_LOT' && sell.specificLotIds.length === 1 && sell.custodian === 'Schwab' && sell.quantity === 4 &&
+    specs.every(s => s.ticketSha256 === goodSha && s.safetyPassed === true && validateDomainContract('BrokerExecutionSpec', s).valid) &&
+    noSafety.length === 0 && noFlag.length === 0 && unsigned.length === 0;
+  return {
+    id: 'T267',
+    name: 'R320-07: BrokerExecutionSpec Fail-Closed (Safety+64-hex Hash, qty>0, SELL Lot IDs, NOT_APPLICABLE_BUY, No Custodian Guessing)',
+    passed,
+    expected: 'Specs=2 (BUY VTI NOT_APPLICABLE_BUY/UNKNOWN_CUSTODIAN, SELL VEA SPECIFIC_LOT/Schwab), NoSafety=0, NoFlag=0, Unsigned=0',
+    actual: `Specs=${specs.length}(${specs.map(s => `${s.action}:${s.symbol}:${s.taxLotMethod}:${s.custodian}`).join('|')}), NoSafety=${noSafety.length}, NoFlag=${noFlag.length}, Unsigned=${unsigned.length}`
   };
 }
 
@@ -36769,18 +37111,63 @@ function validateAndApplyNormalizedLotProposal(proposalPayload, options) {
     if (cleanLots.length > 0) {
       const sumShares = Number(cleanLots.reduce((s, x) => s + x.shares, 0).toFixed(6));
       const sumBasisUsd = Number(cleanLots.reduce((s, x) => s + x.costBasisTotal, 0).toFixed(2));
-      if (posObj.statementTotalShares !== undefined && posObj.statementTotalShares !== null && posObj.statementTotalShares !== '') {
-        const stmtSh = Number(posObj.statementTotalShares);
-        if (!Number.isFinite(stmtSh) || Math.abs(sumShares - stmtSh) > 0.001) {
-          errors.push(`Position[${pIdx}] (${ticker}) Share Checksum Mismatch: sum(lots.shares)=${sumShares} vs statementTotalShares=${posObj.statementTotalShares}.`);
+      // R320-02: Statement totals are mandatory (finite) on every position — never optional.
+      const isBlankVal = v => v === undefined || v === null || String(v).trim() === '';
+      const stmtSh = isBlankVal(posObj.statementTotalShares) ? NaN : Number(posObj.statementTotalShares);
+      const stmtCb = isBlankVal(posObj.statementTotalCostBasisUsd) ? NaN : Number(posObj.statementTotalCostBasisUsd);
+      if (!Number.isFinite(stmtSh)) {
+        errors.push(`Position[${pIdx}] (${ticker}): statementTotalShares is required and must be a finite number copied from the statement's position total.`);
+      } else if (Math.abs(sumShares - stmtSh) > 0.001) {
+        errors.push(`Position[${pIdx}] (${ticker}) Share Checksum Mismatch: sum(lots.shares)=${sumShares} vs statementTotalShares=${posObj.statementTotalShares}.`);
+      }
+      if (!Number.isFinite(stmtCb)) {
+        errors.push(`Position[${pIdx}] (${ticker}): statementTotalCostBasisUsd is required and must be a finite number copied from the statement's position total.`);
+      } else if (Math.abs(sumBasisUsd - stmtCb) > 0.10) {
+        errors.push(`Position[${pIdx}] (${ticker}) Basis Checksum Mismatch: sum(lots.costBasis)=${sumBasisUsd.toFixed(2)} vs statementTotalCostBasisUsd=${posObj.statementTotalCostBasisUsd}.`);
+      }
+
+      // R320-02: Model-supplied totals are self-attested. Independent verification must come from the
+      // user typing the statement totals into the drawer, or from live SimpleFIN aggregate rows in Tab 03.
+      const confirmKey = `${resolvedAcct}::${ticker}`;
+      const confMap = opts.userConfirmedStatementTotals && typeof opts.userConfirmedStatementTotals === 'object' ? opts.userConfirmedStatementTotals : {};
+      const userConf = confMap[confirmKey] || confMap[`${rawAcct}::${ticker}`] || null;
+      let sharesVerifiedBy = '';
+      let basisVerifiedBy = '';
+      let userConfirmedShares = '';
+      let userConfirmedBasisUsd = '';
+      if (userConf && typeof userConf === 'object') {
+        if (!isBlankVal(userConf.shares)) {
+          userConfirmedShares = String(userConf.shares).trim();
+          const uSh = Number(String(userConf.shares).replace(/,/g, ''));
+          if (!Number.isFinite(uSh) || Math.abs(uSh - sumShares) > 0.001) {
+            errors.push(`Position[${pIdx}] (${ticker}) User-Confirmed Share Total Mismatch: you entered ${userConfirmedShares} but sum(lots.shares)=${sumShares}.`);
+          } else {
+            sharesVerifiedBy = 'USER_CONFIRMED';
+          }
+        }
+        const rawUserBasis = !isBlankVal(userConf.costBasisUsd) ? userConf.costBasisUsd : userConf.basisUsd;
+        if (!isBlankVal(rawUserBasis)) {
+          userConfirmedBasisUsd = String(rawUserBasis).trim();
+          const uCb = Number(String(rawUserBasis).replace(/[$,]/g, ''));
+          if (!Number.isFinite(uCb) || Math.abs(uCb - sumBasisUsd) > 0.10) {
+            errors.push(`Position[${pIdx}] (${ticker}) User-Confirmed Basis Total Mismatch: you entered ${userConfirmedBasisUsd} but sum(lots.costBasis)=${sumBasisUsd.toFixed(2)}.`);
+          } else {
+            basisVerifiedBy = 'USER_CONFIRMED';
+          }
         }
       }
-      if (posObj.statementTotalCostBasisUsd !== undefined && posObj.statementTotalCostBasisUsd !== null && posObj.statementTotalCostBasisUsd !== '') {
-        const stmtCb = Number(posObj.statementTotalCostBasisUsd);
-        if (!Number.isFinite(stmtCb) || Math.abs(sumBasisUsd - stmtCb) > 0.10) {
-          errors.push(`Position[${pIdx}] (${ticker}) Basis Checksum Mismatch: sum(lots.costBasis)=${sumBasisUsd.toFixed(2)} vs statementTotalCostBasisUsd=${posObj.statementTotalCostBasisUsd}.`);
-        }
+      const simpleFinSrc = CONFIG.INGESTION.LOT_SOURCES.SIMPLEFIN_AGG;
+      const liveAgg = (holdings || []).filter(h => h &&
+        String(h.accountId || '').trim() === resolvedAcct &&
+        String(h.ticker || '').trim().toUpperCase() === ticker &&
+        String(h.lotSource || '') === simpleFinSrc);
+      if (liveAgg.length > 0) {
+        const liveSh = Number(liveAgg.reduce((s, h) => s + (parseFloat(h.shares) || 0), 0).toFixed(6));
+        const liveCb = Number(liveAgg.reduce((s, h) => s + (parseFloat(h.costBasis) || 0), 0).toFixed(2));
+        if (!sharesVerifiedBy && Math.abs(liveSh - sumShares) <= 0.001) sharesVerifiedBy = 'SIMPLEFIN_LIVE';
+        if (!basisVerifiedBy && liveCb > 0 && Math.abs(liveCb - sumBasisUsd) <= 0.10) basisVerifiedBy = 'SIMPLEFIN_LIVE';
       }
+
       if (acctMeta && ticker) {
         normalizedPositions.push({
           accountId: resolvedAcct,
@@ -36789,8 +37176,13 @@ function validateAndApplyNormalizedLotProposal(proposalPayload, options) {
           ticker,
           sumShares,
           sumBasisUsd,
-          statementTotalShares: posObj.statementTotalShares !== undefined ? Number(posObj.statementTotalShares) : null,
-          statementTotalCostBasisUsd: posObj.statementTotalCostBasisUsd !== undefined ? Number(posObj.statementTotalCostBasisUsd) : null,
+          statementTotalShares: Number.isFinite(stmtSh) ? stmtSh : null,
+          statementTotalCostBasisUsd: Number.isFinite(stmtCb) ? stmtCb : null,
+          checksumKey: confirmKey,
+          sharesVerifiedBy,
+          basisVerifiedBy,
+          userConfirmedShares,
+          userConfirmedBasisUsd,
           lots: cleanLots
         });
       }
@@ -36807,6 +37199,24 @@ function validateAndApplyNormalizedLotProposal(proposalPayload, options) {
       errors: cleanErrs,
       groups: [],
       summary: `[VALIDATION FAILED] ${cleanErrs.join(' | ')}`
+    };
+  }
+
+  // R320-02: Every position's share AND basis totals must be independently verified before any Tab 03 write.
+  const unverifiedPositions = normalizedPositions.filter(pos => !pos.sharesVerifiedBy || !pos.basisVerifiedBy);
+  const applyReady = unverifiedPositions.length === 0;
+  if (!dryRun && !applyReady) {
+    const blockErr = `Apply blocked (R320-02): ${unverifiedPositions.length} position(s) have Missing / Unconfirmed statement checksums (${unverifiedPositions.map(x => x.ticker).join(', ')}). Type the share and cost-basis totals exactly as printed on your statement, then Preview & Validate again.`;
+    const cleanBlock = typeof maskUnredactedOperationalText === 'function' ? maskUnredactedOperationalText(blockErr) : blockErr;
+    return {
+      ok: false,
+      valid: false,
+      dryRun,
+      applyReady: false,
+      custodian: String(p.custodian || 'EXT_STATEMENT'),
+      errors: [cleanBlock],
+      groups: [],
+      summary: `[VALIDATION FAILED] ${cleanBlock}`
     };
   }
 
@@ -36830,11 +37240,8 @@ function validateAndApplyNormalizedLotProposal(proposalPayload, options) {
     undoPriorSnapshot.push({
       accountId: pos.accountId,
       ticker: pos.ticker,
-      priorLots: priorLots.map(l => ({
-        acquisitionDate: l.acquisitionDate instanceof Date ? l.acquisitionDate.toISOString().slice(0, 10) : String(l.acquisitionDate || '').slice(0, 10),
-        shares: parseFloat(l.shares) || 0,
-        costBasisTotal: parseFloat(l.costBasis !== undefined ? l.costBasis : l.costBasisTotal) || 0
-      }))
+      // R320-03: full-fidelity snapshot incl. lotSource/reconStatus (Cols R:S) and § 1091(d)/§ 1223(3) Cols U:W
+      priorLots: _snapshotPriorLotsForUndo(hSheet, priorLots, pos.accountId, pos.ticker)
     });
 
     const priorForAnomaly = priorLots.map(l => ({
@@ -36901,8 +37308,17 @@ function validateAndApplyNormalizedLotProposal(proposalPayload, options) {
       priorBasisUsd,
       proposedBasisUsd: pos.sumBasisUsd,
       basisDeltaUsd,
-      checksumSharesPassed: pos.statementTotalShares !== null,
-      checksumBasisPassed: pos.statementTotalCostBasisUsd !== null,
+      checksumKey: pos.checksumKey,
+      statementTotalShares: pos.statementTotalShares,
+      statementTotalCostBasisUsd: pos.statementTotalCostBasisUsd,
+      checksumSharesPassed: Boolean(pos.sharesVerifiedBy),
+      checksumBasisPassed: Boolean(pos.basisVerifiedBy),
+      checksumVerified: Boolean(pos.sharesVerifiedBy && pos.basisVerifiedBy),
+      checksumSource: (pos.sharesVerifiedBy && pos.basisVerifiedBy)
+        ? Array.from(new Set([pos.sharesVerifiedBy, pos.basisVerifiedBy])).join('+')
+        : 'UNCONFIRMED',
+      userConfirmedShares: pos.userConfirmedShares,
+      userConfirmedBasisUsd: pos.userConfirmedBasisUsd,
       fifoAnomaly: Boolean(fifoCheck && fifoCheck.anomalyDetected),
       fifoCheck,
       preserved1091dCount: preservedMatches.length,
@@ -36911,6 +37327,7 @@ function validateAndApplyNormalizedLotProposal(proposalPayload, options) {
   }
 
   let logId = '';
+  let undoPersist = null;
   if (!dryRun) {
     const rawDetail = `[${custodianLabel}] ` + groups.map(g =>
       `${g.accountId} ${g.ticker}: ${g.priorShares} sh ($${g.priorBasisUsd.toFixed(2)}) -> ${g.proposedShares} sh ($${g.proposedBasisUsd.toFixed(2)}, ${g.proposedLotCount} lots)`
@@ -36932,24 +37349,16 @@ function validateAndApplyNormalizedLotProposal(proposalPayload, options) {
       logId = 'LOG_AI_LOTS_' + asOfDate.replace(/-/g, '');
     }
 
-    if (typeof _readAiPropsStore === 'function' && typeof _writeAiPropsStore === 'function') {
-      try {
-        const sp = _readAiPropsStore({ propsStore: opts.propsStore });
-        let hist = [];
-        try {
-          const parsedHist = JSON.parse(sp.get('AI_PROPOSAL_UNDO_HISTORY_JSON') || '[]');
-          if (Array.isArray(parsedHist)) hist = parsedHist;
-        } catch (e) { hist = []; }
-        hist.unshift({
-          logId,
-          asOfDate,
-          timestampIso: new Date().toISOString(),
-          proposalKind: 'NORMALIZED_LOTS',
-          previousHoldings: undoPriorSnapshot
-        });
-        _writeAiPropsStore({ AI_PROPOSAL_UNDO_HISTORY_JSON: JSON.stringify(hist.slice(0, 10)) }, [], { propsStore: opts.propsStore });
-      } catch (e) { }
-    }
+    // R320-04: byte-budgeted undo persistence (no silent catch; overflow offloads or clears stale history + warns)
+    undoPersist = typeof _persistAiProposalUndoEntry === 'function'
+      ? _persistAiProposalUndoEntry({
+        logId,
+        asOfDate,
+        timestampIso: new Date().toISOString(),
+        proposalKind: 'NORMALIZED_LOTS',
+        previousHoldings: undoPriorSnapshot
+      }, { propsStore: opts.propsStore, ss })
+      : { undoAvailable: false, storage: 'NONE', warning: 'Undo unavailable for this apply: undo persistence helper not loaded.' };
 
     if (ss && !__POS_UNIT_TEST_ISOLATION__) {
       try {
@@ -36960,14 +37369,17 @@ function validateAndApplyNormalizedLotProposal(proposalPayload, options) {
     }
   }
 
-  const rawSummary = `[${dryRun ? 'PREVIEW VALID' : 'APPLIED'} | ${custodianLabel}] ` + groups.map(g =>
-    `${g.accountId} ${g.ticker}: ${g.priorLotCount} lots (${g.priorShares} sh, $${g.priorBasisUsd.toFixed(2)}) -> ${g.proposedLotCount} lots (${g.proposedShares} sh, $${g.proposedBasisUsd.toFixed(2)})${g.preserved1091dCount > 0 ? ` [Preserved ${g.preserved1091dCount} §1091(d) lot(s)]` : ''}${g.fifoAnomaly ? ' [⚠️ FIFO ANOMALY]' : ''}`
-  ).join(' | ');
+  const statusTag = dryRun ? (applyReady ? 'PREVIEW VALID' : 'PREVIEW — CHECKSUM UNCONFIRMED') : 'APPLIED';
+  const rawSummary = `[${statusTag} | ${custodianLabel}] ` + groups.map(g =>
+    `${g.accountId} ${g.ticker}: ${g.priorLotCount} lots (${g.priorShares} sh, $${g.priorBasisUsd.toFixed(2)}) -> ${g.proposedLotCount} lots (${g.proposedShares} sh, $${g.proposedBasisUsd.toFixed(2)})${g.checksumVerified ? '' : ' [❌ Missing / Unconfirmed Checksum]'}${g.preserved1091dCount > 0 ? ` [Preserved ${g.preserved1091dCount} §1091(d) lot(s)]` : ''}${g.fifoAnomaly ? ' [⚠️ FIFO ANOMALY]' : ''}`
+  ).join(' | ') + (undoPersist && undoPersist.warning ? ` | ⚠️ ${undoPersist.warning}` : '');
 
   return {
     ok: groups.length > 0,
     valid: true,
     dryRun,
+    applyReady,
+    unconfirmedChecksumCount: unverifiedPositions.length,
     custodian: custodianLabel,
     errors: [],
     groups,
@@ -36976,8 +37388,100 @@ function validateAndApplyNormalizedLotProposal(proposalPayload, options) {
     totalProposedBasisUsd,
     preserved1091dCount: totalPreserved1091d,
     logId,
+    undoAvailable: undoPersist ? Boolean(undoPersist.undoAvailable) : false,
+    undoStorage: undoPersist ? String(undoPersist.storage || 'NONE') : 'NONE',
+    undoWarning: undoPersist ? String(undoPersist.warning || '') : '',
     summary: typeof maskUnredactedOperationalText === 'function' ? maskUnredactedOperationalText(rawSummary) : rawSummary
   };
+}
+
+function _isoDateCellForUndo(v) {
+  if (v instanceof Date && !isNaN(v.getTime())) {
+    const tz = (!__POS_UNIT_TEST_ISOLATION__ && typeof Session !== 'undefined' && Session.getScriptTimeZone) ? Session.getScriptTimeZone() : '';
+    return (tz && typeof Utilities !== 'undefined' && Utilities.formatDate) ? Utilities.formatDate(v, tz, 'yyyy-MM-dd') : v.toISOString().slice(0, 10);
+  }
+  return String(v === undefined || v === null ? '' : v).trim().slice(0, 10);
+}
+
+/**
+ * R320-03: Full-fidelity prior-lot snapshot for AI proposal Undo. Reads Tab 03 rows directly (Cols A:W) so
+ * lotSource / reconStatus (Cols R:S) and § 1091(d) Unadjusted_Cost_Basis / Wash_Sale_Basis_Adj_1091d and
+ * § 1223(3) Tacked_Acquisition_Date_1223 (Cols U:W) survive a rollback. Falls back to holdings objects.
+ * Empty optional fields are omitted to keep the undo entry inside the Script Properties byte budget.
+ */
+function _snapshotPriorLotsForUndo(hSheet, fallbackLots, accountId, ticker) {
+  const compact = (lot) => {
+    const out = { acquisitionDate: lot.acquisitionDate, shares: lot.shares, costBasisTotal: lot.costBasisTotal };
+    for (const k of ['lotSource', 'reconStatus', 'unadjustedBasis', 'washSaleBasisAdj', 'tackedAcquisitionDate']) {
+      const v = lot[k];
+      if (v !== undefined && v !== null && v !== '' && !(typeof v === 'number' && (v === 0 || !Number.isFinite(v)))) out[k] = v;
+    }
+    return out;
+  };
+  if (hSheet && typeof hSheet.getLastRow === 'function' && typeof hSheet.getRange === 'function') {
+    const out = [];
+    const lastRow = hSheet.getLastRow();
+    if (lastRow >= 4) {
+      const rows = hSheet.getRange(4, 1, lastRow - 3, 23).getValues();
+      for (const r of rows) {
+        if (String(r[1] || '').trim() !== accountId || String(r[3] || '').trim().toUpperCase() !== ticker) continue;
+        out.push(compact({
+          acquisitionDate: _isoDateCellForUndo(r[10]),
+          shares: parseFloat(r[5]) || 0,
+          costBasisTotal: parseFloat(r[8]) || 0,
+          lotSource: String(r[17] || '').trim(),
+          reconStatus: String(r[18] || '').trim(),
+          unadjustedBasis: parseFloat(r[20]),
+          washSaleBasisAdj: parseFloat(r[21]),
+          tackedAcquisitionDate: _isoDateCellForUndo(r[22])
+        }));
+      }
+    }
+    return out;
+  }
+  return (fallbackLots || []).map(l => compact({
+    acquisitionDate: _isoDateCellForUndo(l.acquisitionDate),
+    shares: parseFloat(l.shares) || 0,
+    costBasisTotal: parseFloat(l.costBasis !== undefined ? l.costBasis : l.costBasisTotal) || 0,
+    lotSource: String(l.lotSource || '').trim(),
+    reconStatus: String(l.reconciliationStatus || l.reconStatus || '').trim(),
+    unadjustedBasis: parseFloat(l.unadjustedBasis),
+    washSaleBasisAdj: parseFloat(l.washSaleBasisAdj),
+    tackedAcquisitionDate: _isoDateCellForUndo(l.tackedAcquisitionDate)
+  }));
+}
+
+/**
+ * R320-03: After `reconcileCustodianCsvLots` rewrites Cols A:T for an Undo, restore each prior lot's
+ * lotSource / reconStatus (Cols R:S) and § 1091(d) / § 1223(3) Cols U:W onto its deterministic Lot_ID row.
+ */
+function _restorePriorLotMetadataAfterUndo(hSheet, accountId, ticker, priorLots) {
+  if (!hSheet || typeof hSheet.getDataRange !== 'function' || !Array.isArray(priorLots) || priorLots.length === 0) return 0;
+  const data = hSheet.getDataRange().getValues();
+  const rowByLotId = {};
+  for (let r = 3; r < data.length; r++) {
+    if (data[r] && data[r][0]) rowByLotId[String(data[r][0])] = r;
+  }
+  let restored = 0;
+  priorLots.forEach((lot, idx) => {
+    const dateCompact = String(lot.acquisitionDate || '00000000').replace(/-/g, '');
+    const lotId = `${accountId}_${ticker}_${dateCompact}_L${idx + 1}`;
+    const r = rowByLotId[lotId];
+    if (r === undefined) return;
+    if (lot.lotSource || lot.reconStatus) {
+      hSheet.getRange(r + 1, 18, 1, 2).setValues([[lot.lotSource || data[r][17], lot.reconStatus || data[r][18]]]);
+    }
+    const has = v => v !== undefined && v !== null && v !== '';
+    if (has(lot.unadjustedBasis) || has(lot.washSaleBasisAdj) || has(lot.tackedAcquisitionDate)) {
+      hSheet.getRange(r + 1, 21, 1, 3).setValues([[
+        has(lot.unadjustedBasis) ? lot.unadjustedBasis : '',
+        has(lot.washSaleBasisAdj) ? lot.washSaleBasisAdj : '',
+        has(lot.tackedAcquisitionDate) ? lot.tackedAcquisitionDate : ''
+      ]]);
+    }
+    restored++;
+  });
+  return restored;
 }
 
 
@@ -41319,6 +41823,11 @@ function resetWorkbookToPublicTemplate(ss, options) {
 
   clearTabRows(CONFIG.TABS.HOLDINGS_LOTS, 4, 24);
   clearTabRows(CONFIG.TABS.TRANSACTIONS_61D, 4, 14);
+  // R320-04: the hidden AI-undo snapshot sheet holds real prior lots — remove it from any public copy
+  const undoSnapSh = typeof ss.getSheetByName === 'function' ? ss.getSheetByName('_AI_Undo_Snapshots') : null;
+  if (undoSnapSh && typeof ss.deleteSheet === 'function') {
+    try { ss.deleteSheet(undoSnapSh); } catch (e) { }
+  }
   const govSh = clearTabRows(CONFIG.TABS.GOVERNANCE_DECISION_LOG, 4, 7);
   if (govSh) {
     govSh.getRange(4, 1, tpl.spec.governanceLogs.length, 7).setValues(tpl.spec.governanceLogs);
@@ -41390,17 +41899,27 @@ function auditPublicTemplateReadiness(params) {
     liveAccountsZeroPii = Boolean(pii.clean && sfx.clean && !hasUuid);
   }
 
-  const readyToShareAsIs = presentPrivatePropKeys.length === 0 && liveAccountsZeroPii && Boolean(b3.ok && b3.zeroPiiClean && r11.ok && r11.zeroPiiClean);
+  // R320-04: hidden AI-undo snapshot sheet with rows = private lot data present in this workbook
+  let privateUndoSnapshotSheet = false;
+  if (p.ss && typeof p.ss.getSheetByName === 'function') {
+    try {
+      const us = p.ss.getSheetByName('_AI_Undo_Snapshots');
+      privateUndoSnapshotSheet = Boolean(us && us.getLastRow && us.getLastRow() > 1);
+    } catch (e) { privateUndoSnapshotSheet = false; }
+  }
+
+  const readyToShareAsIs = presentPrivatePropKeys.length === 0 && liveAccountsZeroPii && !privateUndoSnapshotSheet && Boolean(b3.ok && b3.zeroPiiClean && r11.ok && r11.zeroPiiClean);
   const requiresSanitizeCopyFirst = !readyToShareAsIs;
   const summary = readyToShareAsIs
     ? `PUBLIC TEMPLATE READY (0 private props exposed, accounts Zero-PII clean, 3-Fund & 11-Acct synthetic specs verified).`
-    : `SANITIZE COPY BEFORE SHARING: Detected ${presentPrivatePropKeys.length} private ScriptProperty key(s)${liveAccountsZeroPii ? '' : ' + non-synthetic account identifiers'}. Make a copy first and run "Sanitize copy as public template" (clears ${secretKeys.length} keys).`;
+    : `SANITIZE COPY BEFORE SHARING: Detected ${presentPrivatePropKeys.length} private ScriptProperty key(s)${liveAccountsZeroPii ? '' : ' + non-synthetic account identifiers'}${privateUndoSnapshotSheet ? ' + hidden _AI_Undo_Snapshots sheet' : ''}. Make a copy first and run "Sanitize copy as public template" (clears ${secretKeys.length} keys).`;
   return {
     ok: Boolean(b3.ok && r11.ok),
     readyToShareAsIs,
     requiresSanitizeCopyFirst,
     presentPrivatePropKeys,
     liveAccountsZeroPii,
+    privateUndoSnapshotSheet,
     beginner3FundSpecValid: Boolean(b3.ok && b3.zeroPiiClean),
     reference11AcctSpecValid: Boolean(r11.ok && r11.zeroPiiClean),
     clearedSecretPropsCount: secretKeys.length,
@@ -42939,6 +43458,18 @@ function _resolveNextStepDateIso(asOfDate) {
  * Resolves exact priority across Health/Recon blockers, Tab 09 Staged Waves,
  * Monthly/Dividend cash clocks, and Quarterly/Year-End Review windows.
  */
+/** R320-06: Single source of truth for the External Paid Chat copy button label (UI + guidance text + CI lint). */
+function getAiCopyPromptButtonLabel() {
+  return '📋 Copy Full Prompt + Portfolio Context';
+}
+
+/** R320-06: Human label for the active AI context privacy mode, as shown in the `⚡ Today` dropdown. */
+function describeAiPrivacyModeForGuidance(mode) {
+  return String(mode || '').toUpperCase() === 'CLIFF_PRESERVING'
+    ? 'Cliff-Preserving Zero-PII (ACCT-*) mode'
+    : 'Full Household mode (real names — switch the dropdown to Cliff-Preserving Zero-PII to mask accounts)';
+}
+
 function evaluateOperatorNextSteps(params) {
   const p = params || {};
   const ss = p.ss || (!__POS_UNIT_TEST_ISOLATION__ && typeof SpreadsheetApp !== 'undefined' && SpreadsheetApp.getActiveSpreadsheet ? SpreadsheetApp.getActiveSpreadsheet() : null);
@@ -42948,6 +43479,13 @@ function evaluateOperatorNextSteps(params) {
     ? Boolean(p.isPhase4Active)
     : Boolean(typeof getPolicyParam === 'function' ? getPolicyParam(policyParams, 'PHASE4_ACTIVE', false) : false);
   const safeMode = Boolean(typeof getPolicyParam === 'function' ? getPolicyParam(policyParams, 'SAFE_MODE', false) : false);
+  let activeAiPrivacyMode = String(p.privacyMode || '').trim().toUpperCase();
+  if (!activeAiPrivacyMode && typeof resolveAiCopilotSettings === 'function') {
+    try {
+      activeAiPrivacyMode = String(resolveAiCopilotSettings(p.propsStore ? { propsStore: p.propsStore } : undefined).privacyMode || '');
+    } catch (e) { activeAiPrivacyMode = ''; }
+  }
+  activeAiPrivacyMode = activeAiPrivacyMode === 'CLIFF_PRESERVING' ? 'CLIFF_PRESERVING' : 'FULL_HOUSEHOLD';
 
   let accounts = Array.isArray(p.accounts) ? p.accounts : [];
   let holdings = Array.isArray(p.holdings) ? p.holdings : [];
@@ -43246,7 +43784,7 @@ function evaluateOperatorNextSteps(params) {
       taxPackStatus: taxPackStatus.status,
       warnings,
       headline: `🟢 DEPLOY SETTLED CASH TODAY: ${topItem.accountId} ($${Math.round(topItem.deployableCash || 0).toLocaleString()})`,
-      whereToGoFirst: `${todayLbl} -> Section 1 Queue Card #1 (or click "Copy Zero-PII AI Prompt" right below if unsure)`,
+      whereToGoFirst: `${todayLbl} -> Section 1 Queue Card #1 (or click "${getAiCopyPromptButtonLabel()}" right below if unsure — currently ${describeAiPrivacyModeForGuidance(activeAiPrivacyMode)})`,
       estimatedMinutes: 4,
       suppressExecutionCards: false,
       blockers: [],
@@ -45632,6 +46170,165 @@ function _writeAiPropsStore(updates, deletions, options) {
   return false;
 }
 
+/** R320-04: Strict UTF-8 byte budget for AI_PROPOSAL_UNDO_HISTORY_JSON (Google limit ~9 KB per property value). */
+function getAiProposalUndoByteBudget() {
+  return 7500;
+}
+
+function _utf8ByteLengthOf(str) {
+  const s = String(str === undefined || str === null ? '' : str);
+  try {
+    return unescape(encodeURIComponent(s)).length;
+  } catch (e) {
+    return s.length * 3;
+  }
+}
+
+function _getAiUndoSnapshotSheet(ss, create) {
+  if (!ss || typeof ss.getSheetByName !== 'function') return null;
+  const name = '_AI_Undo_Snapshots';
+  let sh = ss.getSheetByName(name);
+  if (!sh && create && typeof ss.insertSheet === 'function') {
+    sh = ss.insertSheet(name);
+    if (sh && typeof sh.hideSheet === 'function') sh.hideSheet();
+    if (sh) sh.getRange(1, 1, 1, 4).setValues([['Log_ID', 'As_Of_Date', 'Chunk', 'Payload_JSON']]);
+  }
+  return sh || null;
+}
+
+/** R320-04: Offloads an oversized undo payload to a hidden sheet in <=40,000-char chunks keyed by logId. */
+function _writeAiUndoSnapshotChunks(ss, logId, asOfDate, payloadJson) {
+  const sh = _getAiUndoSnapshotSheet(ss, true);
+  if (!sh || !logId) return false;
+  const text = String(payloadJson || '');
+  const CHUNK = 40000;
+  const rows = [];
+  for (let i = 0, n = 0; i < text.length || n === 0; i += CHUNK, n++) {
+    // 'J' prefix keeps Sheets from coercing a chunk into a number, date, or formula.
+    rows.push([String(logId), String(asOfDate || ''), n, 'J' + text.slice(i, i + CHUNK)]);
+    if (text.length === 0) break;
+  }
+  const start = Math.max(2, sh.getLastRow() + 1);
+  sh.getRange(start, 1, rows.length, 4).setValues(rows);
+  return true;
+}
+
+function _readAiUndoSnapshotChunks(ss, logId) {
+  const sh = _getAiUndoSnapshotSheet(ss, false);
+  if (!sh || !logId || sh.getLastRow() < 2) return null;
+  const vals = sh.getRange(2, 1, sh.getLastRow() - 1, 4).getValues();
+  const parts = vals
+    .filter(r => String(r[0]) === String(logId))
+    .sort((a, b) => Number(a[2]) - Number(b[2]))
+    .map(r => String(r[3] || '').replace(/^J/, ''));
+  if (parts.length === 0) return null;
+  try {
+    return JSON.parse(parts.join(''));
+  } catch (e) {
+    return null;
+  }
+}
+
+function _deleteAiUndoSnapshotChunks(ss, logId) {
+  const sh = _getAiUndoSnapshotSheet(ss, false);
+  if (!sh || !logId || sh.getLastRow() < 2 || typeof sh.deleteRow !== 'function') return 0;
+  const vals = sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues();
+  let deleted = 0;
+  for (let i = vals.length - 1; i >= 0; i--) {
+    if (String(vals[i][0]) === String(logId)) {
+      sh.deleteRow(i + 2);
+      deleted++;
+    }
+  }
+  return deleted;
+}
+
+/**
+ * R320-04: Persists one AI proposal undo entry (LIFO, max 10) under a strict UTF-8 byte budget.
+ * - Oversized single entries offload their heavy payload to the hidden `_AI_Undo_Snapshots` sheet.
+ * - If offload is impossible or a write fails, ALL undo history is cleared (so Undo can never revert an
+ *   older proposal while this one stays applied) and an explicit "Undo unavailable" warning is returned.
+ * Never swallows storage failures silently.
+ */
+function _persistAiProposalUndoEntry(entry, options) {
+  const o = options || {};
+  const budget = getAiProposalUndoByteBudget();
+  const result = { undoAvailable: false, storage: 'NONE', warning: '', retainedUndoCount: 0, droppedOlderCount: 0 };
+  const clearAll = () => {
+    try { _writeAiPropsStore({ AI_PROPOSAL_UNDO_HISTORY_JSON: '[]' }, [], { propsStore: o.propsStore }); } catch (e) { }
+  };
+  let hist = [];
+  try {
+    const parsed = JSON.parse(_readAiPropsStore({ propsStore: o.propsStore }).get('AI_PROPOSAL_UNDO_HISTORY_JSON') || '[]');
+    if (Array.isArray(parsed)) hist = parsed;
+  } catch (e) { hist = []; }
+
+  let stored = Object.assign({}, entry || {});
+  const singleBytes = _utf8ByteLengthOf(JSON.stringify([stored]));
+  if (singleBytes >= budget) {
+    const heavyKey = stored.previousHoldings ? 'previousHoldings' : (stored.previousValues ? 'previousValues' : '');
+    let offloaded = false;
+    let offloadErr = '';
+    if (heavyKey && o.ss) {
+      try {
+        offloaded = _writeAiUndoSnapshotChunks(o.ss, String(stored.logId || ''), String(stored.asOfDate || ''), JSON.stringify(stored[heavyKey]));
+      } catch (e) {
+        offloaded = false;
+        offloadErr = e && e.message ? e.message : String(e);
+      }
+    }
+    if (offloaded) {
+      const stub = Object.assign({}, stored, { offloadedTo: 'HIDDEN_SHEET', offloadedPayloadKey: heavyKey, offloadedLogId: String(stored.logId || '') });
+      delete stub[heavyKey];
+      stored = stub;
+      result.storage = 'HIDDEN_SHEET';
+    }
+    if (!offloaded || _utf8ByteLengthOf(JSON.stringify([stored])) >= budget) {
+      clearAll();
+      result.warning = `Undo unavailable for this apply: rollback snapshot is ${singleBytes} bytes (> ${budget}-byte Script Properties budget) and could not be saved to the hidden _AI_Undo_Snapshots sheet${offloadErr ? ` (${offloadErr})` : ''}. Prior undo history was cleared to prevent out-of-order rollback.`;
+      return result;
+    }
+  } else {
+    result.storage = 'SCRIPT_PROPERTIES';
+  }
+
+  let next = [stored].concat(hist).slice(0, 10);
+  const dropped = hist.slice(9);
+  while (next.length > 1 && _utf8ByteLengthOf(JSON.stringify(next)) >= budget) {
+    dropped.unshift(next.pop());
+  }
+  try {
+    const wrote = _writeAiPropsStore({ AI_PROPOSAL_UNDO_HISTORY_JSON: JSON.stringify(next) }, [], { propsStore: o.propsStore });
+    if (!wrote) {
+      result.storage = 'NONE';
+      result.warning = 'Undo unavailable for this apply: Script Properties store is not reachable in this context.';
+      return result;
+    }
+  } catch (e) {
+    clearAll();
+    result.storage = 'NONE';
+    result.warning = `Undo unavailable for this apply: saving the rollback snapshot failed (${e && e.message ? e.message : String(e)}). Prior undo history was cleared to prevent out-of-order rollback.`;
+    return result;
+  }
+  for (const d of dropped) {
+    if (d && d.offloadedTo === 'HIDDEN_SHEET' && o.ss) {
+      try { _deleteAiUndoSnapshotChunks(o.ss, d.offloadedLogId); } catch (e) { }
+    }
+  }
+  result.undoAvailable = true;
+  result.retainedUndoCount = next.length;
+  result.droppedOlderCount = dropped.length;
+  return result;
+}
+
+/** R320-04: Rehydrates an undo entry whose heavy payload was offloaded to the hidden sheet (null if missing). */
+function _hydrateAiProposalUndoEntry(entry, ss) {
+  if (!entry || entry.offloadedTo !== 'HIDDEN_SHEET') return entry;
+  const payload = _readAiUndoSnapshotChunks(ss, entry.offloadedLogId);
+  if (payload === null || payload === undefined) return null;
+  return Object.assign({}, entry, { [entry.offloadedPayloadKey]: payload });
+}
+
 function _normalizePrivacyModeSetting(rawMode) {
   const up = String(rawMode || 'FULL_HOUSEHOLD').trim().toUpperCase();
   if (up === 'CLIFF_PRESERVING' || up === 'RATIO_PRESERVING' || up === 'HOMOMORPHIC_SCALED' || up === 'ZERO_PII' || up === 'ZERO-PII') {
@@ -46623,17 +47320,13 @@ function _appendGovernanceProposalAuditRow(params) {
     logId = `LOG_${String(p.decisionType || 'AI').replace(/[^A-Z0-9_]/gi, '')}_${asOfDate.replace(/-/g, '')}`;
   }
 
-  if (p.undoEntry && typeof _readAiPropsStore === 'function' && typeof _writeAiPropsStore === 'function') {
-    try {
-      const sp = _readAiPropsStore({ propsStore: p.propsStore });
-      let hist = [];
-      try {
-        const parsed = JSON.parse(sp.get('AI_PROPOSAL_UNDO_HISTORY_JSON') || '[]');
-        if (Array.isArray(parsed)) hist = parsed;
-      } catch (e) { hist = []; }
-      hist.unshift(Object.assign({ logId, asOfDate, timestampIso: new Date().toISOString() }, p.undoEntry));
-      _writeAiPropsStore({ AI_PROPOSAL_UNDO_HISTORY_JSON: JSON.stringify(hist.slice(0, 10)) }, [], { propsStore: p.propsStore });
-    } catch (e) { }
+  if (p.undoEntry) {
+    // R320-04: byte-budgeted persistence; result is surfaced through p.undoStatus (never silently swallowed)
+    const persistRes = _persistAiProposalUndoEntry(
+      Object.assign({ logId, asOfDate, timestampIso: new Date().toISOString() }, p.undoEntry),
+      { propsStore: p.propsStore, ss }
+    );
+    if (p.undoStatus && typeof p.undoStatus === 'object') Object.assign(p.undoStatus, persistRes);
   }
   return logId;
 }
@@ -46660,7 +47353,20 @@ function _evaluateOrApplyAiProposal(rawInput, options, dryRun) {
   const env = parsed.envelope;
   const kind = String(env.proposalKind || '');
   const rc = _buildCopilotRuntimeContext(opts);
-  const asOfDate = String(opts.asOfDate || env.asOfDate || rc.asOfDate).slice(0, 10);
+  // R320-05: The deterministic engine date (opts.asOfDate -> _resolveNextStepDateIso) is the ONLY authority for
+  // lot future-date checks and Tab 08 timestamps. A model-supplied env.asOfDate is metadata: skew is only warned.
+  const asOfDate = String(rc.asOfDate || opts.asOfDate || new Date().toISOString().slice(0, 10)).slice(0, 10);
+  const modelAsOf = String(env.asOfDate || '').trim().slice(0, 10);
+  const asOfSkewWarning = modelAsOf && modelAsOf !== asOfDate
+    ? `AI proposal asOfDate (${modelAsOf}) differs from engine date (${asOfDate}); engine date was used for all checks and log timestamps.`
+    : '';
+  const skewHtml = asOfSkewWarning
+    ? `<div style="margin-top:5px;padding:4px 7px;background:#fffbeb;border-left:3px solid #f59e0b;font-size:10.5px;color:#78350f;">⚠️ ${_escProposalHtml(asOfSkewWarning)}</div>`
+    : '';
+  const undoStatus = {};
+  const undoWarnHtml = (w) => w
+    ? `<div style="margin-top:5px;padding:4px 7px;background:#fef2f2;border-left:3px solid #dc2626;font-size:10.5px;color:#991b1b;font-weight:bold;">⚠️ ${_escProposalHtml(w)}</div>`
+    : '';
   const rawNote = String(env.aiNote || (env.payload && env.payload.aiNote) || '').trim().slice(0, 500);
   const safeAiNote = rawNote
     ? (typeof maskUnredactedOperationalText === 'function' ? maskUnredactedOperationalText(rawNote) : rawNote)
@@ -46692,29 +47398,52 @@ function _evaluateOrApplyAiProposal(rawInput, options, dryRun) {
         previewHtml: `<div style="background:#fef2f2;border:1px solid #fca5a5;border-radius:4px;padding:7px;color:#991b1b;font-size:11px;"><strong>Lot Normalization Check Blocked:</strong><ul style="margin:4px 0 0 16px;padding:0;">${errs.map(e => `<li>${_escProposalHtml(e)}</li>`).join('')}</ul></div>`
       };
     }
+    const applyReady = lotRes.applyReady !== false;
+    // R320-02: Never display 'Checksum OK' unless shares AND basis were independently verified.
+    const checkCell = g => {
+      const extras = `${g.preserved1091dCount > 0 ? ` &bull; &sect;1091(d): ${g.preserved1091dCount}` : ''}${g.fifoAnomaly ? ' ⚠️ FIFO' : ''}`;
+      if (g.checksumVerified) {
+        return `<span style="color:#15803d;font-weight:bold;">✓ Checksum Verified (${_escProposalHtml(g.checksumSource)})</span>${extras}`;
+      }
+      const inStyle = 'width:88px;font-size:10px;padding:2px 3px;border:1px solid #fca5a5;border-radius:3px;';
+      return `<span style="color:#b91c1c;font-weight:bold;">❌ Missing / Unconfirmed Checksum</span>${extras}` +
+        `<div style="margin-top:3px;color:#7f1d1d;">Statement total shares: <input class="posStmtInput" data-key="${_escProposalHtml(g.checksumKey)}" data-field="shares" value="${_escProposalHtml(g.userConfirmedShares || '')}" placeholder="from statement" style="${inStyle}" /> ` +
+        `cost basis $: <input class="posStmtInput" data-key="${_escProposalHtml(g.checksumKey)}" data-field="costBasisUsd" value="${_escProposalHtml(g.userConfirmedBasisUsd || '')}" placeholder="from statement" style="${inStyle}" /></div>`;
+    };
     const rowsHtml = lotRes.groups.map(g => `<tr>
       <td style="padding:3px 5px;border-bottom:1px solid #e2e8f0;">${_escProposalHtml(g.accountId)}</td>
       <td style="padding:3px 5px;border-bottom:1px solid #e2e8f0;font-weight:bold;">${_escProposalHtml(g.ticker)}</td>
       <td style="padding:3px 5px;border-bottom:1px solid #e2e8f0;">${g.priorLotCount} lots (${g.priorShares} sh / $${Number(g.priorBasisUsd || 0).toFixed(2)})</td>
       <td style="padding:3px 5px;border-bottom:1px solid #e2e8f0;color:#15803d;font-weight:bold;">${g.proposedLotCount} lots (${g.proposedShares} sh / $${Number(g.proposedBasisUsd || 0).toFixed(2)})</td>
-      <td style="padding:3px 5px;border-bottom:1px solid #e2e8f0;">${g.preserved1091dCount > 0 ? `&sect;1091(d): ${g.preserved1091dCount}` : 'Checksum OK'}${g.fifoAnomaly ? ' ⚠️ FIFO' : ''}</td>
+      <td style="padding:3px 5px;border-bottom:1px solid #e2e8f0;">${checkCell(g)}</td>
     </tr>`).join('');
-    const bannerColor = dryRun ? '#1d4ed8' : '#15803d';
-    const bannerBg = dryRun ? '#eff6ff' : '#f0fdf4';
-    const bannerTitle = dryRun ? '✓ Validated Normalized Lots Preview (Confirm to Write Tab 03)' : `✓ Applied Normalized Lots to Tab 03 (Log ${lotRes.logId || 'recorded'})`;
+    const bannerColor = dryRun ? (applyReady ? '#1d4ed8' : '#b91c1c') : '#15803d';
+    const bannerBg = dryRun ? (applyReady ? '#eff6ff' : '#fef2f2') : '#f0fdf4';
+    const bannerTitle = dryRun
+      ? (applyReady
+        ? '✓ Validated Normalized Lots Preview (Confirm to Write Tab 03)'
+        : '❌ Statement Checksums Unconfirmed — type the totals from your statement below, then Preview & Validate again (Confirm stays disabled)')
+      : `✓ Applied Normalized Lots to Tab 03 (Log ${lotRes.logId || 'recorded'})`;
+    const lotUndoWarn = lotRes.undoWarning || '';
     return {
       ok: true,
       valid: true,
+      applyReady,
       dryRun,
       proposalKind: kind,
       diffRows: lotRes.groups,
       groups: lotRes.groups,
       totalProposedLots: lotRes.totalProposedLots,
       preserved1091dCount: lotRes.preserved1091dCount,
+      unconfirmedChecksumCount: lotRes.unconfirmedChecksumCount || 0,
       errors: [],
       logId: lotRes.logId || '',
-      summary: lotRes.summary,
-      previewHtml: `<div style="background:${bannerBg};border:1px solid ${bannerColor};border-radius:4px;padding:7px;font-size:10.5px;color:#0f172a;"><div style="font-weight:bold;color:${bannerColor};margin-bottom:4px;">${_escProposalHtml(bannerTitle)}</div><table style="width:100%;border-collapse:collapse;font-size:10px;background:#fff;"><thead><tr style="background:#f8fafc;text-align:left;"><th style="padding:3px 5px;">Account</th><th style="padding:3px 5px;">Ticker</th><th style="padding:3px 5px;">Current</th><th style="padding:3px 5px;">Proposed</th><th style="padding:3px 5px;">Checks</th></tr></thead><tbody>${rowsHtml}</tbody></table>${aiNoteHtml}</div>`
+      asOfDate,
+      asOfSkewWarning,
+      undoAvailable: dryRun ? null : Boolean(lotRes.undoAvailable),
+      undoWarning: lotUndoWarn,
+      summary: lotRes.summary + (asOfSkewWarning ? ` | ⚠️ ${asOfSkewWarning}` : ''),
+      previewHtml: `<div style="background:${bannerBg};border:1px solid ${bannerColor};border-radius:4px;padding:7px;font-size:10.5px;color:#0f172a;"><div style="font-weight:bold;color:${bannerColor};margin-bottom:4px;">${_escProposalHtml(bannerTitle)}</div><table style="width:100%;border-collapse:collapse;font-size:10px;background:#fff;"><thead><tr style="background:#f8fafc;text-align:left;"><th style="padding:3px 5px;">Account</th><th style="padding:3px 5px;">Ticker</th><th style="padding:3px 5px;">Current</th><th style="padding:3px 5px;">Proposed</th><th style="padding:3px 5px;">Checks</th></tr></thead><tbody>${rowsHtml}</tbody></table>${skewHtml}${undoWarnHtml(lotUndoWarn)}${aiNoteHtml}</div>`
     };
   }
 
@@ -46790,6 +47519,7 @@ function _evaluateOrApplyAiProposal(rawInput, options, dryRun) {
         decisionType: 'AI_PROFILE_UPDATE',
         detailText: `[IPS Interview Applied] ${diffText}${safeAiNote ? ` | Note: ${safeAiNote}` : ''}`,
         approvedBy: 'Human Confirmed AI Setup',
+        undoStatus,
         undoEntry: {
           proposalKind: kind,
           previousValues: { policyParams: prevPolicy, householdConfig: prevHousehold }
@@ -46813,6 +47543,7 @@ function _evaluateOrApplyAiProposal(rawInput, options, dryRun) {
     return {
       ok: true,
       valid: true,
+      applyReady: true,
       dryRun,
       proposalKind: kind,
       policyUpdates: valRes.policyUpdates,
@@ -46821,8 +47552,12 @@ function _evaluateOrApplyAiProposal(rawInput, options, dryRun) {
       groups: [],
       errors: [],
       logId,
-      summary: summaryText,
-      previewHtml: `<div style="background:${bannerBg};border:1px solid ${bannerColor};border-radius:4px;padding:7px;font-size:10.5px;color:#0f172a;"><div style="font-weight:bold;color:${bannerColor};margin-bottom:4px;">${_escProposalHtml(bannerTitle)}</div><table style="width:100%;border-collapse:collapse;font-size:10px;background:#fff;"><thead><tr style="background:#f8fafc;text-align:left;"><th style="padding:3px 5px;">Scope</th><th style="padding:3px 5px;">Setting</th><th style="padding:3px 5px;">Current</th><th style="padding:3px 5px;">Proposed</th></tr></thead><tbody>${diffTableRows}</tbody></table>${aiNoteHtml}</div>`
+      asOfDate,
+      asOfSkewWarning,
+      undoAvailable: dryRun ? null : Boolean(undoStatus.undoAvailable),
+      undoWarning: String(undoStatus.warning || ''),
+      summary: summaryText + (undoStatus.warning ? ` | ⚠️ ${undoStatus.warning}` : '') + (asOfSkewWarning ? ` | ⚠️ ${asOfSkewWarning}` : ''),
+      previewHtml: `<div style="background:${bannerBg};border:1px solid ${bannerColor};border-radius:4px;padding:7px;font-size:10.5px;color:#0f172a;"><div style="font-weight:bold;color:${bannerColor};margin-bottom:4px;">${_escProposalHtml(bannerTitle)}</div><table style="width:100%;border-collapse:collapse;font-size:10px;background:#fff;"><thead><tr style="background:#f8fafc;text-align:left;"><th style="padding:3px 5px;">Scope</th><th style="padding:3px 5px;">Setting</th><th style="padding:3px 5px;">Current</th><th style="padding:3px 5px;">Proposed</th></tr></thead><tbody>${diffTableRows}</tbody></table>${skewHtml}${undoWarnHtml(undoStatus.warning)}${aiNoteHtml}</div>`
     };
   }
 
@@ -46869,6 +47604,7 @@ function _evaluateOrApplyAiProposal(rawInput, options, dryRun) {
         portfolioValueUsd: portfolioMv,
         dollarImpactUsd: Number(impactUsd.toFixed(2)),
         approvedBy: 'Human Confirmed AI Memo',
+        undoStatus,
         undoEntry: { proposalKind: kind, title: cleanTitle }
       });
     }
@@ -46884,6 +47620,7 @@ function _evaluateOrApplyAiProposal(rawInput, options, dryRun) {
     return {
       ok: true,
       valid: true,
+      applyReady: true,
       dryRun,
       proposalKind: kind,
       snapshotTag: snapTag,
@@ -46894,8 +47631,12 @@ function _evaluateOrApplyAiProposal(rawInput, options, dryRun) {
       groups: [],
       errors: [],
       logId,
-      summary: `[${dryRun ? 'PREVIEW VALID' : 'APPLIED'} | ${category}] ${cleanTitle} (${snapTag}) — ${cleanRationale}`,
-      previewHtml: `<div style="background:${bannerBg};border:1px solid ${bannerColor};border-radius:4px;padding:7px;font-size:10.5px;color:#0f172a;"><div style="font-weight:bold;color:${bannerColor};margin-bottom:4px;">${_escProposalHtml(bannerTitle)}</div><div><strong>${_escProposalHtml(category)}:</strong> ${_escProposalHtml(cleanTitle)} &bull; Impact: $${Number(impactUsd).toFixed(2)} &bull; <code>${_escProposalHtml(snapTag)}</code></div><div style="margin-top:4px;background:#fff;padding:5px;border:1px solid #e2e8f0;border-radius:3px;">${_escProposalHtml(cleanRationale)}</div>${aiNoteHtml}</div>`
+      asOfDate,
+      asOfSkewWarning,
+      undoAvailable: dryRun ? null : Boolean(undoStatus.undoAvailable),
+      undoWarning: String(undoStatus.warning || ''),
+      summary: `[${dryRun ? 'PREVIEW VALID' : 'APPLIED'} | ${category}] ${cleanTitle} (${snapTag}) — ${cleanRationale}` + (undoStatus.warning ? ` | ⚠️ ${undoStatus.warning}` : '') + (asOfSkewWarning ? ` | ⚠️ ${asOfSkewWarning}` : ''),
+      previewHtml: `<div style="background:${bannerBg};border:1px solid ${bannerColor};border-radius:4px;padding:7px;font-size:10.5px;color:#0f172a;"><div style="font-weight:bold;color:${bannerColor};margin-bottom:4px;">${_escProposalHtml(bannerTitle)}</div><div><strong>${_escProposalHtml(category)}:</strong> ${_escProposalHtml(cleanTitle)} &bull; Impact: $${Number(impactUsd).toFixed(2)} &bull; <code>${_escProposalHtml(snapTag)}</code></div><div style="margin-top:4px;background:#fff;padding:5px;border:1px solid #e2e8f0;border-radius:3px;">${_escProposalHtml(cleanRationale)}</div>${skewHtml}${undoWarnHtml(undoStatus.warning)}${aiNoteHtml}</div>`
     };
   }
 
@@ -46952,7 +47693,9 @@ function previewLastAiProposalUndo(options) {
       previewHtml: ''
     };
   }
-  const latest = hist[0] || {};
+  const rawLatest = hist[0] || {};
+  const previewSs = opts.ss || (rawLatest.offloadedTo === 'HIDDEN_SHEET' ? _buildCopilotRuntimeContext(opts).ss : null);
+  const latest = _hydrateAiProposalUndoEntry(rawLatest, previewSs) || rawLatest;
   const kind = String(latest.proposalKind || '');
   const logId = String(latest.logId || '');
   const asOfDate = String(latest.asOfDate || '');
@@ -47005,11 +47748,26 @@ function undoLastAiProposal(options) {
     };
   }
 
-  const latest = hist[0] || {};
-  const kind = String(latest.proposalKind || '');
-  const undoneLogId = String(latest.logId || '');
   const rc = _buildCopilotRuntimeContext(opts);
   const ss = opts.ss || rc.ss || null;
+  const rawLatest = hist[0] || {};
+  // R320-04: Rehydrate a hidden-sheet offloaded snapshot; refuse (non-destructively) if it is missing.
+  const latest = _hydrateAiProposalUndoEntry(rawLatest, ss);
+  if (!latest) {
+    const missMsg = `Undo unavailable: rollback snapshot for ${rawLatest.logId || 'the latest AI proposal'} is missing from the hidden _AI_Undo_Snapshots sheet. No changes were made.`;
+    return {
+      ok: false,
+      available: false,
+      undoneLogId: String(rawLatest.logId || ''),
+      newLogId: '',
+      proposalKind: String(rawLatest.proposalKind || ''),
+      remainingUndoCount: hist.length,
+      summary: missMsg,
+      previewHtml: `<div style="background:#fef2f2;border:1px solid #fca5a5;border-radius:4px;padding:6px;font-size:10.5px;color:#991b1b;">${_escProposalHtml(missMsg)}</div>`
+    };
+  }
+  const kind = String(latest.proposalKind || '');
+  const undoneLogId = String(latest.logId || '');
   const asOfDate = String(opts.asOfDate || rc.asOfDate || new Date().toISOString().slice(0, 10)).slice(0, 10);
   const accounts = Array.isArray(opts.accounts) && opts.accounts.length > 0 ? opts.accounts : rc.accounts;
   const acctLookup = {};
@@ -47025,10 +47783,15 @@ function undoLastAiProposal(options) {
       if (!grp || !grp.accountId || !grp.ticker) continue;
       const priorLots = Array.isArray(grp.priorLots) ? grp.priorLots : [];
       const acctMeta = acctLookup[grp.accountId] || { accountId: grp.accountId, taxBucket: 'Taxable' };
+      let metaRestored = 0;
       if (hSheet && typeof reconcileCustodianCsvLots === 'function') {
         reconcileCustodianCsvLots(hSheet, acctMeta, grp.ticker, priorLots);
+        // R320-03: put back lotSource/reconStatus (Cols R:S) and § 1091(d) / § 1223(3) Cols U:W
+        if (typeof _restorePriorLotMetadataAfterUndo === 'function') {
+          metaRestored = _restorePriorLotMetadataAfterUndo(hSheet, grp.accountId, grp.ticker, priorLots);
+        }
       }
-      restoredGroups.push(`${grp.accountId} ${grp.ticker} (${priorLots.length} lots)`);
+      restoredGroups.push(`${grp.accountId} ${grp.ticker} (${priorLots.length} lots${metaRestored > 0 ? `, ${metaRestored} w/ provenance & U:W` : ''})`);
     }
     revertDesc = `Restored prior Tab 03 holdings for ${restoredGroups.join(', ') || '0 positions'}`;
   } else if (kind === 'POLICY_OR_PROFILE_UPDATE' && latest.previousValues) {
@@ -47075,6 +47838,9 @@ function undoLastAiProposal(options) {
   const nextHist = hist.slice(1);
   if (typeof _writeAiPropsStore === 'function') {
     _writeAiPropsStore({ AI_PROPOSAL_UNDO_HISTORY_JSON: JSON.stringify(nextHist) }, [], { propsStore: opts.propsStore });
+  }
+  if (rawLatest.offloadedTo === 'HIDDEN_SHEET' && ss) {
+    try { _deleteAiUndoSnapshotChunks(ss, rawLatest.offloadedLogId); } catch (e) { }
   }
 
   const newLogId = _appendGovernanceProposalAuditRow({

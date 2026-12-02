@@ -25,6 +25,18 @@ function _resolveNextStepDateIso(asOfDate) {
  * Resolves exact priority across Health/Recon blockers, Tab 09 Staged Waves,
  * Monthly/Dividend cash clocks, and Quarterly/Year-End Review windows.
  */
+/** R320-06: Single source of truth for the External Paid Chat copy button label (UI + guidance text + CI lint). */
+function getAiCopyPromptButtonLabel() {
+  return '📋 Copy Full Prompt + Portfolio Context';
+}
+
+/** R320-06: Human label for the active AI context privacy mode, as shown in the `⚡ Today` dropdown. */
+function describeAiPrivacyModeForGuidance(mode) {
+  return String(mode || '').toUpperCase() === 'CLIFF_PRESERVING'
+    ? 'Cliff-Preserving Zero-PII (ACCT-*) mode'
+    : 'Full Household mode (real names — switch the dropdown to Cliff-Preserving Zero-PII to mask accounts)';
+}
+
 function evaluateOperatorNextSteps(params) {
   const p = params || {};
   const ss = p.ss || (!__POS_UNIT_TEST_ISOLATION__ && typeof SpreadsheetApp !== 'undefined' && SpreadsheetApp.getActiveSpreadsheet ? SpreadsheetApp.getActiveSpreadsheet() : null);
@@ -34,6 +46,13 @@ function evaluateOperatorNextSteps(params) {
     ? Boolean(p.isPhase4Active)
     : Boolean(typeof getPolicyParam === 'function' ? getPolicyParam(policyParams, 'PHASE4_ACTIVE', false) : false);
   const safeMode = Boolean(typeof getPolicyParam === 'function' ? getPolicyParam(policyParams, 'SAFE_MODE', false) : false);
+  let activeAiPrivacyMode = String(p.privacyMode || '').trim().toUpperCase();
+  if (!activeAiPrivacyMode && typeof resolveAiCopilotSettings === 'function') {
+    try {
+      activeAiPrivacyMode = String(resolveAiCopilotSettings(p.propsStore ? { propsStore: p.propsStore } : undefined).privacyMode || '');
+    } catch (e) { activeAiPrivacyMode = ''; }
+  }
+  activeAiPrivacyMode = activeAiPrivacyMode === 'CLIFF_PRESERVING' ? 'CLIFF_PRESERVING' : 'FULL_HOUSEHOLD';
 
   let accounts = Array.isArray(p.accounts) ? p.accounts : [];
   let holdings = Array.isArray(p.holdings) ? p.holdings : [];
@@ -332,7 +351,7 @@ function evaluateOperatorNextSteps(params) {
       taxPackStatus: taxPackStatus.status,
       warnings,
       headline: `🟢 DEPLOY SETTLED CASH TODAY: ${topItem.accountId} ($${Math.round(topItem.deployableCash || 0).toLocaleString()})`,
-      whereToGoFirst: `${todayLbl} -> Section 1 Queue Card #1 (or click "Copy Zero-PII AI Prompt" right below if unsure)`,
+      whereToGoFirst: `${todayLbl} -> Section 1 Queue Card #1 (or click "${getAiCopyPromptButtonLabel()}" right below if unsure — currently ${describeAiPrivacyModeForGuidance(activeAiPrivacyMode)})`,
       estimatedMinutes: 4,
       suppressExecutionCards: false,
       blockers: [],

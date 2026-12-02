@@ -737,6 +737,11 @@ function resetWorkbookToPublicTemplate(ss, options) {
 
   clearTabRows(CONFIG.TABS.HOLDINGS_LOTS, 4, 24);
   clearTabRows(CONFIG.TABS.TRANSACTIONS_61D, 4, 14);
+  // R320-04: the hidden AI-undo snapshot sheet holds real prior lots — remove it from any public copy
+  const undoSnapSh = typeof ss.getSheetByName === 'function' ? ss.getSheetByName('_AI_Undo_Snapshots') : null;
+  if (undoSnapSh && typeof ss.deleteSheet === 'function') {
+    try { ss.deleteSheet(undoSnapSh); } catch (e) { }
+  }
   const govSh = clearTabRows(CONFIG.TABS.GOVERNANCE_DECISION_LOG, 4, 7);
   if (govSh) {
     govSh.getRange(4, 1, tpl.spec.governanceLogs.length, 7).setValues(tpl.spec.governanceLogs);
@@ -808,17 +813,27 @@ function auditPublicTemplateReadiness(params) {
     liveAccountsZeroPii = Boolean(pii.clean && sfx.clean && !hasUuid);
   }
 
-  const readyToShareAsIs = presentPrivatePropKeys.length === 0 && liveAccountsZeroPii && Boolean(b3.ok && b3.zeroPiiClean && r11.ok && r11.zeroPiiClean);
+  // R320-04: hidden AI-undo snapshot sheet with rows = private lot data present in this workbook
+  let privateUndoSnapshotSheet = false;
+  if (p.ss && typeof p.ss.getSheetByName === 'function') {
+    try {
+      const us = p.ss.getSheetByName('_AI_Undo_Snapshots');
+      privateUndoSnapshotSheet = Boolean(us && us.getLastRow && us.getLastRow() > 1);
+    } catch (e) { privateUndoSnapshotSheet = false; }
+  }
+
+  const readyToShareAsIs = presentPrivatePropKeys.length === 0 && liveAccountsZeroPii && !privateUndoSnapshotSheet && Boolean(b3.ok && b3.zeroPiiClean && r11.ok && r11.zeroPiiClean);
   const requiresSanitizeCopyFirst = !readyToShareAsIs;
   const summary = readyToShareAsIs
     ? `PUBLIC TEMPLATE READY (0 private props exposed, accounts Zero-PII clean, 3-Fund & 11-Acct synthetic specs verified).`
-    : `SANITIZE COPY BEFORE SHARING: Detected ${presentPrivatePropKeys.length} private ScriptProperty key(s)${liveAccountsZeroPii ? '' : ' + non-synthetic account identifiers'}. Make a copy first and run "Sanitize copy as public template" (clears ${secretKeys.length} keys).`;
+    : `SANITIZE COPY BEFORE SHARING: Detected ${presentPrivatePropKeys.length} private ScriptProperty key(s)${liveAccountsZeroPii ? '' : ' + non-synthetic account identifiers'}${privateUndoSnapshotSheet ? ' + hidden _AI_Undo_Snapshots sheet' : ''}. Make a copy first and run "Sanitize copy as public template" (clears ${secretKeys.length} keys).`;
   return {
     ok: Boolean(b3.ok && r11.ok),
     readyToShareAsIs,
     requiresSanitizeCopyFirst,
     presentPrivatePropKeys,
     liveAccountsZeroPii,
+    privateUndoSnapshotSheet,
     beginner3FundSpecValid: Boolean(b3.ok && b3.zeroPiiClean),
     reference11AcctSpecValid: Boolean(r11.ok && r11.zeroPiiClean),
     clearedSecretPropsCount: secretKeys.length,

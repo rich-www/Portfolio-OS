@@ -34,6 +34,15 @@ Write-Host '2/5 Running Zero-PII Repo Audit on source HEAD...' -ForegroundColor 
 pwsh -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'audit_zero_pii_repo.ps1')
 if ($LASTEXITCODE -ne 0) { throw 'Source Zero-PII Repo Audit failed.' }
 
+# R320-01: The clean-room copy is taken from the working tree, so it must be content-identical to committed HEAD.
+# Fails if any tracked file has uncommitted edits or was rewritten/truncated by Google Drive sync after commit.
+Write-Host '2b/5 Verifying tracked working tree is content-identical to committed HEAD (R320-01)...' -ForegroundColor Cyan
+$headDrift = @(git diff --name-only HEAD 2>$null | Where-Object { $_ })
+if ($LASTEXITCODE -ne 0) { throw 'R320-01: git diff against HEAD failed.' }
+if ($headDrift.Count -gt 0) {
+  throw "R320-01 Export blocked: tracked working tree differs from HEAD ($($headDrift -join ', ')). Commit on RichFinSME main first, or restore Drive-sync drift with 'git checkout -- <file>'."
+}
+
 if (Test-Path $DestinationPath) {
   if (-not $Force) {
     throw "Destination already exists: $DestinationPath. Re-run with -Force to replace it cleanly."

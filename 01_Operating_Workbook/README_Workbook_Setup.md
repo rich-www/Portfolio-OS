@@ -1,4 +1,4 @@
-# Portfolio Operating System (`v3.20.0` | Schema `v3` | `IPS v1.4.8`)
+# Portfolio Operating System (`v3.20.1` | Schema `v3` | `IPS v1.4.8`)
 ## Quick Start & Setup Reference for Google Sheets
 
 > **Full Step-by-Step Documentation Suite:**

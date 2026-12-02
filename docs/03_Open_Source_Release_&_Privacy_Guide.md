@@ -1,4 +1,4 @@
-# 03 — Open-Source Release, Privacy & Contributor Guide (`v3.20.0`)
+# 03 — Open-Source Release, Privacy & Contributor Guide (`v3.20.1`)
 
 **Purpose:** Step-by-step instructions for (1) keeping personal household IDs strictly isolated from open-source code, (2) exporting a 100% PII-free public GitHub repository or `"Make a copy"` beginner starter workbook, (3) filing zero-PII bug reports, and (4) contributing annual tax packs and tests.
 
@@ -54,9 +54,9 @@ To share a portfolio state in a GitHub Issue or AI chat **without revealing real
 
 ---
 
-## 5. Contributor Guide: Annual Tax Packs, CLI Validators & `272`-Test Suite
+## 5. Contributor Guide: Annual Tax Packs, CLI Validators & `279`-Test Suite
 
 1. **Annual Statutory Tax Packs (`taxpacks/2026.json`, `taxpacks/2027.json`):** Mirror every addition into `CONFIG.STATUTORY_TAX_PACKS['YYYY']` (`src/00_Config.js`) with `>= 4` cited IRS/CMS authorities and all 51 state/DC profiles, then validate via `node bin/portfolio_os_cli.js validate-all` (`npm run validate`).
-2. **Run Full Verification Suite (`260` Core + `12` Ingestion = `272 / 272` Tests + `30/30` Offline Evals):**
-   * **In Google Sheets:** Run **`All tools (advanced)` → `Developer, templates & QA` → `Run core acceptance suite (T1-T260)`** and **`Run ingestion acceptance tests (I-1 to I-12)`**.
-   * **In Node.js (`>= 18`):** Run `npm test` (verifies `272/272` tests, `15`-tool / `4`-resource / `7`-prompt MCP server smoke checks, seeded invariant fuzzer, `2026`+`2027` tax-pack JSON parity, `14` `OSS-07` contract schemas, `30/30` offline evals, CLI `validate-all`, and Zero-PII regex checks).
+2. **Run Full Verification Suite (`267` Core + `12` Ingestion = `279 / 279` Tests + `30/30` Offline Evals):**
+   * **In Google Sheets:** Run **`All tools (advanced)` → `Developer, templates & QA` → `Run core acceptance suite (T1-T267)`** and **`Run ingestion acceptance tests (I-1 to I-12)`**.
+   * **In Node.js (`>= 18`):** Run `npm test` (verifies `279/279` tests, `15`-tool / `4`-resource / `7`-prompt MCP server smoke checks, seeded invariant fuzzer, `2026`+`2027` tax-pack JSON parity, `14` `OSS-07` contract schemas, `30/30` offline evals, CLI `validate-all`, and Zero-PII regex checks).

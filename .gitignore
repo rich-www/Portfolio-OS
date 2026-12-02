@@ -13,6 +13,9 @@ node_modules/
 02_Custodian_Lot_Drops/*.txt
 !02_Custodian_Lot_Drops/*TEMPLATE*.csv
 03_Monthly_Snapshots_&_Tax_Logs/Processed_CSVs/*.csv
+# Real household snapshot exports (HouseholdSnapshot_v1 / MCP hot-reload source) — never commit
+03_Monthly_Snapshots_&_Tax_Logs/Processed_CSVs/*.json
+latest_household_snapshot*.json
 debug_issue_bundle_*.json
 *.lnk
 *.rtf

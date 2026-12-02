@@ -55,6 +55,165 @@ function _writeAiPropsStore(updates, deletions, options) {
   return false;
 }
 
+/** R320-04: Strict UTF-8 byte budget for AI_PROPOSAL_UNDO_HISTORY_JSON (Google limit ~9 KB per property value). */
+function getAiProposalUndoByteBudget() {
+  return 7500;
+}
+
+function _utf8ByteLengthOf(str) {
+  const s = String(str === undefined || str === null ? '' : str);
+  try {
+    return unescape(encodeURIComponent(s)).length;
+  } catch (e) {
+    return s.length * 3;
+  }
+}
+
+function _getAiUndoSnapshotSheet(ss, create) {
+  if (!ss || typeof ss.getSheetByName !== 'function') return null;
+  const name = '_AI_Undo_Snapshots';
+  let sh = ss.getSheetByName(name);
+  if (!sh && create && typeof ss.insertSheet === 'function') {
+    sh = ss.insertSheet(name);
+    if (sh && typeof sh.hideSheet === 'function') sh.hideSheet();
+    if (sh) sh.getRange(1, 1, 1, 4).setValues([['Log_ID', 'As_Of_Date', 'Chunk', 'Payload_JSON']]);
+  }
+  return sh || null;
+}
+
+/** R320-04: Offloads an oversized undo payload to a hidden sheet in <=40,000-char chunks keyed by logId. */
+function _writeAiUndoSnapshotChunks(ss, logId, asOfDate, payloadJson) {
+  const sh = _getAiUndoSnapshotSheet(ss, true);
+  if (!sh || !logId) return false;
+  const text = String(payloadJson || '');
+  const CHUNK = 40000;
+  const rows = [];
+  for (let i = 0, n = 0; i < text.length || n === 0; i += CHUNK, n++) {
+    // 'J' prefix keeps Sheets from coercing a chunk into a number, date, or formula.
+    rows.push([String(logId), String(asOfDate || ''), n, 'J' + text.slice(i, i + CHUNK)]);
+    if (text.length === 0) break;
+  }
+  const start = Math.max(2, sh.getLastRow() + 1);
+  sh.getRange(start, 1, rows.length, 4).setValues(rows);
+  return true;
+}
+
+function _readAiUndoSnapshotChunks(ss, logId) {
+  const sh = _getAiUndoSnapshotSheet(ss, false);
+  if (!sh || !logId || sh.getLastRow() < 2) return null;
+  const vals = sh.getRange(2, 1, sh.getLastRow() - 1, 4).getValues();
+  const parts = vals
+    .filter(r => String(r[0]) === String(logId))
+    .sort((a, b) => Number(a[2]) - Number(b[2]))
+    .map(r => String(r[3] || '').replace(/^J/, ''));
+  if (parts.length === 0) return null;
+  try {
+    return JSON.parse(parts.join(''));
+  } catch (e) {
+    return null;
+  }
+}
+
+function _deleteAiUndoSnapshotChunks(ss, logId) {
+  const sh = _getAiUndoSnapshotSheet(ss, false);
+  if (!sh || !logId || sh.getLastRow() < 2 || typeof sh.deleteRow !== 'function') return 0;
+  const vals = sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues();
+  let deleted = 0;
+  for (let i = vals.length - 1; i >= 0; i--) {
+    if (String(vals[i][0]) === String(logId)) {
+      sh.deleteRow(i + 2);
+      deleted++;
+    }
+  }
+  return deleted;
+}
+
+/**
+ * R320-04: Persists one AI proposal undo entry (LIFO, max 10) under a strict UTF-8 byte budget.
+ * - Oversized single entries offload their heavy payload to the hidden `_AI_Undo_Snapshots` sheet.
+ * - If offload is impossible or a write fails, ALL undo history is cleared (so Undo can never revert an
+ *   older proposal while this one stays applied) and an explicit "Undo unavailable" warning is returned.
+ * Never swallows storage failures silently.
+ */
+function _persistAiProposalUndoEntry(entry, options) {
+  const o = options || {};
+  const budget = getAiProposalUndoByteBudget();
+  const result = { undoAvailable: false, storage: 'NONE', warning: '', retainedUndoCount: 0, droppedOlderCount: 0 };
+  const clearAll = () => {
+    try { _writeAiPropsStore({ AI_PROPOSAL_UNDO_HISTORY_JSON: '[]' }, [], { propsStore: o.propsStore }); } catch (e) { }
+  };
+  let hist = [];
+  try {
+    const parsed = JSON.parse(_readAiPropsStore({ propsStore: o.propsStore }).get('AI_PROPOSAL_UNDO_HISTORY_JSON') || '[]');
+    if (Array.isArray(parsed)) hist = parsed;
+  } catch (e) { hist = []; }
+
+  let stored = Object.assign({}, entry || {});
+  const singleBytes = _utf8ByteLengthOf(JSON.stringify([stored]));
+  if (singleBytes >= budget) {
+    const heavyKey = stored.previousHoldings ? 'previousHoldings' : (stored.previousValues ? 'previousValues' : '');
+    let offloaded = false;
+    let offloadErr = '';
+    if (heavyKey && o.ss) {
+      try {
+        offloaded = _writeAiUndoSnapshotChunks(o.ss, String(stored.logId || ''), String(stored.asOfDate || ''), JSON.stringify(stored[heavyKey]));
+      } catch (e) {
+        offloaded = false;
+        offloadErr = e && e.message ? e.message : String(e);
+      }
+    }
+    if (offloaded) {
+      const stub = Object.assign({}, stored, { offloadedTo: 'HIDDEN_SHEET', offloadedPayloadKey: heavyKey, offloadedLogId: String(stored.logId || '') });
+      delete stub[heavyKey];
+      stored = stub;
+      result.storage = 'HIDDEN_SHEET';
+    }
+    if (!offloaded || _utf8ByteLengthOf(JSON.stringify([stored])) >= budget) {
+      clearAll();
+      result.warning = `Undo unavailable for this apply: rollback snapshot is ${singleBytes} bytes (> ${budget}-byte Script Properties budget) and could not be saved to the hidden _AI_Undo_Snapshots sheet${offloadErr ? ` (${offloadErr})` : ''}. Prior undo history was cleared to prevent out-of-order rollback.`;
+      return result;
+    }
+  } else {
+    result.storage = 'SCRIPT_PROPERTIES';
+  }
+
+  let next = [stored].concat(hist).slice(0, 10);
+  const dropped = hist.slice(9);
+  while (next.length > 1 && _utf8ByteLengthOf(JSON.stringify(next)) >= budget) {
+    dropped.unshift(next.pop());
+  }
+  try {
+    const wrote = _writeAiPropsStore({ AI_PROPOSAL_UNDO_HISTORY_JSON: JSON.stringify(next) }, [], { propsStore: o.propsStore });
+    if (!wrote) {
+      result.storage = 'NONE';
+      result.warning = 'Undo unavailable for this apply: Script Properties store is not reachable in this context.';
+      return result;
+    }
+  } catch (e) {
+    clearAll();
+    result.storage = 'NONE';
+    result.warning = `Undo unavailable for this apply: saving the rollback snapshot failed (${e && e.message ? e.message : String(e)}). Prior undo history was cleared to prevent out-of-order rollback.`;
+    return result;
+  }
+  for (const d of dropped) {
+    if (d && d.offloadedTo === 'HIDDEN_SHEET' && o.ss) {
+      try { _deleteAiUndoSnapshotChunks(o.ss, d.offloadedLogId); } catch (e) { }
+    }
+  }
+  result.undoAvailable = true;
+  result.retainedUndoCount = next.length;
+  result.droppedOlderCount = dropped.length;
+  return result;
+}
+
+/** R320-04: Rehydrates an undo entry whose heavy payload was offloaded to the hidden sheet (null if missing). */
+function _hydrateAiProposalUndoEntry(entry, ss) {
+  if (!entry || entry.offloadedTo !== 'HIDDEN_SHEET') return entry;
+  const payload = _readAiUndoSnapshotChunks(ss, entry.offloadedLogId);
+  if (payload === null || payload === undefined) return null;
+  return Object.assign({}, entry, { [entry.offloadedPayloadKey]: payload });
+}
+
 function _normalizePrivacyModeSetting(rawMode) {
   const up = String(rawMode || 'FULL_HOUSEHOLD').trim().toUpperCase();
   if (up === 'CLIFF_PRESERVING' || up === 'RATIO_PRESERVING' || up === 'HOMOMORPHIC_SCALED' || up === 'ZERO_PII' || up === 'ZERO-PII') {
@@ -1046,17 +1205,13 @@ function _appendGovernanceProposalAuditRow(params) {
     logId = `LOG_${String(p.decisionType || 'AI').replace(/[^A-Z0-9_]/gi, '')}_${asOfDate.replace(/-/g, '')}`;
   }
 
-  if (p.undoEntry && typeof _readAiPropsStore === 'function' && typeof _writeAiPropsStore === 'function') {
-    try {
-      const sp = _readAiPropsStore({ propsStore: p.propsStore });
-      let hist = [];
-      try {
-        const parsed = JSON.parse(sp.get('AI_PROPOSAL_UNDO_HISTORY_JSON') || '[]');
-        if (Array.isArray(parsed)) hist = parsed;
-      } catch (e) { hist = []; }
-      hist.unshift(Object.assign({ logId, asOfDate, timestampIso: new Date().toISOString() }, p.undoEntry));
-      _writeAiPropsStore({ AI_PROPOSAL_UNDO_HISTORY_JSON: JSON.stringify(hist.slice(0, 10)) }, [], { propsStore: p.propsStore });
-    } catch (e) { }
+  if (p.undoEntry) {
+    // R320-04: byte-budgeted persistence; result is surfaced through p.undoStatus (never silently swallowed)
+    const persistRes = _persistAiProposalUndoEntry(
+      Object.assign({ logId, asOfDate, timestampIso: new Date().toISOString() }, p.undoEntry),
+      { propsStore: p.propsStore, ss }
+    );
+    if (p.undoStatus && typeof p.undoStatus === 'object') Object.assign(p.undoStatus, persistRes);
   }
   return logId;
 }
@@ -1083,7 +1238,20 @@ function _evaluateOrApplyAiProposal(rawInput, options, dryRun) {
   const env = parsed.envelope;
   const kind = String(env.proposalKind || '');
   const rc = _buildCopilotRuntimeContext(opts);
-  const asOfDate = String(opts.asOfDate || env.asOfDate || rc.asOfDate).slice(0, 10);
+  // R320-05: The deterministic engine date (opts.asOfDate -> _resolveNextStepDateIso) is the ONLY authority for
+  // lot future-date checks and Tab 08 timestamps. A model-supplied env.asOfDate is metadata: skew is only warned.
+  const asOfDate = String(rc.asOfDate || opts.asOfDate || new Date().toISOString().slice(0, 10)).slice(0, 10);
+  const modelAsOf = String(env.asOfDate || '').trim().slice(0, 10);
+  const asOfSkewWarning = modelAsOf && modelAsOf !== asOfDate
+    ? `AI proposal asOfDate (${modelAsOf}) differs from engine date (${asOfDate}); engine date was used for all checks and log timestamps.`
+    : '';
+  const skewHtml = asOfSkewWarning
+    ? `<div style="margin-top:5px;padding:4px 7px;background:#fffbeb;border-left:3px solid #f59e0b;font-size:10.5px;color:#78350f;">⚠️ ${_escProposalHtml(asOfSkewWarning)}</div>`
+    : '';
+  const undoStatus = {};
+  const undoWarnHtml = (w) => w
+    ? `<div style="margin-top:5px;padding:4px 7px;background:#fef2f2;border-left:3px solid #dc2626;font-size:10.5px;color:#991b1b;font-weight:bold;">⚠️ ${_escProposalHtml(w)}</div>`
+    : '';
   const rawNote = String(env.aiNote || (env.payload && env.payload.aiNote) || '').trim().slice(0, 500);
   const safeAiNote = rawNote
     ? (typeof maskUnredactedOperationalText === 'function' ? maskUnredactedOperationalText(rawNote) : rawNote)
@@ -1115,29 +1283,52 @@ function _evaluateOrApplyAiProposal(rawInput, options, dryRun) {
         previewHtml: `<div style="background:#fef2f2;border:1px solid #fca5a5;border-radius:4px;padding:7px;color:#991b1b;font-size:11px;"><strong>Lot Normalization Check Blocked:</strong><ul style="margin:4px 0 0 16px;padding:0;">${errs.map(e => `<li>${_escProposalHtml(e)}</li>`).join('')}</ul></div>`
       };
     }
+    const applyReady = lotRes.applyReady !== false;
+    // R320-02: Never display 'Checksum OK' unless shares AND basis were independently verified.
+    const checkCell = g => {
+      const extras = `${g.preserved1091dCount > 0 ? ` &bull; &sect;1091(d): ${g.preserved1091dCount}` : ''}${g.fifoAnomaly ? ' ⚠️ FIFO' : ''}`;
+      if (g.checksumVerified) {
+        return `<span style="color:#15803d;font-weight:bold;">✓ Checksum Verified (${_escProposalHtml(g.checksumSource)})</span>${extras}`;
+      }
+      const inStyle = 'width:88px;font-size:10px;padding:2px 3px;border:1px solid #fca5a5;border-radius:3px;';
+      return `<span style="color:#b91c1c;font-weight:bold;">❌ Missing / Unconfirmed Checksum</span>${extras}` +
+        `<div style="margin-top:3px;color:#7f1d1d;">Statement total shares: <input class="posStmtInput" data-key="${_escProposalHtml(g.checksumKey)}" data-field="shares" value="${_escProposalHtml(g.userConfirmedShares || '')}" placeholder="from statement" style="${inStyle}" /> ` +
+        `cost basis $: <input class="posStmtInput" data-key="${_escProposalHtml(g.checksumKey)}" data-field="costBasisUsd" value="${_escProposalHtml(g.userConfirmedBasisUsd || '')}" placeholder="from statement" style="${inStyle}" /></div>`;
+    };
     const rowsHtml = lotRes.groups.map(g => `<tr>
       <td style="padding:3px 5px;border-bottom:1px solid #e2e8f0;">${_escProposalHtml(g.accountId)}</td>
       <td style="padding:3px 5px;border-bottom:1px solid #e2e8f0;font-weight:bold;">${_escProposalHtml(g.ticker)}</td>
       <td style="padding:3px 5px;border-bottom:1px solid #e2e8f0;">${g.priorLotCount} lots (${g.priorShares} sh / $${Number(g.priorBasisUsd || 0).toFixed(2)})</td>
       <td style="padding:3px 5px;border-bottom:1px solid #e2e8f0;color:#15803d;font-weight:bold;">${g.proposedLotCount} lots (${g.proposedShares} sh / $${Number(g.proposedBasisUsd || 0).toFixed(2)})</td>
-      <td style="padding:3px 5px;border-bottom:1px solid #e2e8f0;">${g.preserved1091dCount > 0 ? `&sect;1091(d): ${g.preserved1091dCount}` : 'Checksum OK'}${g.fifoAnomaly ? ' ⚠️ FIFO' : ''}</td>
+      <td style="padding:3px 5px;border-bottom:1px solid #e2e8f0;">${checkCell(g)}</td>
     </tr>`).join('');
-    const bannerColor = dryRun ? '#1d4ed8' : '#15803d';
-    const bannerBg = dryRun ? '#eff6ff' : '#f0fdf4';
-    const bannerTitle = dryRun ? '✓ Validated Normalized Lots Preview (Confirm to Write Tab 03)' : `✓ Applied Normalized Lots to Tab 03 (Log ${lotRes.logId || 'recorded'})`;
+    const bannerColor = dryRun ? (applyReady ? '#1d4ed8' : '#b91c1c') : '#15803d';
+    const bannerBg = dryRun ? (applyReady ? '#eff6ff' : '#fef2f2') : '#f0fdf4';
+    const bannerTitle = dryRun
+      ? (applyReady
+        ? '✓ Validated Normalized Lots Preview (Confirm to Write Tab 03)'
+        : '❌ Statement Checksums Unconfirmed — type the totals from your statement below, then Preview & Validate again (Confirm stays disabled)')
+      : `✓ Applied Normalized Lots to Tab 03 (Log ${lotRes.logId || 'recorded'})`;
+    const lotUndoWarn = lotRes.undoWarning || '';
     return {
       ok: true,
       valid: true,
+      applyReady,
       dryRun,
       proposalKind: kind,
       diffRows: lotRes.groups,
       groups: lotRes.groups,
       totalProposedLots: lotRes.totalProposedLots,
       preserved1091dCount: lotRes.preserved1091dCount,
+      unconfirmedChecksumCount: lotRes.unconfirmedChecksumCount || 0,
       errors: [],
       logId: lotRes.logId || '',
-      summary: lotRes.summary,
-      previewHtml: `<div style="background:${bannerBg};border:1px solid ${bannerColor};border-radius:4px;padding:7px;font-size:10.5px;color:#0f172a;"><div style="font-weight:bold;color:${bannerColor};margin-bottom:4px;">${_escProposalHtml(bannerTitle)}</div><table style="width:100%;border-collapse:collapse;font-size:10px;background:#fff;"><thead><tr style="background:#f8fafc;text-align:left;"><th style="padding:3px 5px;">Account</th><th style="padding:3px 5px;">Ticker</th><th style="padding:3px 5px;">Current</th><th style="padding:3px 5px;">Proposed</th><th style="padding:3px 5px;">Checks</th></tr></thead><tbody>${rowsHtml}</tbody></table>${aiNoteHtml}</div>`
+      asOfDate,
+      asOfSkewWarning,
+      undoAvailable: dryRun ? null : Boolean(lotRes.undoAvailable),
+      undoWarning: lotUndoWarn,
+      summary: lotRes.summary + (asOfSkewWarning ? ` | ⚠️ ${asOfSkewWarning}` : ''),
+      previewHtml: `<div style="background:${bannerBg};border:1px solid ${bannerColor};border-radius:4px;padding:7px;font-size:10.5px;color:#0f172a;"><div style="font-weight:bold;color:${bannerColor};margin-bottom:4px;">${_escProposalHtml(bannerTitle)}</div><table style="width:100%;border-collapse:collapse;font-size:10px;background:#fff;"><thead><tr style="background:#f8fafc;text-align:left;"><th style="padding:3px 5px;">Account</th><th style="padding:3px 5px;">Ticker</th><th style="padding:3px 5px;">Current</th><th style="padding:3px 5px;">Proposed</th><th style="padding:3px 5px;">Checks</th></tr></thead><tbody>${rowsHtml}</tbody></table>${skewHtml}${undoWarnHtml(lotUndoWarn)}${aiNoteHtml}</div>`
     };
   }
 
@@ -1213,6 +1404,7 @@ function _evaluateOrApplyAiProposal(rawInput, options, dryRun) {
         decisionType: 'AI_PROFILE_UPDATE',
         detailText: `[IPS Interview Applied] ${diffText}${safeAiNote ? ` | Note: ${safeAiNote}` : ''}`,
         approvedBy: 'Human Confirmed AI Setup',
+        undoStatus,
         undoEntry: {
           proposalKind: kind,
           previousValues: { policyParams: prevPolicy, householdConfig: prevHousehold }
@@ -1236,6 +1428,7 @@ function _evaluateOrApplyAiProposal(rawInput, options, dryRun) {
     return {
       ok: true,
       valid: true,
+      applyReady: true,
       dryRun,
       proposalKind: kind,
       policyUpdates: valRes.policyUpdates,
@@ -1244,8 +1437,12 @@ function _evaluateOrApplyAiProposal(rawInput, options, dryRun) {
       groups: [],
       errors: [],
       logId,
-      summary: summaryText,
-      previewHtml: `<div style="background:${bannerBg};border:1px solid ${bannerColor};border-radius:4px;padding:7px;font-size:10.5px;color:#0f172a;"><div style="font-weight:bold;color:${bannerColor};margin-bottom:4px;">${_escProposalHtml(bannerTitle)}</div><table style="width:100%;border-collapse:collapse;font-size:10px;background:#fff;"><thead><tr style="background:#f8fafc;text-align:left;"><th style="padding:3px 5px;">Scope</th><th style="padding:3px 5px;">Setting</th><th style="padding:3px 5px;">Current</th><th style="padding:3px 5px;">Proposed</th></tr></thead><tbody>${diffTableRows}</tbody></table>${aiNoteHtml}</div>`
+      asOfDate,
+      asOfSkewWarning,
+      undoAvailable: dryRun ? null : Boolean(undoStatus.undoAvailable),
+      undoWarning: String(undoStatus.warning || ''),
+      summary: summaryText + (undoStatus.warning ? ` | ⚠️ ${undoStatus.warning}` : '') + (asOfSkewWarning ? ` | ⚠️ ${asOfSkewWarning}` : ''),
+      previewHtml: `<div style="background:${bannerBg};border:1px solid ${bannerColor};border-radius:4px;padding:7px;font-size:10.5px;color:#0f172a;"><div style="font-weight:bold;color:${bannerColor};margin-bottom:4px;">${_escProposalHtml(bannerTitle)}</div><table style="width:100%;border-collapse:collapse;font-size:10px;background:#fff;"><thead><tr style="background:#f8fafc;text-align:left;"><th style="padding:3px 5px;">Scope</th><th style="padding:3px 5px;">Setting</th><th style="padding:3px 5px;">Current</th><th style="padding:3px 5px;">Proposed</th></tr></thead><tbody>${diffTableRows}</tbody></table>${skewHtml}${undoWarnHtml(undoStatus.warning)}${aiNoteHtml}</div>`
     };
   }
 
@@ -1292,6 +1489,7 @@ function _evaluateOrApplyAiProposal(rawInput, options, dryRun) {
         portfolioValueUsd: portfolioMv,
         dollarImpactUsd: Number(impactUsd.toFixed(2)),
         approvedBy: 'Human Confirmed AI Memo',
+        undoStatus,
         undoEntry: { proposalKind: kind, title: cleanTitle }
       });
     }
@@ -1307,6 +1505,7 @@ function _evaluateOrApplyAiProposal(rawInput, options, dryRun) {
     return {
       ok: true,
       valid: true,
+      applyReady: true,
       dryRun,
       proposalKind: kind,
       snapshotTag: snapTag,
@@ -1317,8 +1516,12 @@ function _evaluateOrApplyAiProposal(rawInput, options, dryRun) {
       groups: [],
       errors: [],
       logId,
-      summary: `[${dryRun ? 'PREVIEW VALID' : 'APPLIED'} | ${category}] ${cleanTitle} (${snapTag}) — ${cleanRationale}`,
-      previewHtml: `<div style="background:${bannerBg};border:1px solid ${bannerColor};border-radius:4px;padding:7px;font-size:10.5px;color:#0f172a;"><div style="font-weight:bold;color:${bannerColor};margin-bottom:4px;">${_escProposalHtml(bannerTitle)}</div><div><strong>${_escProposalHtml(category)}:</strong> ${_escProposalHtml(cleanTitle)} &bull; Impact: $${Number(impactUsd).toFixed(2)} &bull; <code>${_escProposalHtml(snapTag)}</code></div><div style="margin-top:4px;background:#fff;padding:5px;border:1px solid #e2e8f0;border-radius:3px;">${_escProposalHtml(cleanRationale)}</div>${aiNoteHtml}</div>`
+      asOfDate,
+      asOfSkewWarning,
+      undoAvailable: dryRun ? null : Boolean(undoStatus.undoAvailable),
+      undoWarning: String(undoStatus.warning || ''),
+      summary: `[${dryRun ? 'PREVIEW VALID' : 'APPLIED'} | ${category}] ${cleanTitle} (${snapTag}) — ${cleanRationale}` + (undoStatus.warning ? ` | ⚠️ ${undoStatus.warning}` : '') + (asOfSkewWarning ? ` | ⚠️ ${asOfSkewWarning}` : ''),
+      previewHtml: `<div style="background:${bannerBg};border:1px solid ${bannerColor};border-radius:4px;padding:7px;font-size:10.5px;color:#0f172a;"><div style="font-weight:bold;color:${bannerColor};margin-bottom:4px;">${_escProposalHtml(bannerTitle)}</div><div><strong>${_escProposalHtml(category)}:</strong> ${_escProposalHtml(cleanTitle)} &bull; Impact: $${Number(impactUsd).toFixed(2)} &bull; <code>${_escProposalHtml(snapTag)}</code></div><div style="margin-top:4px;background:#fff;padding:5px;border:1px solid #e2e8f0;border-radius:3px;">${_escProposalHtml(cleanRationale)}</div>${skewHtml}${undoWarnHtml(undoStatus.warning)}${aiNoteHtml}</div>`
     };
   }
 
@@ -1375,7 +1578,9 @@ function previewLastAiProposalUndo(options) {
       previewHtml: ''
     };
   }
-  const latest = hist[0] || {};
+  const rawLatest = hist[0] || {};
+  const previewSs = opts.ss || (rawLatest.offloadedTo === 'HIDDEN_SHEET' ? _buildCopilotRuntimeContext(opts).ss : null);
+  const latest = _hydrateAiProposalUndoEntry(rawLatest, previewSs) || rawLatest;
   const kind = String(latest.proposalKind || '');
   const logId = String(latest.logId || '');
   const asOfDate = String(latest.asOfDate || '');
@@ -1428,11 +1633,26 @@ function undoLastAiProposal(options) {
     };
   }
 
-  const latest = hist[0] || {};
-  const kind = String(latest.proposalKind || '');
-  const undoneLogId = String(latest.logId || '');
   const rc = _buildCopilotRuntimeContext(opts);
   const ss = opts.ss || rc.ss || null;
+  const rawLatest = hist[0] || {};
+  // R320-04: Rehydrate a hidden-sheet offloaded snapshot; refuse (non-destructively) if it is missing.
+  const latest = _hydrateAiProposalUndoEntry(rawLatest, ss);
+  if (!latest) {
+    const missMsg = `Undo unavailable: rollback snapshot for ${rawLatest.logId || 'the latest AI proposal'} is missing from the hidden _AI_Undo_Snapshots sheet. No changes were made.`;
+    return {
+      ok: false,
+      available: false,
+      undoneLogId: String(rawLatest.logId || ''),
+      newLogId: '',
+      proposalKind: String(rawLatest.proposalKind || ''),
+      remainingUndoCount: hist.length,
+      summary: missMsg,
+      previewHtml: `<div style="background:#fef2f2;border:1px solid #fca5a5;border-radius:4px;padding:6px;font-size:10.5px;color:#991b1b;">${_escProposalHtml(missMsg)}</div>`
+    };
+  }
+  const kind = String(latest.proposalKind || '');
+  const undoneLogId = String(latest.logId || '');
   const asOfDate = String(opts.asOfDate || rc.asOfDate || new Date().toISOString().slice(0, 10)).slice(0, 10);
   const accounts = Array.isArray(opts.accounts) && opts.accounts.length > 0 ? opts.accounts : rc.accounts;
   const acctLookup = {};
@@ -1448,10 +1668,15 @@ function undoLastAiProposal(options) {
       if (!grp || !grp.accountId || !grp.ticker) continue;
       const priorLots = Array.isArray(grp.priorLots) ? grp.priorLots : [];
       const acctMeta = acctLookup[grp.accountId] || { accountId: grp.accountId, taxBucket: 'Taxable' };
+      let metaRestored = 0;
       if (hSheet && typeof reconcileCustodianCsvLots === 'function') {
         reconcileCustodianCsvLots(hSheet, acctMeta, grp.ticker, priorLots);
+        // R320-03: put back lotSource/reconStatus (Cols R:S) and § 1091(d) / § 1223(3) Cols U:W
+        if (typeof _restorePriorLotMetadataAfterUndo === 'function') {
+          metaRestored = _restorePriorLotMetadataAfterUndo(hSheet, grp.accountId, grp.ticker, priorLots);
+        }
       }
-      restoredGroups.push(`${grp.accountId} ${grp.ticker} (${priorLots.length} lots)`);
+      restoredGroups.push(`${grp.accountId} ${grp.ticker} (${priorLots.length} lots${metaRestored > 0 ? `, ${metaRestored} w/ provenance & U:W` : ''})`);
     }
     revertDesc = `Restored prior Tab 03 holdings for ${restoredGroups.join(', ') || '0 positions'}`;
   } else if (kind === 'POLICY_OR_PROFILE_UPDATE' && latest.previousValues) {
@@ -1498,6 +1723,9 @@ function undoLastAiProposal(options) {
   const nextHist = hist.slice(1);
   if (typeof _writeAiPropsStore === 'function') {
     _writeAiPropsStore({ AI_PROPOSAL_UNDO_HISTORY_JSON: JSON.stringify(nextHist) }, [], { propsStore: opts.propsStore });
+  }
+  if (rawLatest.offloadedTo === 'HIDDEN_SHEET' && ss) {
+    try { _deleteAiUndoSnapshotChunks(ss, rawLatest.offloadedLogId); } catch (e) { }
   }
 
   const newLogId = _appendGovernanceProposalAuditRow({

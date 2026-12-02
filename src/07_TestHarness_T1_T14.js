@@ -284,7 +284,14 @@ function runAllAcceptanceTests(headless) {
       _runIsolatedTest('T257', 'Wave D: LLM-17 Non-Destructive Public Template Readiness Auditor & Expanded Secret Wipe List', _testT257_Llm17PublicTemplateReadinessAuditor),
       _runIsolatedTest('T258', 'Wave D: Menu Spec Handler Coverage (30 Items <= 32 Cap) & New Modal Entrypoints', _testT258_MenuSpecHandlersAndWaveDEntrypoints),
       _runIsolatedTest('T259', 'Wave D: Full 4-Wave Integration (2027 Tax Pack + Proposal Apply/Undo + Value Report + Hygiene Audit)', _testT259_FullFourWaveIntegrationScenario),
-      _runIsolatedTest('T260', 'v3.20.0 Wave D Release Gate (260 Core + 12 Ingestion = 272 Tests, 15 Tools, 14 Contracts & 4-Wave Complete)', _testT260_V3200WaveDReleaseGate)
+      _runIsolatedTest('T260', 'v3.20.0 Wave D Release Gate (260 Core + 12 Ingestion = 272 Tests, 15 Tools, 14 Contracts & 4-Wave Complete)', _testT260_V3200WaveDReleaseGate),
+      _runIsolatedTest('T261', 'R320-01: Test-Harness Structural Integrity (Contiguous IDs & Every Registered Test Function Defined)', _testT261_R32001HarnessStructuralIntegrity),
+      _runIsolatedTest('T262', 'R320-02: NORMALIZED_LOTS Requires Finite Statement Totals + User-Confirmed or SimpleFIN-Verified Checksums', _testT262_R32002StatementChecksumTrustBoundary),
+      _runIsolatedTest('T263', 'R320-03: AI Proposal Undo Restores Tab 03 Cols U:W (§ 1091(d) / § 1223(3)) + lotSource/reconStatus', _testT263_R32003UndoRestoresColsUWAndProvenance),
+      _runIsolatedTest('T264', 'R320-04: Undo History < 7,500-Byte Budget, Hidden-Sheet Offload, Fail-Closed Clear & Explicit Warning', _testT264_R32004UndoHistoryByteBudgetAndOffload),
+      _runIsolatedTest('T265', 'R320-05: Engine Date Governs Lot Future-Date Checks & Tab 08 Timestamps (Model asOfDate = Skew Warning Only)', _testT265_R32005EngineDateAnchorsProposals),
+      _runIsolatedTest('T266', 'R320-06: Next-Step Guidance Quotes Real Copy-Prompt Button Label & Active Privacy Mode', _testT266_R32006CopyPromptLabelAndPrivacyMode),
+      _runIsolatedTest('T267', 'R320-07: BrokerExecutionSpec Fail-Closed (Safety+64-hex Hash, qty>0, SELL Lot IDs, NOT_APPLICABLE_BUY, No Custodian Guessing)', _testT267_R32007BrokerExecutionSpecHardening)
     ];
   } finally {
     __POS_UNIT_TEST_ISOLATION__ = false;
@@ -9810,7 +9817,8 @@ function _testT239_BrokerExecutionSpecDualMcpContract() {
     prices: CONFIG.REFERENCE_PRICES
   });
   const buySpecs = Array.isArray(buyRes.brokerExecutionSpec) ? buyRes.brokerExecutionSpec : [];
-  const buyValid = buySpecs.length >= 1 && buySpecs.every(sp => validateDomainContract('BrokerExecutionSpec', sp).valid && sp.orderType === 'LIMIT' && sp.taxLotMethod === 'SPECIFIC_LOT' && sp.humanApprovalRequired === true && sp.ticketSha256);
+  // R320-07: buys carry NOT_APPLICABLE_BUY (SPECIFIC_LOT only applies to sells with non-empty specificLotIds)
+  const buyValid = buySpecs.length >= 1 && buySpecs.every(sp => validateDomainContract('BrokerExecutionSpec', sp).valid && sp.orderType === 'LIMIT' && sp.taxLotMethod === 'NOT_APPLICABLE_BUY' && sp.humanApprovalRequired === true && /^[0-9a-f]{64}$/.test(sp.ticketSha256));
   const waveSpecs = Array.isArray(waveRes.brokerExecutionSpec) ? waveRes.brokerExecutionSpec : [];
   const waveValid = waveSpecs.every(sp => validateDomainContract('BrokerExecutionSpec', sp).valid && sp.humanApprovalRequired === true);
 
@@ -9819,7 +9827,7 @@ function _testT239_BrokerExecutionSpecDualMcpContract() {
     id: 'T239',
     name: 'Wave B: Dual-MCP Brain+Hands BrokerExecutionSpec Contract (Tickets & Waves)',
     passed,
-    expected: 'BuySpecs>=1(Valid+LIMIT+SPECIFIC_LOT+HumanApproval)=true, WaveSpecsValid=true',
+    expected: 'BuySpecs>=1(Valid+LIMIT+NOT_APPLICABLE_BUY+HumanApproval+64hex)=true, WaveSpecsValid=true',
     actual: `BuySpecs=${buySpecs.length}(Valid=${buyValid}), WaveSpecs=${waveSpecs.length}(Valid=${waveValid})`
   };
 }
@@ -10065,7 +10073,8 @@ function _testT246_Llm12NormalizedLotsValidatorChecksumAndApply() {
   const failShare = previewValidatedAiProposal(badShareSum, { ss: fakeSs, accounts: accts, asOfDate: '2026-11-30', propsStore });
   const failDate = previewValidatedAiProposal(futureDate, { ss: fakeSs, accounts: accts, asOfDate: '2026-11-30', propsStore });
   const prevOk = previewValidatedAiProposal(goodProposal, { ss: fakeSs, accounts: accts, asOfDate: '2026-11-30', propsStore });
-  const appOk = applyValidatedAiProposal(goodProposal, { ss: fakeSs, accounts: accts, asOfDate: '2026-11-30', propsStore });
+  // R320-02: user types the statement totals into the drawer (keyed by real account ID after ACCT-* translation)
+  const appOk = applyValidatedAiProposal(goodProposal, { ss: fakeSs, accounts: accts, asOfDate: '2026-11-30', propsStore, userConfirmedStatementTotals: { [`${realId}::VTI`]: { shares: '25', costBasisUsd: '7,300.00' } } });
 
   const hRowsAfter = hSheet.getDataRange().getValues();
   const preservedWash = hRowsAfter.find(r => r[1] === realId && r[3] === 'VTI' && Number(r[5]) === 10 && Number(r[21]) === 150 && r[22] === '2024-12-01');
@@ -10337,7 +10346,8 @@ function _testT253_Llm16UndoLastAiProposalLifecycle() {
     payload: { policyUpdates: { LTCG_ANNUAL_BUDGET: 40000 }, householdUpdates: { filingStatus: 'mfj', fiTargetBaseUsd: 3000000 } }
   };
 
-  applyValidatedAiProposal(lotsProp, { ss: fakeSs, accounts: accts, propsStore, asOfDate: '2026-11-30' });
+  // R320-02: user-confirmed statement totals (typed in the drawer) are required before any Tab 03 write
+  applyValidatedAiProposal(lotsProp, { ss: fakeSs, accounts: accts, propsStore, asOfDate: '2026-11-30', userConfirmedStatementTotals: { 'ACCT-TAX-01::VTI': { shares: '25', costBasisUsd: '7300' } } });
   applyValidatedAiProposal(profProp, { ss: fakeSs, accounts: accts, propsStore, asOfDate: '2026-11-30' });
 
   const prevUndo1 = previewLastAiProposalUndo({ propsStore });
@@ -10591,6 +10601,279 @@ function _testT260_V3200WaveDReleaseGate() {
     passed,
     expected: 'VERSION>=3.20.0, Tools=15, Contracts=14, WaveDFnsLoaded=true',
     actual: `v${CONFIG.VERSION}, Tools=${getPortfolioOsEngineRegistry().length}, Contracts=${Object.keys(DOMAIN_CONTRACT_REQUIRED_KEYS).length}, HashOk=${/^[0-9a-f]{64}$/.test(hash)}`
+  };
+}
+
+function _testT261_R32001HarnessStructuralIntegrity() {
+  const rootObj = typeof globalThis !== 'undefined' ? globalThis : this;
+  const src = String(runAllAcceptanceTests);
+  const re = /_runIsolatedTest\('T(\d+)',\s*'(?:[^'\\]|\\.)*',\s*([A-Za-z0-9_]+)\)/g;
+  const ids = [];
+  const missing = [];
+  let m;
+  while ((m = re.exec(src)) !== null) {
+    ids.push(Number(m[1]));
+    if (typeof rootObj[m[2]] !== 'function') missing.push(m[2]);
+  }
+  const contiguous = ids.length > 0 && ids.every((id, i) => id === i + 1);
+  const ingOk = typeof runIngestionAcceptanceTests === 'function';
+  const passed = contiguous && missing.length === 0 && ids[ids.length - 1] >= 267 && ingOk;
+  return {
+    id: 'T261',
+    name: 'R320-01: Test-Harness Structural Integrity (Contiguous IDs & Every Registered Test Function Defined)',
+    passed,
+    expected: 'Contiguous T1..Tn (n>=267), MissingFns=0, IngestionRunner=true',
+    actual: `Count=${ids.length}, Last=T${ids[ids.length - 1]}, Contiguous=${contiguous}, Missing=${missing.length}${missing.length ? `(${missing.slice(0, 3).join(',')})` : ''}, Ing=${ingOk}`
+  };
+}
+
+function _mkR320ProposalFixture(extraRows) {
+  const hInit = [
+    ['Tab 03'], ['Sub'],
+    ['Lot_ID', 'Account_ID', 'Tax_Bucket', 'Ticker', 'Slot_ID', 'Shares', 'Price', 'MV', 'Basis', 'CPS', 'Acq_Date', 'Days', 'Term', 'GL$', 'GL%', 'TLH', 'Action', 'Source', 'Status', 'Updated', 'Unadj', 'WashAdj', 'Tacked']
+  ];
+  for (const r of (extraRows || [])) hInit.push(r);
+  const hSheet = _mkFullMockSheet(hInit);
+  const logSheet = _mkFullMockSheet([['Tab 08'], ['Sub'], ['Log_ID', 'Date', 'Type', 'Detail', 'PortVal', 'Impact', 'ApprovedBy']]);
+  const sheets = {};
+  sheets[CONFIG.TABS.HOLDINGS_LOTS] = hSheet;
+  sheets[CONFIG.TABS.GOVERNANCE_DECISION_LOG] = logSheet;
+  const fakeSs = {
+    getSheetByName: (n) => sheets[n] || null,
+    insertSheet: (n) => {
+      const sh = _mkFullMockSheet([]);
+      sh.hideSheet = () => { sh._hidden = true; };
+      sheets[n] = sh;
+      return sh;
+    }
+  };
+  return { hSheet, logSheet, fakeSs, sheets };
+}
+
+function _mkR320LotRow(acct, bucket, ticker, shares, basis, acqDate, source, status, unadj, washAdj, tacked) {
+  const r = new Array(23).fill('');
+  r[0] = `${acct}_${ticker}_${String(acqDate || '00000000').replace(/-/g, '')}_L1`;
+  r[1] = acct; r[2] = bucket; r[3] = ticker; r[4] = 'EQ_US_CORE';
+  r[5] = shares; r[8] = basis; r[10] = acqDate;
+  r[17] = source; r[18] = status;
+  if (unadj !== undefined) r[20] = unadj;
+  if (washAdj !== undefined) r[21] = washAdj;
+  if (tacked !== undefined) r[22] = tacked;
+  return r;
+}
+
+function _testT262_R32002StatementChecksumTrustBoundary() {
+  const accts = [
+    { accountId: 'ACCT-TAX-01', accountName: 'Taxable 1', custodian: 'Vanguard', accountNumber: '...0003', taxBucket: 'Taxable', phase0Cleared: true },
+    { accountId: 'ACCT-TRAD-01', accountName: 'Trad IRA', custodian: 'Schwab', accountNumber: '...0007', taxBucket: 'Tax-Deferred', phase0Cleared: true }
+  ];
+  const fx = _mkR320ProposalFixture([
+    _mkR320LotRow('ACCT-TRAD-01', 'Tax-Deferred', 'SCHR', 25, 7300, '', CONFIG.INGESTION.LOT_SOURCES.SIMPLEFIN_AGG, CONFIG.INGESTION.RECON_STATUS.VERIFIED)
+  ]);
+  const base = { schema: 'PortfolioOS_AiProposal_v1', proposalKind: 'NORMALIZED_LOTS', asOfDate: '2026-11-30' };
+  const lots = [{ acquisitionDate: '2025-01-15', shares: 10, costBasisUsd: 2800 }, { acquisitionDate: '2026-06-10', shares: 15, costBasisUsd: 4500 }];
+  const missingTotals = Object.assign({}, base, { payload: { accountId: 'ACCT-TAX-01', ticker: 'VTI', lots } });
+  const selfAttested = Object.assign({}, base, { payload: { accountId: 'ACCT-TAX-01', ticker: 'VTI', statementTotalShares: 25, statementTotalCostBasisUsd: 7300, lots } });
+  const sfMatched = Object.assign({}, base, { payload: { accountId: 'ACCT-TRAD-01', ticker: 'SCHR', statementTotalShares: 25, statementTotalCostBasisUsd: 7300, lots: [{ acquisitionDate: '', shares: 25, costBasisUsd: 7300 }] } });
+  const common = { ss: fx.fakeSs, accounts: accts, asOfDate: '2026-11-30', propsStore: {} };
+
+  const rMissing = previewValidatedAiProposal(missingTotals, common);
+  const rUnconf = previewValidatedAiProposal(selfAttested, common);
+  const rowsBefore = fx.hSheet.getDataRange().getValues().length;
+  const aUnconf = applyValidatedAiProposal(selfAttested, common);
+  const rowsAfterBlocked = fx.hSheet.getDataRange().getValues().length;
+  const rWrongUser = previewValidatedAiProposal(selfAttested, Object.assign({}, common, { userConfirmedStatementTotals: { 'ACCT-TAX-01::VTI': { shares: '26', costBasisUsd: '7300' } } }));
+  const parsedTotals = _parseUserConfirmedStatementTotals('{"ACCT-TAX-01::VTI":{"shares":"25","costBasisUsd":"$7,300.00"}}');
+  const rUser = previewValidatedAiProposal(selfAttested, Object.assign({}, common, { userConfirmedStatementTotals: parsedTotals }));
+  const rSimpleFin = previewValidatedAiProposal(sfMatched, common);
+
+  const unconfHtml = String(rUnconf.previewHtml || '');
+  const passed = rMissing.valid === false && rMissing.errors.some(e => e.includes('statementTotalShares is required')) &&
+    rUnconf.valid === true && rUnconf.applyReady === false &&
+    unconfHtml.includes('❌ Missing / Unconfirmed Checksum') && !unconfHtml.includes('Checksum OK') && unconfHtml.includes('posStmtInput') &&
+    aUnconf.ok === false && rowsAfterBlocked === rowsBefore &&
+    rWrongUser.valid === false &&
+    rUser.valid === true && rUser.applyReady === true && rUser.groups[0].checksumSource === 'USER_CONFIRMED' &&
+    rSimpleFin.valid === true && rSimpleFin.applyReady === true && rSimpleFin.groups[0].checksumSource === 'SIMPLEFIN_LIVE';
+  return {
+    id: 'T262',
+    name: 'R320-02: NORMALIZED_LOTS Requires Finite Statement Totals + User-Confirmed or SimpleFIN-Verified Checksums',
+    passed,
+    expected: 'Missing=invalid, SelfAttested=preview(applyReady=false,red)+apply blocked(no Tab03 write), WrongUser=invalid, User=ready, SimpleFIN=ready',
+    actual: `Missing=${rMissing.valid}, Unconf=${rUnconf.valid}/${rUnconf.applyReady}, ApplyBlocked=${aUnconf.ok === false}(rows ${rowsBefore}->${rowsAfterBlocked}), Wrong=${rWrongUser.valid}, User=${rUser.applyReady}(${rUser.groups && rUser.groups[0] ? rUser.groups[0].checksumSource : ''}), SF=${rSimpleFin.applyReady}(${rSimpleFin.groups && rSimpleFin.groups[0] ? rSimpleFin.groups[0].checksumSource : ''})`
+  };
+}
+
+function _testT263_R32003UndoRestoresColsUWAndProvenance() {
+  const accts = [{ accountId: 'ACCT-TAX-01', accountName: 'Taxable 1', custodian: 'Vanguard', accountNumber: '...0003', taxBucket: 'Taxable', phase0Cleared: true }];
+  const fx = _mkR320ProposalFixture([
+    _mkR320LotRow('ACCT-TAX-01', 'Taxable', 'VTI', 10, 2800, '2025-01-15', CONFIG.INGESTION.LOT_SOURCES.SYNTHETIC_TX, CONFIG.INGESTION.RECON_STATUS.UNVERIFIED_SYNTHETIC, 2650, 150, '2024-12-01')
+  ]);
+  const propsStore = {};
+  // Proposal re-lots the position (shares differ, so the § 1091(d) match key does not carry Cols U:W forward)
+  const prop = {
+    schema: 'PortfolioOS_AiProposal_v1', proposalKind: 'NORMALIZED_LOTS', asOfDate: '2026-11-30',
+    payload: { accountId: 'ACCT-TAX-01', ticker: 'VTI', statementTotalShares: 12, statementTotalCostBasisUsd: 3400, lots: [{ acquisitionDate: '2025-02-01', shares: 12, costBasisUsd: 3400 }] }
+  };
+  const app = applyValidatedAiProposal(prop, { ss: fx.fakeSs, accounts: accts, asOfDate: '2026-11-30', propsStore, userConfirmedStatementTotals: { 'ACCT-TAX-01::VTI': { shares: '12', costBasisUsd: '3400' } } });
+  const midRows = fx.hSheet.getDataRange().getValues().slice(3).filter(r => r[1] === 'ACCT-TAX-01' && r[3] === 'VTI');
+  const undo = undoLastAiProposal({ ss: fx.fakeSs, accounts: accts, propsStore, asOfDate: '2026-11-30' });
+  const after = fx.hSheet.getDataRange().getValues().slice(3).filter(r => r[1] === 'ACCT-TAX-01' && r[3] === 'VTI');
+  const r0 = after[0] || [];
+  const passed = app.ok === true && midRows.length === 1 && Number(midRows[0][5]) === 12 &&
+    undo.ok === true && after.length === 1 &&
+    Number(r0[5]) === 10 && Number(r0[8]) === 2800 && r0[10] === '2025-01-15' &&
+    Number(r0[20]) === 2650 && Number(r0[21]) === 150 && String(r0[22]) === '2024-12-01' &&
+    r0[17] === CONFIG.INGESTION.LOT_SOURCES.SYNTHETIC_TX && r0[18] === CONFIG.INGESTION.RECON_STATUS.UNVERIFIED_SYNTHETIC;
+  return {
+    id: 'T263',
+    name: 'R320-03: AI Proposal Undo Restores Tab 03 Cols U:W (§ 1091(d) / § 1223(3)) + lotSource/reconStatus',
+    passed,
+    expected: 'Apply=12sh, Undo=10sh/$2800 + U:W=(2650,150,2024-12-01) + SYNTHETIC_TX/UNVERIFIED_SYNTHETIC',
+    actual: `Apply=${app.ok}(${midRows[0] ? midRows[0][5] : 0}sh), Undo=${undo.ok}, Rows=${after.length}, Sh=${r0[5]}, UW=(${r0[20]},${r0[21]},${r0[22]}), Src=${r0[17]}/${r0[18]}`
+  };
+}
+
+function _testT264_R32004UndoHistoryByteBudgetAndOffload() {
+  const budget = getAiProposalUndoByteBudget();
+  const accts = [{ accountId: 'ACCT-TAX-01', accountName: 'Taxable 1', custodian: 'Vanguard', accountNumber: '...0003', taxBucket: 'Taxable', phase0Cleared: true }];
+  const bigRows = [];
+  for (let i = 0; i < 120; i++) {
+    const d = new Date(Date.UTC(2023, 0, 2 + i)).toISOString().slice(0, 10);
+    const row = _mkR320LotRow('ACCT-TAX-01', 'Taxable', 'VXUS', 1 + (i % 7), 60 + i, d, CONFIG.INGESTION.LOT_SOURCES.CUSTODIAN_CSV, CONFIG.INGESTION.RECON_STATUS.VERIFIED);
+    row[0] = `ACCT-TAX-01_VXUS_${d.replace(/-/g, '')}_L${i + 1}`;
+    bigRows.push(row);
+  }
+  const prop = {
+    schema: 'PortfolioOS_AiProposal_v1', proposalKind: 'NORMALIZED_LOTS', asOfDate: '2026-11-30',
+    payload: { accountId: 'ACCT-TAX-01', ticker: 'VXUS', statementTotalShares: 50, statementTotalCostBasisUsd: 3000, lots: [{ acquisitionDate: '2026-01-05', shares: 50, costBasisUsd: 3000 }] }
+  };
+  const conf = { 'ACCT-TAX-01::VXUS': { shares: '50', costBasisUsd: '3000' } };
+
+  // (a) Oversized snapshot WITH hidden-sheet support -> offloaded stub stays under budget, Undo restores all 120 lots
+  const fxA = _mkR320ProposalFixture(bigRows.map(r => r.slice()));
+  const propsA = {};
+  const appA = applyValidatedAiProposal(prop, { ss: fxA.fakeSs, accounts: accts, asOfDate: '2026-11-30', propsStore: propsA, userConfirmedStatementTotals: conf });
+  const histA = String(propsA.AI_PROPOSAL_UNDO_HISTORY_JSON || '');
+  const histABytes = _utf8ByteLengthOf(histA);
+  const stubA = (JSON.parse(histA || '[]')[0]) || {};
+  const auditA = auditPublicTemplateReadiness({ ss: fxA.fakeSs, propsStore: {} });
+  const undoA = undoLastAiProposal({ ss: fxA.fakeSs, accounts: accts, propsStore: propsA, asOfDate: '2026-11-30' });
+  const restoredA = fxA.hSheet.getDataRange().getValues().slice(3).filter(r => r[1] === 'ACCT-TAX-01' && r[3] === 'VXUS').length;
+  const chunksLeft = fxA.sheets._AI_Undo_Snapshots ? fxA.sheets._AI_Undo_Snapshots.getLastRow() : -1;
+
+  // (b) Oversized snapshot WITHOUT offload support -> explicit warning + stale prior history cleared
+  const fxB = _mkR320ProposalFixture(bigRows.map(r => r.slice()));
+  delete fxB.fakeSs.insertSheet;
+  const propsB = { AI_PROPOSAL_UNDO_HISTORY_JSON: JSON.stringify([{ logId: 'LOG_OLD', asOfDate: '2026-11-01', proposalKind: 'GOVERNANCE_DECISION_MEMO', title: 'stale' }]) };
+  const appB = applyValidatedAiProposal(prop, { ss: fxB.fakeSs, accounts: accts, asOfDate: '2026-11-30', propsStore: propsB, userConfirmedStatementTotals: conf });
+  const undoB = undoLastAiProposal({ ss: fxB.fakeSs, accounts: accts, propsStore: propsB, asOfDate: '2026-11-30' });
+
+  // (c) Many small entries -> history always trimmed under the byte budget (LIFO, max 10)
+  const propsC = {};
+  for (let i = 0; i < 25; i++) {
+    _persistAiProposalUndoEntry({ logId: `LOG_${100 + i}`, asOfDate: '2026-11-30', proposalKind: 'GOVERNANCE_DECISION_MEMO', title: 'x'.repeat(900) }, { propsStore: propsC });
+  }
+  const histC = JSON.parse(propsC.AI_PROPOSAL_UNDO_HISTORY_JSON || '[]');
+  const histCBytes = _utf8ByteLengthOf(propsC.AI_PROPOSAL_UNDO_HISTORY_JSON || '');
+
+  // (d) Storage write throws -> never silently ok
+  const propsD = {};
+  Object.defineProperty(propsD, 'AI_PROPOSAL_UNDO_HISTORY_JSON', { enumerable: true, configurable: true, get: () => '[]', set: () => { throw new Error('Quota exceeded'); } });
+  const resD = _persistAiProposalUndoEntry({ logId: 'LOG_200', asOfDate: '2026-11-30', proposalKind: 'GOVERNANCE_DECISION_MEMO', title: 't' }, { propsStore: propsD });
+
+  const passed = appA.ok === true && appA.undoAvailable === true && stubA.offloadedTo === 'HIDDEN_SHEET' && histABytes < budget &&
+    auditA.privateUndoSnapshotSheet === true && auditA.readyToShareAsIs === false &&
+    undoA.ok === true && restoredA === 120 && chunksLeft === 1 &&
+    appB.ok === true && appB.undoAvailable === false && String(appB.undoWarning).includes('Undo unavailable for this apply') &&
+    String(appB.previewHtml).includes('Undo unavailable for this apply') &&
+    propsB.AI_PROPOSAL_UNDO_HISTORY_JSON === '[]' && undoB.ok === false &&
+    histC.length >= 1 && histC.length <= 10 && histCBytes < budget && histC[0].logId === 'LOG_124' &&
+    resD.undoAvailable === false && String(resD.warning).includes('Quota exceeded');
+  return {
+    id: 'T264',
+    name: 'R320-04: Undo History < 7,500-Byte Budget, Hidden-Sheet Offload, Fail-Closed Clear & Explicit Warning',
+    passed,
+    expected: 'A=offload(stub<7500B)+undo 120 lots+chunks cleaned, B=warn+history cleared, C=<=10 & <7500B, D=write error surfaced',
+    actual: `A=${appA.undoAvailable}/${stubA.offloadedTo}/${histABytes}B/undo=${undoA.ok}/${restoredA}lots/chunkRows=${chunksLeft}, B=${appB.undoAvailable}/${propsB.AI_PROPOSAL_UNDO_HISTORY_JSON}/undo=${undoB.ok}, C=${histC.length}/${histCBytes}B, D=${resD.undoAvailable}`
+  };
+}
+
+function _testT265_R32005EngineDateAnchorsProposals() {
+  const accts = [{ accountId: 'ACCT-TAX-01', accountName: 'Taxable 1', custodian: 'Vanguard', accountNumber: '...0003', taxBucket: 'Taxable', phase0Cleared: true }];
+  const fx = _mkR320ProposalFixture([]);
+  const futureLots = {
+    schema: 'PortfolioOS_AiProposal_v1', proposalKind: 'NORMALIZED_LOTS', asOfDate: '2028-01-01',
+    payload: { accountId: 'ACCT-TAX-01', ticker: 'VTI', statementTotalShares: 5, statementTotalCostBasisUsd: 1500, lots: [{ acquisitionDate: '2027-06-01', shares: 5, costBasisUsd: 1500 }] }
+  };
+  const memo = {
+    schema: 'PortfolioOS_AiProposal_v1', proposalKind: 'GOVERNANCE_DECISION_MEMO', asOfDate: '2030-01-01',
+    payload: { title: 'Skewed memo', rationaleSummary: 'Model claims a far-future date.', dollarImpactUsd: 0 }
+  };
+  const propsStore = {};
+  const rLots = previewValidatedAiProposal(futureLots, { ss: fx.fakeSs, accounts: accts, asOfDate: '2026-11-30', propsStore, userConfirmedStatementTotals: { 'ACCT-TAX-01::VTI': { shares: '5', costBasisUsd: '1500' } } });
+  const rMemo = applyValidatedAiProposal(memo, { ss: fx.fakeSs, accounts: accts, asOfDate: '2026-11-30', propsStore });
+  const logRow = fx.logSheet.getDataRange().getValues()[3] || [];
+  const passed = rLots.valid === false && rLots.errors.some(e => e.includes('cannot be in the future')) &&
+    rMemo.ok === true && String(logRow[1]) === '2026-11-30' && rMemo.asOfDate === '2026-11-30' &&
+    String(rMemo.asOfSkewWarning).includes('2030-01-01');
+  return {
+    id: 'T265',
+    name: 'R320-05: Engine Date Governs Lot Future-Date Checks & Tab 08 Timestamps (Model asOfDate = Skew Warning Only)',
+    passed,
+    expected: 'FutureLot(model asOf 2028)=invalid, Tab08 Date=2026-11-30, SkewWarning mentions 2030-01-01',
+    actual: `Lots=${rLots.valid}, MemoOk=${rMemo.ok}, LogDate=${logRow[1]}, Skew=${Boolean(rMemo.asOfSkewWarning)}`
+  };
+}
+
+function _testT266_R32006CopyPromptLabelAndPrivacyMode() {
+  const label = getAiCopyPromptButtonLabel();
+  const accounts = [{ accountId: 'ACCT-TAX-02', accountName: 'Taxable 2', custodian: 'Fidelity', accountNumber: '...0004', taxBucket: 'Taxable', phase0Cleared: true, fractionalSupported: true }];
+  const queue = { queueItems: [{ priority: 'P1', sourceType: 'TAXABLE_CASH', actionMode: 'DEPLOY_TODAY', accountId: 'ACCT-TAX-02', deployableCash: 3500, provenanceNote: 'Settled deposit' }], totalDeployableUsd: 3500 };
+  const baseArgs = { accounts, holdings: [], txns: [], prices: CONFIG.REFERENCE_PRICES, queue, isPhase4Active: false, asOfDate: '2026-12-02', skipAutoRecon: true, skipSpecIdCheck: true, checkQuarterlyDrift: false };
+  const full = evaluateOperatorNextSteps(Object.assign({}, baseArgs, { privacyMode: 'FULL_HOUSEHOLD' }));
+  const cliff = evaluateOperatorNextSteps(Object.assign({}, baseArgs, { privacyMode: 'CLIFF_PRESERVING' }));
+  const fullW = String(full.whereToGoFirst || '');
+  const cliffW = String(cliff.whereToGoFirst || '');
+  const passed = label === '📋 Copy Full Prompt + Portfolio Context' &&
+    fullW.includes(label) && !fullW.includes('Copy Zero-PII ' + 'AI Prompt') && fullW.includes('Full Household mode') &&
+    cliffW.includes(label) && cliffW.includes('Cliff-Preserving Zero-PII');
+  return {
+    id: 'T266',
+    name: 'R320-06: Next-Step Guidance Quotes Real Copy-Prompt Button Label & Active Privacy Mode',
+    passed,
+    expected: 'whereToGoFirst quotes "📋 Copy Full Prompt + Portfolio Context" and names Full Household / Cliff-Preserving mode',
+    actual: `State=${full.state}, Full="${fullW.slice(0, 140)}", Cliff=${cliffW.includes('Cliff-Preserving Zero-PII')}`
+  };
+}
+
+function _testT267_R32007BrokerExecutionSpecHardening() {
+  const goodSha = 'ab'.repeat(32);
+  const accts = [{ accountId: 'ACCT-TAX-02', accountNumber: '...0004', taxBucket: 'Taxable' }, { accountId: 'ACCT-TAX-01', custodian: 'Schwab', accountNumber: '...0003', taxBucket: 'Taxable' }];
+  const orders = [
+    { accountId: 'ACCT-TAX-02', ticker: 'VTI', actionType: 'BUY', shares: 10, limitPrice: 300 },
+    { accountId: 'ACCT-TAX-02', ticker: 'VXUS', actionType: 'BUY', shares: 0, limitPrice: 60 },
+    { accountId: 'ACCT-TAX-01', ticker: 'AVDV', actionType: 'SELL', shares: -5, limitPrice: 70, specificLotIds: ['L1'] },
+    { accountId: 'ACCT-TAX-01', ticker: 'VTI', actionType: 'SELL', shares: 5, limitPrice: 300, specificLotIds: [] },
+    { accountId: 'ACCT-TAX-01', ticker: 'VEA', actionType: 'SELL', shares: 4, limitPrice: 50, specificLotIds: ['ACCT-TAX-01_VEA_20240110_L1'] }
+  ];
+  const specs = buildBrokerExecutionSpecs(orders, { accounts: accts, ticketSha256: goodSha, safetyPassed: true });
+  const noSafety = buildBrokerExecutionSpecs(orders, { accounts: accts, ticketSha256: goodSha, safetyPassed: false });
+  const noFlag = buildBrokerExecutionSpecs(orders, { accounts: accts, ticketSha256: goodSha });
+  const unsigned = buildBrokerExecutionSpecs(orders, { accounts: accts, ticketSha256: 'UNSIGNED_NO_HASH', safetyPassed: true });
+  const buy = specs.find(s => s.action === 'BUY') || {};
+  const sell = specs.find(s => s.action === 'SELL') || {};
+  const passed = specs.length === 2 &&
+    buy.symbol === 'VTI' && buy.taxLotMethod === 'NOT_APPLICABLE_BUY' && buy.specificLotIds.length === 0 && buy.custodian === 'UNKNOWN_CUSTODIAN' &&
+    sell.symbol === 'VEA' && sell.taxLotMethod === 'SPECIFIC_LOT' && sell.specificLotIds.length === 1 && sell.custodian === 'Schwab' && sell.quantity === 4 &&
+    specs.every(s => s.ticketSha256 === goodSha && s.safetyPassed === true && validateDomainContract('BrokerExecutionSpec', s).valid) &&
+    noSafety.length === 0 && noFlag.length === 0 && unsigned.length === 0;
+  return {
+    id: 'T267',
+    name: 'R320-07: BrokerExecutionSpec Fail-Closed (Safety+64-hex Hash, qty>0, SELL Lot IDs, NOT_APPLICABLE_BUY, No Custodian Guessing)',
+    passed,
+    expected: 'Specs=2 (BUY VTI NOT_APPLICABLE_BUY/UNKNOWN_CUSTODIAN, SELL VEA SPECIFIC_LOT/Schwab), NoSafety=0, NoFlag=0, Unsigned=0',
+    actual: `Specs=${specs.length}(${specs.map(s => `${s.action}:${s.symbol}:${s.taxLotMethod}:${s.custodian}`).join('|')}), NoSafety=${noSafety.length}, NoFlag=${noFlag.length}, Unsigned=${unsigned.length}`
   };
 }
 
