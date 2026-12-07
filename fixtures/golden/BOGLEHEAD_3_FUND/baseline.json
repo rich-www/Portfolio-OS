@@ -1,0 +1,64 @@
+{
+  "schema": "PortfolioOS_Golden_Scenario_v1",
+  "archetypeId": "BOGLEHEAD_3_FUND",
+  "description": "3-Fund Boglehead (VTI/VXUS/BND) $3,500 Fidelity Taxable DCA into underweight International",
+  "asOfDate": "2026-12-17",
+  "depositAmount": 3500,
+  "isPhase4Active": false,
+  "targetAccount": {
+    "accountId": "ACCT-TAX-01",
+    "custodian": "Fidelity",
+    "taxBucket": "Taxable",
+    "phase0Cleared": true,
+    "fractionalSupported": true
+  },
+  "holdings": [
+    {
+      "lotId": "G_3F_1",
+      "accountId": "ACCT-TAX-01",
+      "taxBucket": "Taxable",
+      "ticker": "VTI",
+      "slotId": "EQ_US_CORE",
+      "shares": 250,
+      "price": 340.02,
+      "marketValue": 85005,
+      "costBasis": 80000,
+      "daysHeld": 400
+    },
+    {
+      "lotId": "G_3F_2",
+      "accountId": "ACCT-TAX-01",
+      "taxBucket": "Taxable",
+      "ticker": "VXUS",
+      "slotId": "EQ_INTL_CORE",
+      "shares": 200,
+      "price": 82.64,
+      "marketValue": 16528,
+      "costBasis": 15000,
+      "daysHeld": 400
+    },
+    {
+      "lotId": "G_3F_3",
+      "accountId": "ACCT-TRAD-01",
+      "taxBucket": "Tax-Deferred",
+      "ticker": "SCHR",
+      "slotId": "FI_TREAS",
+      "shares": 1800,
+      "price": 23.85,
+      "marketValue": 42930,
+      "costBasis": 42930,
+      "daysHeld": 400
+    }
+  ],
+  "txns": [],
+  "expectedAccountId": "ACCT-TAX-01",
+  "expectedInvariants": [
+    "I1",
+    "I2",
+    "I5",
+    "I6",
+    "I7"
+  ],
+  "expectedOrderSummary": "VXUS:42.3524@82.71",
+  "expectedTicketSha256": "7dc6853d218bd88abb292bb80bfe4064f9c035fce31b766af2f3e3128318f5c0"
+}

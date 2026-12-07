@@ -1,0 +1,61 @@
+name: Portfolio OS Live Demo (GitHub Pages)
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Assemble demo site
+        run: |
+          set -euo pipefail
+          BUNDLE=01_Operating_Workbook/Portfolio_OS_AppsScript_Bundle.js
+          # The demo must only ever ship the public engine with fictional reference data.
+          if grep -Eq 'const[[:space:]]+PRIVATE_[A-Z0-9_]+[[:space:]]*=' "$BUNDLE"; then
+            echo "::error::Private household overlay found in the engine bundle; refusing to publish."
+            exit 1
+          fi
+          mkdir -p _site/demo
+          cp demo/index.html _site/demo/index.html
+          cp "$BUNDLE" _site/demo/engine.js
+          cat > _site/index.html <<'HTML'
+          <!DOCTYPE html>
+          <html lang="en"><head><meta charset="utf-8"><title>Portfolio OS</title>
+          <meta http-equiv="refresh" content="0; url=demo/"></head>
+          <body><p><a href="demo/">Open the Portfolio OS live demo</a></p></body></html>
+          HTML
+          touch _site/.nojekyll
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload site
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

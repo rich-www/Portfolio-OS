@@ -1,0 +1,76 @@
+{
+  "schema": "PortfolioOS_Golden_Scenario_v1",
+  "archetypeId": "RETIREMENT_DEFENSIVE_TIPS",
+  "description": "Defensive Retirement (55/45 Eq+TIPS) $2,500 Fidelity deployment",
+  "asOfDate": "2026-12-17",
+  "depositAmount": 2500,
+  "isPhase4Active": false,
+  "targetAccount": {
+    "accountId": "ACCT-TAX-01",
+    "custodian": "Fidelity",
+    "taxBucket": "Taxable",
+    "phase0Cleared": true,
+    "fractionalSupported": true
+  },
+  "holdings": [
+    {
+      "lotId": "G_RET_1",
+      "accountId": "ACCT-TAX-01",
+      "taxBucket": "Taxable",
+      "ticker": "VTI",
+      "slotId": "EQ_US_CORE",
+      "shares": 350,
+      "price": 340.02,
+      "marketValue": 119007,
+      "costBasis": 105000,
+      "daysHeld": 600
+    },
+    {
+      "lotId": "G_RET_2",
+      "accountId": "ACCT-TAX-01",
+      "taxBucket": "Taxable",
+      "ticker": "VXUS",
+      "slotId": "EQ_INTL_CORE",
+      "shares": 700,
+      "price": 82.64,
+      "marketValue": 57848,
+      "costBasis": 54000,
+      "daysHeld": 600
+    },
+    {
+      "lotId": "G_RET_3",
+      "accountId": "ACCT-TRAD-01",
+      "taxBucket": "Tax-Deferred",
+      "ticker": "SCHR",
+      "slotId": "FI_TREAS",
+      "shares": 4000,
+      "price": 23.85,
+      "marketValue": 95400,
+      "costBasis": 95400,
+      "daysHeld": 600
+    },
+    {
+      "lotId": "G_RET_4",
+      "accountId": "ACCT-TRAD-01",
+      "taxBucket": "Tax-Deferred",
+      "ticker": "SCHP",
+      "slotId": "FI_TIPS",
+      "shares": 2500,
+      "price": 26.2,
+      "marketValue": 65500,
+      "costBasis": 65500,
+      "daysHeld": 600
+    }
+  ],
+  "txns": [],
+  "expectedAccountId": "ACCT-TAX-01",
+  "expectedInvariants": [
+    "I1",
+    "I2",
+    "I5",
+    "I6",
+    "I7"
+  ],
+  "expectedOrderSummary": "",
+  "expectedTicketSha256": "e086f0b57e1887173b1d509667cdc53275bc8787dd30d309239ddb2823b6db0e"
+}

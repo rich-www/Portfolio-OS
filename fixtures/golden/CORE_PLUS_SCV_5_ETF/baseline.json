@@ -1,0 +1,88 @@
+{
+  "schema": "PortfolioOS_Golden_Scenario_v1",
+  "archetypeId": "CORE_PLUS_SCV_5_ETF",
+  "description": "5-ETF Core + SCV Tilts $5,000 Schwab whole-share Taxable deployment",
+  "asOfDate": "2026-12-17",
+  "depositAmount": 5000,
+  "isPhase4Active": false,
+  "targetAccount": {
+    "accountId": "ACCT-TAX-01",
+    "custodian": "Schwab",
+    "taxBucket": "Taxable",
+    "phase0Cleared": true,
+    "fractionalSupported": false
+  },
+  "holdings": [
+    {
+      "lotId": "G_5E_1",
+      "accountId": "ACCT-TAX-01",
+      "taxBucket": "Taxable",
+      "ticker": "VTI",
+      "slotId": "EQ_US_CORE",
+      "shares": 300,
+      "price": 340.02,
+      "marketValue": 102006,
+      "costBasis": 95000,
+      "daysHeld": 400
+    },
+    {
+      "lotId": "G_5E_2",
+      "accountId": "ACCT-TAX-01",
+      "taxBucket": "Taxable",
+      "ticker": "VXUS",
+      "slotId": "EQ_INTL_CORE",
+      "shares": 400,
+      "price": 82.64,
+      "marketValue": 33056,
+      "costBasis": 31000,
+      "daysHeld": 400
+    },
+    {
+      "lotId": "G_5E_3",
+      "accountId": "ACCT-TAX-01",
+      "taxBucket": "Taxable",
+      "ticker": "AVDV",
+      "slotId": "EQ_INTL_SCV",
+      "shares": 100,
+      "price": 103.6,
+      "marketValue": 10360,
+      "costBasis": 9500,
+      "daysHeld": 400
+    },
+    {
+      "lotId": "G_5E_4",
+      "accountId": "ACCT-ROTH-01",
+      "taxBucket": "Tax-Free",
+      "ticker": "AVUV",
+      "slotId": "EQ_US_SCV",
+      "shares": 300,
+      "price": 121.5,
+      "marketValue": 36450,
+      "costBasis": 36450,
+      "daysHeld": 400
+    },
+    {
+      "lotId": "G_5E_5",
+      "accountId": "ACCT-TRAD-01",
+      "taxBucket": "Tax-Deferred",
+      "ticker": "SCHR",
+      "slotId": "FI_TREAS",
+      "shares": 3200,
+      "price": 23.85,
+      "marketValue": 76320,
+      "costBasis": 76320,
+      "daysHeld": 400
+    }
+  ],
+  "txns": [],
+  "expectedAccountId": "ACCT-TAX-01",
+  "expectedInvariants": [
+    "I1",
+    "I2",
+    "I5",
+    "I6",
+    "I7"
+  ],
+  "expectedOrderSummary": "VXUS:41@82.71;AVDV:15@103.7",
+  "expectedTicketSha256": "4b1aef0444d52c003a07dc5ab20731f5f4a71ca2d9246833c020d698fea223a6"
+}

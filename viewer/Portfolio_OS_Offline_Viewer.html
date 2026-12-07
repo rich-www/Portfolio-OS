@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:;" />
+  <title>Portfolio OS — Offline Local Backup &amp; Stress Viewer (Zero-Network)</title>
+  <style>
+    :root { --navy: #1b365d; --slate: #334e68; --bg: #f4f7fb; --card: #ffffff; --border: #dbe3ef; --green: #166534; --red: #991b1b; --amber: #92400e; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; background: var(--bg); color: #0f172a; line-height: 1.45; }
+    header { background: var(--navy); color: #fff; padding: 18px 24px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
+    header h1 { margin: 0; font-size: 19px; }
+    header .sub { font-size: 12px; opacity: 0.88; }
+    .container { max-width: 1180px; margin: 20px auto; padding: 0 18px 40px; }
+    .dropzone { background: var(--card); border: 2px dashed #93c5fd; border-radius: 10px; padding: 20px; text-align: center; margin-bottom: 18px; }
+    .dropzone.dragover { background: #eff6ff; border-color: var(--navy); }
+    .btn { background: var(--navy); color: #fff; border: none; border-radius: 6px; padding: 8px 14px; font-size: 13px; cursor: pointer; font-weight: 600; }
+    .btn.secondary { background: #475569; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-bottom: 18px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 14px; }
+    .kpi-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: #64748b; font-weight: 700; }
+    .kpi-val { font-size: 21px; font-weight: 800; color: var(--navy); margin-top: 4px; }
+    .kpi-sub { font-size: 12px; color: #475569; margin-top: 2px; }
+    h2 { font-size: 15px; color: var(--navy); margin: 0 0 10px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; background: #fff; }
+    th, td { padding: 7px 9px; border-bottom: 1px solid #e2e8f0; text-align: left; }
+    th { background: var(--slate); color: #fff; position: sticky; top: 0; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
+    .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+    .pill-ok { background: #dcfce7; color: var(--green); }
+    .pill-warn { background: #fef3c7; color: var(--amber); }
+    .pill-bad { background: #fee2e2; color: var(--red); }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 10px; align-items: center; }
+    input[type="text"], select { padding: 6px 9px; border: 1px solid #cbd5e1; border-radius: 5px; font-size: 12.5px; }
+    .hidden { display: none; }
+    .stress-row { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin-bottom: 12px; }
+    .table-wrap { max-height: 360px; overflow: auto; border: 1px solid var(--border); border-radius: 6px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Portfolio OS &mdash; Offline Zero-Network Backup &amp; Stress Viewer</h1>
+      <div class="sub">CSP <code>default-src 'none'</code> Verified &bull; Reads Zero-PII <code>Portfolio_OS_Backup_*.json</code> &amp; <code>Menu #16</code> Debug Bundles 100% Locally</div>
+    </div>
+    <div id="metaBadge" class="sub">No file loaded</div>
+  </header>
+
+  <div class="container">
+    <div id="dropzone" class="dropzone">
+      <div style="font-weight:700; color:var(--navy); margin-bottom:6px;">Drop <code>Portfolio_OS_Backup_*.json</code> here, select a file, or preview the built-in Synthetic Demo</div>
+      <div style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap; margin-top:10px;">
+        <input type="file" id="fileInput" accept=".json,application/json" style="display:none;" />
+        <button class="btn" onclick="document.getElementById('fileInput').click()">Choose Local JSON File</button>
+        <button class="btn secondary" onclick="loadBuiltInDemo()">Load $1.25M Synthetic Demo Snapshot</button>
+      </div>
+    </div>
+
+    <div id="content" class="hidden">
+      <div id="kpis" class="grid"></div>
+
+      <div class="card" style="margin-bottom:18px;">
+        <h2>1. Interactive Crisis Stress-Test Simulator (IPS Sec 3 &mdash; -35% Review Trigger)</h2>
+        <div class="stress-row">
+          <label>Preset:
+            <select id="presetSelect" onchange="applyPreset()">
+              <option value="custom">Custom Slider</option>
+              <option value="dotcom">2000-2002 Dot-Com (-45% US Core / +26% Bonds / Value Hold)</option>
+              <option value="gfc">2008-2009 GFC Trough (-52% Eq / +10% Treas)</option>
+              <option value="shock2022">2022 Rate Shock (-17% Eq / -12% Bonds)</option>
+              <option value="ips">IPS Sec 3 Severe Bear + 10-Pt Factor Lag (-37.6% Target)</option>
+            </select>
+          </label>
+          <label>Equity Shock: <input id="eqShock" type="range" min="-65" max="20" value="-35" oninput="renderStress()" /> <span id="eqShockLbl">-35%</span></label>
+          <label>Bond Shock: <input id="fiShock" type="range" min="-25" max="30" value="5" oninput="renderStress()" /> <span id="fiShockLbl">+5%</span></label>
+        </div>
+        <div id="stressOut" style="font-size:13px; background:#f8fafc; padding:10px 12px; border-radius:6px; border:1px solid var(--border);"></div>
+      </div>
+
+      <div class="card" style="margin-bottom:18px;">
+        <h2>2. Accounts Overview (Masked Zero-PII)</h2>
+        <div class="table-wrap"><table id="acctTable"></table></div>
+      </div>
+
+      <div class="card" style="margin-bottom:18px;">
+        <h2>3. Open Tax-Lots &amp; Cash Buckets Explorer</h2>
+        <div class="toolbar">
+          <input id="lotSearch" type="text" placeholder="Filter by account, ticker, slot..." oninput="renderLots()" />
+          <label><input id="uwOnly" type="checkbox" onchange="renderLots()" /> Taxable TLH Underwater Only (&le; -5%)</label>
+        </div>
+        <div class="table-wrap"><table id="lotTable"></table></div>
+      </div>
+
+      <div class="card">
+        <h2>4. Immutable Governance &amp; Decision Log</h2>
+        <div class="table-wrap"><table id="govTable"></table></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let STATE = null;
+    const fmt = (n) => (n < 0 ? '-$' : '$') + Math.abs(Math.round(n || 0)).toLocaleString('en-US');
+    const esc = (s) => String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+
+    const dz = document.getElementById('dropzone');
+    dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('dragover'); });
+    dz.addEventListener('dragleave', () => dz.classList.remove('dragover'));
+    dz.addEventListener('drop', e => { e.preventDefault(); dz.classList.remove('dragover'); if (e.dataTransfer.files[0]) readFile(e.dataTransfer.files[0]); });
+    document.getElementById('fileInput').addEventListener('change', e => { if (e.target.files[0]) readFile(e.target.files[0]); });
+
+    function readFile(file) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const obj = JSON.parse(reader.result);
+          hydrateSnapshot(obj, file.name);
+        } catch (err) {
+          alert('Invalid JSON file: ' + err.message);
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    function loadBuiltInDemo() {
+      const demo = {
+        schema: 'FinSME_Synthetic_Demo_v1',
+        engineVersion: '3.3.0',
+        policyVersion: '1.4.8',
+        exportedAt: '2026-11-26T15:00:00Z',
+        sha256: 'synthetic_demo_sha256_verified',
+        accounts: [
+          ['ACCT-EMERG-01', 'Emergency Cash Reserve', 'Chase', '...0001', 'Joint', 52, 'Emergency_Reserve'],
+          ['ACCT-TAX-02', 'Fidelity Joint Brokerage', 'Fidelity', '...0004', 'Joint', 52, 'Taxable'],
+          ['ACCT-TAX-01', 'Schwab Joint Brokerage', 'Schwab', '...0003', 'Joint', 52, 'Taxable'],
+          ['ACCT-T401K-01', 'Solo Traditional 401(k)', 'Fidelity', '...0009', 'Partner B', 49, 'Tax-Deferred'],
+          ['ACCT-ROTH-01', 'Roth IRA (Partner B)', 'Schwab', '...0006', 'Partner B', 49, 'Tax-Free'],
+          ['ACCT-ROTH-02', 'Roth IRA (Partner A)', 'Schwab', '...0010', 'Partner A', 52, 'Tax-Free']
+        ],
+        holdingsLots: [
+          ['DEMO_EMERG', 'ACCT-EMERG-01', 'Emergency_Reserve', 'CASH_EMERG', 'EXCLUDED_CASH', 155000, 1, 155000, 155000, 1, '2025-01-01', 690, 'Cash', 0, 0, false, 'EXCLUDED'],
+          ['DEMO_VTI', 'ACCT-TAX-02', 'Taxable', 'VTI', 'EQ_US_CORE', 789, 340.02, 268275.78, 213000, 269.96, '2024-03-15', 985, 'Long-Term', 55275.78, 0.26, false, 'HOLD_POLICY'],
+          ['DEMO_VXUS', 'ACCT-TAX-02', 'Taxable', 'VXUS', 'EQ_INTL_CORE', 1973, 82.64, 163048.72, 150000, 76.03, '2024-06-01', 908, 'Long-Term', 13048.72, 0.087, false, 'HOLD_POLICY'],
+          ['DEMO_AVDV', 'ACCT-TAX-01', 'Taxable', 'AVDV', 'EQ_INTL_SCV', 947, 103.60, 98109.2, 104200, 110.03, '2026-09-01', 86, 'Short-Term', -6090.8, -0.058, true, 'CANDIDATE_HARVEST'],
+          ['DEMO_CASH', 'ACCT-TAX-02', 'Taxable', 'CASH_SETTLE', 'CASH_SETTLE', 3500, 1, 3500, 3500, 1, '2026-11-24', 2, 'Cash', 0, 0, false, 'DEPLOY_30D'],
+          ['DEMO_SCHR', 'ACCT-T401K-01', 'Tax-Deferred', 'SCHR', 'FI_TREAS', 10259, 23.85, 244677.15, 244677.15, 23.85, '2024-01-10', 1050, 'Long-Term', 0, 0, false, 'HOLD_POLICY'],
+          ['DEMO_SCHP', 'ACCT-T401K-01', 'Tax-Deferred', 'SCHP', 'FI_TIPS', 4261, 26.20, 111638.2, 111638.2, 26.2, '2024-01-10', 1050, 'Long-Term', 0, 0, false, 'HOLD_POLICY'],
+          ['DEMO_AVLV', 'ACCT-ROTH-02', 'Tax-Free', 'AVLV', 'EQ_US_LCV', 2210, 78.50, 173485, 173485, 78.5, '2024-02-01', 1029, 'Long-Term', 0, 0, false, 'HOLD_POLICY'],
+          ['DEMO_AVUV', 'ACCT-ROTH-01', 'Tax-Free', 'AVUV', 'EQ_US_SCV', 1460, 121.50, 177390, 177390, 121.5, '2024-02-01', 1029, 'Long-Term', 0, 0, false, 'HOLD_POLICY']
+        ],
+        governanceLogs: [['LOG_001', '2026-11-26', 'SYNTHETIC_DEMO', 'Loaded $1.25M synthetic zero-PII demonstration portfolio', 1240124, 0, 'Demo Maintainer']]
+      };
+      hydrateSnapshot(demo, 'Synthetic_Demo_v3.3.0.json');
+    }
+
+    function hydrateSnapshot(raw, label) {
+      const lotsRaw = raw.holdingsLots || raw.lots || [];
+      const lots = lotsRaw.map(r => {
+        if (Array.isArray(r)) {
+          const shares = parseFloat(r[5]) || 0;
+          const px = parseFloat(r[6]) || 0;
+          const mv = parseFloat(r[7]) || (shares * px);
+          const cb = parseFloat(r[8]) || 0;
+          return {
+            lotId: r[0], accountId: r[1], taxBucket: r[2], ticker: r[3], slotId: r[4],
+            shares, price: px, marketValue: mv, costBasis: cb,
+            acqDate: r[10] || '', daysHeld: parseFloat(r[11]) || 0, term: r[12] || '',
+            glDollar: cb > 0 ? mv - cb : 0, glPct: cb > 0 ? (mv - cb) / cb : 0
+          };
+        }
+        const mv = parseFloat(r.marketValue) || ((parseFloat(r.shares) || 0) * (parseFloat(r.price) || 0));
+        const cb = parseFloat(r.costBasis) || 0;
+        return {
+          lotId: r.lotId || '', accountId: r.accountId || '', taxBucket: r.taxBucket || '', ticker: r.ticker || '', slotId: r.slotId || '',
+          shares: parseFloat(r.shares) || 0, price: parseFloat(r.price) || 0, marketValue: mv, costBasis: cb,
+          acqDate: r.acquisitionDate || '', daysHeld: parseFloat(r.daysHeld) || 0, term: '',
+          glDollar: cb > 0 ? mv - cb : 0, glPct: cb > 0 ? (mv - cb) / cb : 0
+        };
+      });
+
+      STATE = {
+        label,
+        meta: raw,
+        accounts: raw.accounts || [],
+        lots,
+        govLogs: raw.governanceLogs || []
+      };
+
+      document.getElementById('content').classList.remove('hidden');
+      document.getElementById('metaBadge').innerText = `${label} | Engine v${raw.engineVersion || '?'} | SHA ${(raw.sha256 || '').slice(0, 10)}...`;
+      renderKpis();
+      renderAccounts();
+      renderLots();
+      renderGov();
+      renderStress();
+    }
+
+    function computeBuckets() {
+      let inv = 0, eq = 0, fi = 0, cash = 0, emerg = 0, taxMv = 0;
+      for (const l of STATE.lots) {
+        const b = String(l.taxBucket || '').toLowerCase();
+        const s = String(l.slotId || '').toUpperCase();
+        if (b.includes('emerg')) { emerg += l.marketValue; continue; }
+        if (b.includes('sat') || b.includes('hobby') || s === 'EXCLUDED_SATELLITE') continue;
+        inv += l.marketValue;
+        if (b === 'taxable') taxMv += l.marketValue;
+        if (s.startsWith('FI_')) fi += l.marketValue;
+        else if (s.startsWith('CASH_') || String(l.ticker || '').startsWith('CASH_')) cash += l.marketValue;
+        else eq += l.marketValue;
+      }
+      return { inv, eq, fi, cash, emerg, taxMv };
+    }
+
+    function renderKpis() {
+      const b = computeBuckets();
+      const eqPct = b.inv > 0 ? ((b.eq + b.cash) / b.inv) * 100 : 0;
+      const fiPct = b.inv > 0 ? (b.fi / b.inv) * 100 : 0;
+      const taxPct = b.inv > 0 ? (b.taxMv / b.inv) * 100 : 0;
+      const roboSaved = b.inv * 0.0025;
+      document.getElementById('kpis').innerHTML = [
+        { lbl: 'Core Investable Assets', val: fmt(b.inv), sub: `Eq+Cash ${eqPct.toFixed(1)}% / Bonds ${fiPct.toFixed(1)}%` },
+        { lbl: 'Emergency Cash Reserve', val: fmt(b.emerg), sub: b.emerg >= 150000 ? 'Floor >= $150k Intact' : 'Below $150k Floor' },
+        { lbl: 'Taxable Share vs 51.1%', val: `${taxPct.toFixed(1)}%`, sub: `Taxable Pool: ${fmt(b.taxMv)}` },
+        { lbl: '0.25% Robo Fee Avoided', val: `${fmt(roboSaved)}/yr`, sub: `${STATE.lots.length} lots tracked locally` }
+      ].map(k => `<div class="card"><div class="kpi-label">${esc(k.lbl)}</div><div class="kpi-val">${esc(k.val)}</div><div class="kpi-sub">${esc(k.sub)}</div></div>`).join('');
+    }
+
+    function applyPreset() {
+      const p = document.getElementById('presetSelect').value;
+      const eq = document.getElementById('eqShock'), fi = document.getElementById('fiShock');
+      if (p === 'dotcom') { eq.value = -32; fi.value = 26; }
+      else if (p === 'gfc') { eq.value = -52; fi.value = 10; }
+      else if (p === 'shock2022') { eq.value = -16; fi.value = -12; }
+      else if (p === 'ips') { eq.value = -53; fi.value = 7; }
+      renderStress();
+    }
+
+    function renderStress() {
+      if (!STATE) return;
+      const eqPct = parseFloat(document.getElementById('eqShock').value) || 0;
+      const fiPct = parseFloat(document.getElementById('fiShock').value) || 0;
+      document.getElementById('eqShockLbl').innerText = (eqPct >= 0 ? '+' : '') + eqPct + '%';
+      document.getElementById('fiShockLbl').innerText = (fiPct >= 0 ? '+' : '') + fiPct + '%';
+      const b = computeBuckets();
+      const postEq = b.eq * (1 + eqPct / 100);
+      const postFi = b.fi * (1 + fiPct / 100);
+      const postInv = postEq + postFi + b.cash;
+      const dd = b.inv > 0 ? ((postInv - b.inv) / b.inv) * 100 : 0;
+      const postEqWt = postInv > 0 ? ((postEq + b.cash) / postInv) * 100 : 0;
+      const badge = dd <= -35 ? '<span class="pill pill-bad">BREACHES IPS -35% REVIEW TRIGGER</span>' : '<span class="pill pill-ok">WITHIN -35% DRAWDOWN TOLERANCE</span>';
+      document.getElementById('stressOut').innerHTML = `
+        <strong>Post-Shock Portfolio:</strong> ${fmt(postInv)} (${fmt(postInv - b.inv)} / <strong>${dd.toFixed(1)}%</strong>) ${badge}<br/>
+        <strong>Post-Shock Equity Weight:</strong> ${postEqWt.toFixed(1)}% &bull; <strong>Crisis Runway (Emerg + Bonds @ $100k/yr):</strong> ${((b.emerg + postFi) / 100000).toFixed(1)} yrs
+      `;
+    }
+
+    function renderAccounts() {
+      const hdr = '<thead><tr><th>Account ID</th><th>Custodian</th><th>Mask</th><th>Owner</th><th>Tax Bucket</th></tr></thead>';
+      const rows = STATE.accounts.map(a => {
+        const arr = Array.isArray(a) ? a : [a.accountId, a.accountName, a.custodian, a.accountNumber, a.owner, a.ownerAge, a.taxBucket];
+        return `<tr><td><strong>${esc(arr[0])}</strong></td><td>${esc(arr[2])}</td><td><code>${esc(arr[3] || '...')}</code></td><td>${esc(arr[4])}</td><td>${esc(arr[6])}</td></tr>`;
+      }).join('');
+      document.getElementById('acctTable').innerHTML = hdr + `<tbody>${rows}</tbody>`;
+    }
+
+    function renderLots() {
+      if (!STATE) return;
+      const q = document.getElementById('lotSearch').value.trim().toLowerCase();
+      const uw = document.getElementById('uwOnly').checked;
+      const filtered = STATE.lots.filter(l => {
+        if (uw && !(String(l.taxBucket).toLowerCase() === 'taxable' && l.glPct <= -0.05)) return false;
+        if (!q) return true;
+        return `${l.accountId} ${l.ticker} ${l.slotId} ${l.lotId}`.toLowerCase().includes(q);
+      });
+      const hdr = '<thead><tr><th>Account</th><th>Ticker</th><th>Slot</th><th>Acq Date</th><th class="num">Shares</th><th class="num">Market Value</th><th class="num">G/L %</th></tr></thead>';
+      const rows = filtered.map(l => `
+        <tr>
+          <td>${esc(l.accountId)}</td>
+          <td><strong>${esc(l.ticker)}</strong></td>
+          <td>${esc(l.slotId)}</td>
+          <td>${esc(l.acqDate)}</td>
+          <td class="num">${l.shares.toLocaleString('en-US', { maximumFractionDigits: 3 })}</td>
+          <td class="num">${fmt(l.marketValue)}</td>
+          <td class="num">${(l.glPct * 100).toFixed(1)}%</td>
+        </tr>`).join('');
+      document.getElementById('lotTable').innerHTML = hdr + `<tbody>${rows}</tbody>`;
+    }
+
+    function renderGov() {
+      const hdr = '<thead><tr><th>Log ID</th><th>Date</th><th>Type</th><th>Summary</th></tr></thead>';
+      const rows = STATE.govLogs.slice(-30).reverse().map(g => `<tr><td><code>${esc(g[0])}</code></td><td>${esc(g[1])}</td><td>${esc(g[2])}</td><td>${esc(g[3])}</td></tr>`).join('');
+      document.getElementById('govTable').innerHTML = hdr + `<tbody>${rows || '<tr><td colspan="4">No governance logs in snapshot.</td></tr>'}</tbody>`;
+    }
+  </script>
+</body>
+</html>

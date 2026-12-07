@@ -1,0 +1,3 @@
+Account_ID,Plan_Provider,Plan_Type,Fund_Ticker,Fund_Name,Current_Balance,Assigned_Slot_ID
+EMP_401K_B,Fidelity NetBenefits,Employer 401(k),FXAIX,Fidelity 500 Index Fund,45000.00,EQ_US_CORE
+

@@ -1,0 +1,240 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://portfolio-os.example/schemas/domain_contracts.schema.json",
+  "title": "Portfolio OS Domain Contracts (OSS-07)",
+  "description": "Host-agnostic canonical domain contracts for Portfolio Operating System v3.12.0+.",
+  "$defs": {
+    "Household": {
+      "type": "object",
+      "required": ["asOfDate", "filingStatus", "accounts"],
+      "properties": {
+        "asOfDate": { "type": "string", "format": "date" },
+        "filingStatus": { "type": "string", "enum": ["MFJ", "SINGLE", "MFS", "HOH"] },
+        "accounts": { "type": "array", "items": { "$ref": "#/$defs/Account" } },
+        "primaryAge": { "type": "integer", "minimum": 18, "maximum": 120 },
+        "spouseAge": { "type": "integer", "minimum": 18, "maximum": 120 }
+      }
+    },
+    "Account": {
+      "type": "object",
+      "required": ["accountId", "accountType"],
+      "properties": {
+        "accountId": { "type": "string", "minLength": 1 },
+        "accountType": { "type": "string", "minLength": 1 },
+        "owner": { "type": "string" },
+        "cash": { "type": "number" },
+        "deployableCash": { "type": "number" },
+        "taxable": { "type": "boolean" }
+      }
+    },
+    "Lot": {
+      "type": "object",
+      "required": ["accountId", "ticker", "shares", "costBasisPerShare"],
+      "properties": {
+        "lotId": { "type": "string" },
+        "accountId": { "type": "string", "minLength": 1 },
+        "ticker": { "type": "string", "minLength": 1 },
+        "shares": { "type": "number" },
+        "costBasisPerShare": { "type": "number" },
+        "acquiredDate": { "type": "string" },
+        "holdingPeriodDays": { "type": "integer", "minimum": 0 },
+        "isLongTerm": { "type": "boolean" },
+        "unrealizedGainDollars": { "type": "number" }
+      }
+    },
+    "Txn": {
+      "type": "object",
+      "required": ["date", "accountId", "ticker", "action", "shares"],
+      "properties": {
+        "date": { "type": "string" },
+        "accountId": { "type": "string" },
+        "ticker": { "type": "string" },
+        "action": { "type": "string" },
+        "shares": { "type": "number" },
+        "price": { "type": "number" }
+      }
+    },
+    "Price": {
+      "type": "object",
+      "required": ["ticker", "price"],
+      "properties": {
+        "ticker": { "type": "string", "minLength": 1 },
+        "price": { "type": "number", "minimum": 0 },
+        "asOfDate": { "type": "string" }
+      }
+    },
+    "PolicyParams": {
+      "type": "object",
+      "required": ["PHASE4_ACTIVE"],
+      "properties": {
+        "PHASE4_ACTIVE": { "type": "boolean" },
+        "LIMIT_BUFFER_PCT": { "type": "number" },
+        "MAX_EXPOSURE_CAP_PCT": { "type": "number" },
+        "REBAL_BAND_PCT": { "type": "number" },
+        "TAXABLE_REBAL_ST_LT_GAP_DAYS": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "TaxPack": {
+      "type": "object",
+      "required": ["packId", "taxYear"],
+      "properties": {
+        "packId": { "type": "string", "minLength": 1 },
+        "taxYear": { "type": "integer", "minimum": 2024 },
+        "jurisdiction": { "type": "string" },
+        "citation": { "type": "string" }
+      }
+    },
+    "Ticket": {
+      "type": "object",
+      "required": ["accountId", "ticker", "shares", "limitPrice"],
+      "properties": {
+        "accountId": { "type": "string" },
+        "ticker": { "type": "string", "minLength": 1 },
+        "action": { "type": "string" },
+        "shares": { "type": "number", "minimum": 0 },
+        "limitPrice": { "type": "number", "minimum": 0 },
+        "notionalDollars": { "type": "number" }
+      }
+    },
+    "TicketBundle": {
+      "type": "object",
+      "required": ["asOfDate", "orders", "totalAllocated", "residualCash", "ticketSha256"],
+      "properties": {
+        "contractType": { "type": "string", "const": "TicketBundle" },
+        "asOfDate": { "type": "string" },
+        "targetAccount": { "type": "string" },
+        "orders": { "type": "array", "items": { "$ref": "#/$defs/Ticket" } },
+        "orderCount": { "type": "integer", "minimum": 0 },
+        "orderSummary": { "type": "string" },
+        "totalAllocated": { "type": "number" },
+        "residualCash": { "type": "number" },
+        "limitReserveDollars": { "type": "number" },
+        "ticketSha256": { "type": "string" }
+      }
+    },
+    "PlannerResult": {
+      "type": "object",
+      "required": ["status", "summary"],
+      "properties": {
+        "status": { "type": "string" },
+        "summary": { "type": "string" },
+        "warnings": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "HouseholdSnapshot": {
+      "type": "object",
+      "required": [
+        "contractVersion",
+        "schema",
+        "asOf",
+        "exportedAt",
+        "snapshotHash",
+        "privacyMode",
+        "household",
+        "accounts",
+        "conductor",
+        "holdingsSummary"
+      ],
+      "properties": {
+        "contractVersion": { "type": "string" },
+        "schema": { "type": "string" },
+        "asOf": { "type": "string", "format": "date" },
+        "exportedAt": { "type": "string" },
+        "snapshotHash": { "type": "string" },
+        "privacyMode": { "type": "string", "enum": ["CLIFF_PRESERVING", "FULL_HOUSEHOLD"] },
+        "zeroPiiClean": { "type": "boolean" },
+        "credentialsClean": { "type": "boolean" },
+        "engineVersion": { "type": "string" },
+        "policyVersion": { "type": "string" },
+        "household": { "type": "object" },
+        "accounts": { "type": "array", "items": { "type": "object" } },
+        "conductor": { "type": "object" },
+        "holdingsSummary": { "type": "object" },
+        "cashAndWaveBreakdown": { "type": "object" },
+        "precomputedDigest": { "type": "object" },
+        "lots": { "type": "array", "items": { "type": "object" } },
+        "transactions61d": { "type": "array", "items": { "type": "object" } },
+        "tlhSignals": { "type": "array", "items": { "type": "object" } },
+        "menuLabels": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "EngineResult": {
+      "type": "object",
+      "required": ["contractType", "engine", "engineVersion", "asOf", "status", "facts", "ruleTrail", "conceptIds"],
+      "properties": {
+        "contractType": { "type": "string", "const": "EngineResult" },
+        "engine": { "type": "string" },
+        "engineVersion": { "type": "string" },
+        "asOf": { "type": "string" },
+        "status": { "type": "string" },
+        "facts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "label", "value"],
+            "properties": {
+              "id": { "type": "string" },
+              "label": { "type": "string" },
+              "value": {},
+              "formatted": { "type": "string" }
+            }
+          }
+        },
+        "ruleTrail": { "type": "array", "items": { "type": "string" } },
+        "conceptIds": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "BrokerExecutionSpec": {
+      "type": "object",
+      "required": [
+        "specVersion",
+        "custodian",
+        "accountId",
+        "symbol",
+        "action",
+        "quantity",
+        "orderType",
+        "limitPrice",
+        "ticketSha256",
+        "humanApprovalRequired"
+      ],
+      "properties": {
+        "specVersion": { "type": "string" },
+        "custodian": { "type": "string" },
+        "accountId": { "type": "string" },
+        "accountMask": { "type": "string" },
+        "symbol": { "type": "string" },
+        "action": { "type": "string", "enum": ["BUY", "SELL"] },
+        "quantity": { "type": "number", "minimum": 0 },
+        "isFractional": { "type": "boolean" },
+        "orderType": { "type": "string", "enum": ["LIMIT", "DOLLAR_MARKET_SPREAD_GATED"] },
+        "limitPrice": { "type": "number", "minimum": 0 },
+        "maxBidAskSpreadUsd": { "type": "number" },
+        "maxSpreadBps": { "type": "number" },
+        "timeInForce": { "type": "string" },
+        "executionWindowEt": { "type": "string" },
+        "taxLotMethod": { "type": "string" },
+        "specificLotIds": { "type": "array", "items": { "type": "string" } },
+        "ruleTrail": { "type": "array", "items": { "type": "string" } },
+        "ticketSha256": { "type": "string" },
+        "safetyPassed": { "type": "boolean" },
+        "humanApprovalRequired": { "type": "boolean" }
+      }
+    },
+    "AiProposalEnvelope": {
+      "type": "object",
+      "required": ["schema", "proposalKind", "payload"],
+      "properties": {
+        "schema": { "type": "string", "const": "PortfolioOS_AiProposal_v1" },
+        "proposalKind": {
+          "type": "string",
+          "enum": ["NORMALIZED_LOTS", "POLICY_OR_PROFILE_UPDATE", "GOVERNANCE_DECISION_MEMO"]
+        },
+        "asOfDate": { "type": "string" },
+        "snapshotHash": { "type": "string" },
+        "aiNote": { "type": "string" },
+        "payload": { "type": "object" }
+      }
+    }
+  }
+}

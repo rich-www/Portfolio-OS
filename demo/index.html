@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Portfolio OS — AI-native investing demo with fictional households</title>
+<meta name="description" content="An AI-native portfolio system: your Google Sheet is the context, the engine does the math, and your AI assistant explains and checks. Try it with fictional households.">
+<style>
+  :root {
+    --ink: #12392f;        /* bottle-green ink: headings, primary actions */
+    --paper: #f6f8f7;      /* cool statement paper */
+    --sheet: #ffffff;
+    --rule: #d6ddd9;
+    --muted: #56635d;
+    --due: #b7790d;        /* amber: action due */
+    --block: #a8281f;      /* red: blocked */
+    --ok: #2f7a4f;
+    --font: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--paper); color: #1d2622; font: 400 16px/1.55 var(--font); font-variant-numeric: tabular-nums; }
+  a { color: var(--ink); }
+  :focus-visible { outline: 3px solid var(--due); outline-offset: 2px; }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 0 24px; }
+
+  header.top { padding: 40px 0 24px; }
+  header.top h1 { font-size: clamp(30px, 4.2vw, 46px); line-height: 1.05; letter-spacing: -0.02em; font-weight: 700; color: var(--ink); margin: 0 0 14px; max-width: 24ch; text-wrap: balance; }
+  header.top p { margin: 0; max-width: 62ch; color: var(--muted); font-size: 17px; }
+  .notice { margin-top: 18px; display: inline-block; padding: 8px 12px; border-left: 3px solid var(--ink); background: var(--sheet); font-size: 14px; color: var(--muted); }
+
+  /* Household picker: the one place with personality */
+  .households { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0; border: 1px solid var(--rule); background: var(--sheet); margin: 8px 0 28px; }
+  .households button { all: unset; cursor: pointer; padding: 18px 18px 16px; border-right: 1px solid var(--rule); display: flex; flex-direction: column; gap: 6px; position: relative; }
+  .households button:last-child { border-right: 0; }
+  .households button:focus-visible { outline: 3px solid var(--due); outline-offset: -3px; }
+  .households .hh-name { font-weight: 600; color: var(--ink); font-size: 16px; }
+  .households .hh-total { font-size: 26px; font-weight: 600; letter-spacing: -0.01em; }
+  .households .hh-desc { font-size: 13.5px; color: var(--muted); line-height: 1.4; }
+  .households button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+  .households button[aria-pressed="true"] .hh-name, .households button[aria-pressed="true"] .hh-desc { color: #d7e6df; }
+
+  .controls { display: flex; flex-wrap: wrap; gap: 20px; align-items: end; margin-bottom: 20px; }
+  .controls label { display: flex; flex-direction: column; font-size: 13px; color: var(--muted); gap: 4px; }
+  .controls input { font: inherit; padding: 7px 10px; border: 1px solid var(--rule); background: var(--sheet); border-radius: 4px; }
+  .alloc { display: flex; gap: 22px; flex-wrap: wrap; font-size: 14px; color: var(--muted); }
+  .alloc b { color: #1d2622; font-weight: 600; }
+
+  main.grid { display: grid; grid-template-columns: 380px 1fr; gap: 28px; align-items: start; }
+  @media (max-width: 900px) { main.grid { grid-template-columns: 1fr; } .households button { border-right: 0; border-bottom: 1px solid var(--rule); } }
+
+  h2 { font-size: 19px; color: var(--ink); margin: 0 0 4px; font-weight: 600; }
+  .sub { font-size: 14px; color: var(--muted); margin: 0 0 12px; }
+
+  .sidebar-frame { border: 1px solid var(--rule); background: var(--sheet); border-radius: 6px; overflow: hidden; box-shadow: 0 1px 0 var(--rule); }
+  .sidebar-frame .chrome { padding: 8px 12px; font-size: 13px; color: var(--muted); border-bottom: 1px solid var(--rule); background: #eef2f0; }
+  .sidebar-frame .cockpit-body { max-height: 780px; overflow: auto; background: #fff; }
+  .sidebar-frame .cockpit-body button, .sidebar-frame .cockpit-body select { cursor: not-allowed; }
+
+  .explorer { display: grid; grid-template-columns: 250px 1fr; border: 1px solid var(--rule); background: var(--sheet); border-radius: 6px; min-height: 560px; }
+  @media (max-width: 680px) { .explorer { grid-template-columns: 1fr; } }
+  .tools { border-right: 1px solid var(--rule); padding: 6px 0; max-height: 800px; overflow: auto; }
+  .tools button { all: unset; display: block; width: 100%; box-sizing: border-box; padding: 9px 14px; cursor: pointer; font-size: 14.5px; border-left: 3px solid transparent; }
+  .tools button:hover { background: #f0f4f2; }
+  .tools button[aria-current="true"] { border-left-color: var(--ink); background: #e8efec; font-weight: 600; color: var(--ink); }
+  .tools button:focus-visible { outline: 3px solid var(--due); outline-offset: -3px; }
+  .result { padding: 18px 20px 22px; min-width: 0; }
+  .result .desc { color: var(--muted); font-size: 14.5px; margin: 0 0 14px; max-width: 70ch; }
+  .status { display: inline-block; font-size: 13px; font-weight: 600; padding: 2px 9px; border-radius: 99px; background: #e3efe8; color: var(--ok); margin-bottom: 12px; }
+  .status.warn { background: #fbf0d9; color: var(--due); }
+  .status.err { background: #f8e1df; color: var(--block); }
+  table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+  th { font-weight: 600; color: var(--muted); font-size: 13px; }
+  td.num, th.num { text-align: right; white-space: nowrap; }
+  pre { background: #f1f4f2; border: 1px solid var(--rule); border-radius: 4px; padding: 12px; overflow: auto; font-size: 12.5px; line-height: 1.45; max-height: 420px; }
+  details { margin-top: 14px; }
+  summary { cursor: pointer; color: var(--ink); font-weight: 500; font-size: 14px; }
+  .trail { margin-top: 10px; font-size: 13px; color: var(--muted); }
+
+  section.holdings { margin: 36px 0 56px; }
+  .holdings-table { background: var(--sheet); border: 1px solid var(--rule); border-radius: 6px; overflow: auto; }
+  .acct-row td { background: #eef2f0; font-weight: 600; color: var(--ink); }
+
+  .pillars { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; margin: 26px 0 0; border-top: 2px solid var(--ink); }
+  .pillars div { padding: 14px 20px 4px 0; }
+  .pillars div + div { padding-left: 20px; border-left: 1px solid var(--rule); }
+  .pillars h3 { margin: 0 0 4px; font-size: 16px; color: var(--ink); font-weight: 600; }
+  .pillars p { margin: 0; font-size: 14.5px; color: var(--muted); line-height: 1.5; max-width: 40ch; }
+  @media (max-width: 760px) { .pillars { grid-template-columns: 1fr; } .pillars div + div { padding-left: 0; border-left: 0; border-top: 1px solid var(--rule); } }
+
+  section.ai { margin: 40px 0 0; }
+  .ai-grid { display: grid; grid-template-columns: 340px 1fr; gap: 24px; align-items: start; }
+  @media (max-width: 900px) { .ai-grid { grid-template-columns: 1fr; } }
+  .privacy { border: 0; margin: 0 0 16px; padding: 0; }
+  .privacy legend { font-weight: 600; color: var(--ink); margin-bottom: 8px; font-size: 15px; }
+  .privacy label { display: block; border: 1px solid var(--rule); background: var(--sheet); border-radius: 6px; padding: 12px 14px 12px 40px; margin-bottom: 8px; cursor: pointer; position: relative; font-size: 14px; color: var(--muted); }
+  .privacy label strong { display: block; color: #1d2622; font-size: 15px; margin-bottom: 2px; }
+  .privacy input { position: absolute; left: 14px; top: 15px; accent-color: var(--ink); width: 16px; height: 16px; }
+  .privacy label:has(input:checked) { border-color: var(--ink); box-shadow: inset 3px 0 0 var(--ink); }
+  .ai-q { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); margin-bottom: 14px; }
+  .ai-q input { font: inherit; font-size: 15px; padding: 8px 10px; border: 1px solid var(--rule); border-radius: 4px; background: var(--sheet); color: #1d2622; }
+  .always { font-size: 13.5px; color: var(--muted); border-left: 3px solid var(--ok); padding: 6px 0 6px 12px; margin: 0 0 14px; }
+  .btn { font: inherit; font-size: 15px; font-weight: 600; background: var(--ink); color: #fff; border: 0; border-radius: 4px; padding: 10px 16px; cursor: pointer; }
+  .btn:hover { background: #0d2b23; }
+  a.btn { display: inline-block; text-decoration: none; }
+  a.btn:focus-visible, .btn:focus-visible { outline: 3px solid var(--ok); outline-offset: 2px; }
+  .btn.secondary { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 2px var(--ink); }
+  .btn.secondary:hover { background: #e6eeea; }
+  .sheet-cta { margin: 22px 0 0; padding: 18px 20px; border: 1px solid var(--rule); border-left: 4px solid var(--ok); border-radius: 6px; background: var(--sheet); }
+  .sheet-cta h2 { margin: 0 0 6px; font-size: 20px; }
+  .sheet-cta p { margin: 0; max-width: 62ch; color: var(--muted); font-size: 15px; }
+  .sheet-cta .fine { font-size: 13.5px; margin-top: 12px; }
+  .cta { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin: 14px 0 0; }
+  .prompt-box { border: 1px solid var(--rule); border-radius: 6px; background: var(--sheet); overflow: hidden; }
+  .prompt-box .chrome { padding: 8px 12px; font-size: 13px; color: var(--muted); border-bottom: 1px solid var(--rule); background: #eef2f0; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .prompt-box pre { margin: 0; border: 0; border-radius: 0; max-height: 560px; background: #fbfcfb; white-space: pre-wrap; word-break: break-word; }
+
+  footer { border-top: 1px solid var(--rule); padding: 22px 0 40px; font-size: 14px; color: var(--muted); }
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 6px; font-size: 14px; max-width: 90vw; opacity: 0; pointer-events: none; transition: opacity .2s; }
+  .toast.show { opacity: 1; }
+  .loading { padding: 40px 0; color: var(--muted); }
+  @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>An investment system built for AI from the first line</h1>
+    <p>Portfolio OS is designed to be run with an AI assistant. Your Google Sheet holds what the AI needs to know: your investment policy, accounts, tax lots and recent trades. A built-in engine works out the numbers exactly. Claude, ChatGPT or Gemini then reads that context to explain what to do today, check an order before you place it, or think through a tax decision with you. This page runs the same engine in your browser against fictional households.</p>
+    <div class="pillars">
+      <div><h3>The Sheet remembers</h3><p>Your policy, accounts, holdings and history live in a spreadsheet you own. That is the context every AI conversation starts from.</p></div>
+      <div><h3>The engine calculates</h3><p>Targets, buy orders, wash-sale windows and tax limits are computed by code, the same way every time. The AI never guesses a number.</p></div>
+      <div><h3>Your AI explains and checks</h3><p>Share the context with one click, or connect an assistant through MCP. It walks you through each step and flags anything that looks wrong. You decide how much personal detail it sees.</p></div>
+    </div>
+    <div class="notice">Every household here is made up. Nothing you do on this page leaves your browser, and buttons that would write to a spreadsheet are switched off.</div>
+    <section class="sheet-cta" aria-labelledby="sheetCtaTitle">
+      <h2 id="sheetCtaTitle">See it in Google Sheets</h2>
+      <p>The same fictional household, as a real Portfolio OS spreadsheet: dashboard, accounts, tax lots, the deployment plan and the governance log.</p>
+      <div class="cta">
+        <a class="btn" href="https://docs.google.com/spreadsheets/d/14J9FnNXbfWe2Cc7OzF-8D8T3Tbc1jBQnJ98NJYJ0Nlo/edit?usp=sharing" target="_blank" rel="noopener">Open the sample sheet</a>
+        <a class="btn secondary" href="https://docs.google.com/spreadsheets/d/14J9FnNXbfWe2Cc7OzF-8D8T3Tbc1jBQnJ98NJYJ0Nlo/copy" target="_blank" rel="noopener">Make your own copy</a>
+      </div>
+      <p class="fine">Opening it is read-only and needs no sign-in. A copy goes into your own Google Drive with the engine included; click <strong>Portfolio OS → ⚡ Today</strong> and approve access to run it.</p>
+    </section>
+  </header>
+
+  <div id="app"><p class="loading">Loading the engine…</p></div>
+
+  <footer>
+    Want it in your own Google Sheet? <a href="https://docs.google.com/spreadsheets/d/14J9FnNXbfWe2Cc7OzF-8D8T3Tbc1jBQnJ98NJYJ0Nlo/copy">Make a copy of the sample sheet</a> (<a href="https://github.com/rich-www/Portfolio-OS#try-it-in-your-own-google-sheet">step-by-step instructions</a>; for your real accounts, <a href="https://github.com/rich-www/Portfolio-OS#use-it-for-real">start from a blank sheet</a>), or paste the setup prompt from the README into your AI assistant and let it guide you. Portfolio OS is open source under the Apache License 2.0; the source is on <a href="https://github.com/rich-www/Portfolio-OS">GitHub</a>. If it is useful to you, you can <a href="https://ko-fi.com/notrick9">support the project on Ko-fi</a>. This demo is for illustration only and is not investment, tax or legal advice.
+  </footer>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+  // Load the engine: Pages ships it as ./engine.js; a local checkout falls back to the built bundle.
+  (function loadEngine() {
+    var sources = ['engine.js', '../01_Operating_Workbook/Portfolio_OS_AppsScript_Bundle.js'];
+    function tryNext(i) {
+      if (i >= sources.length) { document.getElementById('app').innerHTML = '<p class="loading">The engine file could not be loaded. Run the build (scripts/build_bundle.ps1) or open the published demo.</p>'; return; }
+      var s = document.createElement('script');
+      s.src = sources[i];
+      s.onload = function () { startDemo(); };
+      s.onerror = function () { s.remove(); tryNext(i + 1); };
+      document.head.appendChild(s);
+    }
+    tryNext(0);
+  })();
+
+  function startDemo() {
+    var money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+    var money2 = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+    var refPrices = (typeof CONFIG !== 'undefined' && CONFIG.REFERENCE_PRICES) || {};
+
+    // ---- Households (all fictional) ----
+    var households = [];
+    try {
+      var d = buildSyntheticDemoHouseholdFixture();
+      households.push({ key: 'synthetic', name: 'Two-partner household', desc: 'Eleven accounts across taxable, IRA, Roth, Solo 401(k) and HSA, mid-way through deploying cash in stages.',
+        state: { accounts: d.accounts, holdings: d.lots, txns: d.txns || [], prices: d.prices || refPrices, policyParams: d.policyParams } });
+    } catch (e) { console.warn(e); }
+    var labels = {
+      fixture_01_boglehead_3fund: ['Three-fund investor', 'A simple total-market portfolio: US stocks, international stocks and bonds, in California.'],
+      fixture_02_hnw_factor_8ticker: ['Eight-fund factor portfolio', 'Core index funds plus value and small-cap tilts, split across taxable, traditional and Roth accounts in Texas.'],
+      fixture_03_early_retiree_cliffs: ['Early retiree', 'Living on savings before Medicare, watching ACA subsidy and IRMAA income cliffs.']
+    };
+    if (typeof OSS_GOLDEN_FIXTURES !== 'undefined') {
+      Object.keys(OSS_GOLDEN_FIXTURES).forEach(function (k) {
+        var f = OSS_GOLDEN_FIXTURES[k]; var l = labels[k] || [k, f.description || ''];
+        households.push({ key: k, name: l[0], desc: l[1], state: { accounts: f.accounts, holdings: f.lots, txns: f.tx61d || [], prices: refPrices, householdConfig: f.householdConfig } });
+      });
+    }
+    households.forEach(function (h) { h.total = (h.state.holdings || []).reduce(function (s, l) { return s + (Number(l.marketValue) || 0); }, 0); });
+
+    var tools = (typeof _ENGINE_REGISTRY_ENTRIES !== 'undefined' ? _ENGINE_REGISTRY_ENTRIES : []).filter(function (e) { return e.kind !== 'stage'; });
+    var toolTitles = {
+      get_today: 'Today’s status and to-do queue', inspect_lots: 'Tax lots', check_unreconciled_sales: 'Unreconciled sales',
+      preview_buy_tickets: 'Buy tickets for new cash', scan_wash_sales: 'Wash-sale check', check_rebalance: 'Rebalance check',
+      preview_staged_waves: 'Staged cash deployment', scan_tax_harvest_and_q4: 'Tax-loss harvesting and year-end list',
+      check_contribution_eligibility: 'Contribution limits', plan_roth_and_aca_cliffs: 'Roth conversions and ACA cliffs',
+      plan_retirement_drawdown: 'Retirement withdrawals', plan_charitable_and_unwind: 'Charitable giving',
+      plan_social_security: 'Social Security timing', plan_tax_cliff_tradeoff_grid: 'Tax-cliff trade-offs', run_stress_and_estate_audit: 'Market stress and estate check'
+    };
+
+    var current = households[0];
+    var currentTool = 'get_today';
+    var today = new Date().toISOString().slice(0, 10);
+
+    var app = document.getElementById('app');
+    app.innerHTML =
+      '<div class="households" role="group" aria-label="Choose a fictional household">' +
+      households.map(function (h, i) {
+        return '<button type="button" data-hh="' + i + '" aria-pressed="' + (i === 0) + '"><span class="hh-name">' + esc(h.name) + '</span>' +
+          '<span class="hh-total">' + money.format(h.total) + '</span><span class="hh-desc">' + esc(h.desc) + '</span></button>';
+      }).join('') + '</div>' +
+      '<div class="controls"><label>Evaluate as of<input type="date" id="asof" value="' + today + '"></label><div class="alloc" id="alloc"></div></div>' +
+      '<main class="grid">' +
+      '<section aria-labelledby="sb-h"><h2 id="sb-h">The Today sidebar</h2><p class="sub">The panel you see each day in the spreadsheet. Its Copy Full Prompt button packs this view into a prompt for your AI.</p>' +
+      '<div class="sidebar-frame"><div class="chrome">Google Sheets sidebar preview</div><div id="cockpit" class="cockpit-body"></div></div></section>' +
+      '<section aria-labelledby="ex-h"><h2 id="ex-h">The tools your AI calls</h2><p class="sub">These are the same 15 read-only checks an AI assistant uses over MCP. Pick one to see exactly what it would get back.</p>' +
+      '<div class="explorer"><nav class="tools" aria-label="Engine checks">' +
+      tools.map(function (t) { return '<button type="button" data-tool="' + esc(t.name) + '">' + esc(toolTitles[t.name] || t.name) + '</button>'; }).join('') +
+      '</nav><div class="result" id="result" aria-live="polite"></div></div></section>' +
+      '</main>' +
+      '<section class="ai" aria-labelledby="ai-h"><h2 id="ai-h">What your AI sees</h2>' +
+      '<p class="sub">This is the exact briefing Portfolio OS hands to Claude, ChatGPT or Gemini for this household. Copy it into any chat to try it.</p>' +
+      '<div class="ai-grid"><div>' +
+      '<fieldset class="privacy"><legend>Personal details in the briefing</legend>' +
+      '<label><input type="radio" name="privacy" value="CLIFF_PRESERVING" checked><strong>Mask personal details</strong>Account names, owners and account numbers become neutral IDs such as ACCT-TAX-01. Dollar amounts stay exact, so tax limits and income cliffs are still calculated correctly.</label>' +
+      '<label><input type="radio" name="privacy" value="FULL_HOUSEHOLD"><strong>Include personal details</strong>Real account names, owners, last four digits and every tax lot are included, for the most specific answers. Choose this only with an assistant you trust.</label>' +
+      '</fieldset>' +
+      '<p class="always">Either way, passwords, API keys, Social Security numbers and full account numbers are always removed. You choose the mode each time you ask.</p>' +
+      '<label class="ai-q">Your question<input type="text" id="aiq" value="What should I do today?"></label>' +
+      '<button type="button" class="btn" id="copyPrompt">Copy briefing</button>' +
+      '</div><div class="prompt-box"><div class="chrome"><span id="promptMode"></span><span id="promptSize"></span></div><pre id="promptText" tabindex="0" aria-label="AI briefing text"></pre></div></div></section>' +
+      '<section class="holdings" aria-labelledby="h-h"><h2 id="h-h">Holdings</h2><p class="sub">The lots this household holds, grouped by account.</p><div class="holdings-table" id="holdings"></div></section>';
+
+    var toast = document.getElementById('toast'); var toastTimer;
+    function showToast(msg) { toast.textContent = msg; toast.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(function () { toast.classList.remove('show'); }, 3200); }
+    document.getElementById('app').addEventListener('click', function (ev) {
+      var t = ev.target.closest('#cockpit button, #cockpit a, #cockpit select');
+      if (t) { ev.preventDefault(); showToast('That button works inside Google Sheets, so it is switched off in this demo.'); }
+    });
+
+    function ctx() { return Object.assign({ asOfDate: document.getElementById('asof').value || today }, current.state); }
+
+    function renderAlloc() {
+      var eq = 0, fi = 0, cash = 0;
+      current.state.holdings.forEach(function (l) {
+        var s = String(l.slotId || ''), v = Number(l.marketValue) || 0;
+        if (s.indexOf('EQ_') === 0) eq += v; else if (s.indexOf('FI_') === 0) fi += v; else cash += v;
+      });
+      var t = eq + fi + cash || 1;
+      document.getElementById('alloc').innerHTML =
+        '<span>Stocks <b>' + Math.round(eq / t * 100) + '%</b></span><span>Bonds <b>' + Math.round(fi / t * 100) + '%</b></span>' +
+        '<span>Cash <b>' + Math.round(cash / t * 100) + '%</b></span><span>Accounts <b>' + current.state.accounts.length + '</b></span>';
+    }
+
+    function renderHoldings() {
+      var byAcct = {};
+      current.state.holdings.forEach(function (l) { (byAcct[l.accountId] = byAcct[l.accountId] || []).push(l); });
+      var rows = '';
+      Object.keys(byAcct).sort().forEach(function (a) {
+        var lots = byAcct[a]; var sum = lots.reduce(function (s, l) { return s + (Number(l.marketValue) || 0); }, 0);
+        rows += '<tr class="acct-row"><td colspan="4">' + esc(a) + ' (' + esc(lots[0].taxBucket) + ')</td><td class="num">' + money.format(sum) + '</td></tr>';
+        lots.forEach(function (l) {
+          rows += '<tr><td>' + esc(l.ticker) + '</td><td>' + esc(l.slotId) + '</td><td class="num">' + (Number(l.shares) || 0).toLocaleString('en-US', { maximumFractionDigits: 3 }) +
+            '</td><td class="num">' + (l.price != null ? money2.format(l.price) : '') + '</td><td class="num">' + money.format(Number(l.marketValue) || 0) + '</td></tr>';
+        });
+      });
+      document.getElementById('holdings').innerHTML = '<table><thead><tr><th>Fund</th><th>Role in the policy</th><th class="num">Shares</th><th class="num">Price</th><th class="num">Value</th></tr></thead><tbody>' + rows + '</tbody></table>';
+    }
+
+    function renderCockpit() {
+      var box = document.getElementById('cockpit');
+      try {
+        var c = ctx();
+        var res = buildActionCockpitHtml({
+          accounts: c.accounts, holdings: c.holdings, txns: c.txns, prices: c.prices, policyParams: c.policyParams,
+          portfolioValue: current.total, asOfDate: c.asOfDate,
+          health: { status: 'OK', bannerBadge: 'GREEN', checks: [] }, wrongLot: { hasWrongLotAlert: false, alerts: [] }
+        });
+        box.innerHTML = String(res.html || '');
+        // The real sidebar talks to the spreadsheet; make it read-only here.
+        box.querySelectorAll('script').forEach(function (el) { el.remove(); });
+        box.querySelectorAll('*').forEach(function (el) {
+          Array.prototype.slice.call(el.attributes).forEach(function (at) { if (/^on/i.test(at.name)) el.removeAttribute(at.name); });
+        });
+      } catch (e) {
+        box.innerHTML = '<p style="padding:16px;color:#56635d">The sidebar could not be drawn for this household (' + esc(e.message) + '). The checks on the right still work.</p>';
+      }
+    }
+
+    function renderTool() {
+      document.querySelectorAll('.tools button').forEach(function (b) { b.setAttribute('aria-current', String(b.dataset.tool === currentTool)); });
+      var entry = tools.filter(function (t) { return t.name === currentTool; })[0] || {};
+      var out = document.getElementById('result');
+      var r;
+      try { r = executePortfolioOsCopilotTool(currentTool, {}, ctx()); } catch (e) { r = { error: e.message }; }
+      var h = '<h2>' + esc(toolTitles[currentTool] || currentTool) + '</h2><p class="desc">' + esc(entry.description || '') + '</p>';
+      if (!r || r.error) {
+        h += '<span class="status err">Needs more input</span><p class="desc">' + esc((r && r.error) || 'No result') + ' This check expects details the demo does not supply.</p>';
+      } else {
+        var st = String(r.status || 'OK');
+        var cls = /BLOCK|ERROR|FAIL|CRIT/i.test(st) ? 'err' : (/WARN|DUE|ACTION|REVIEW/i.test(st) ? 'warn' : '');
+        h += '<span class="status ' + cls + '">' + esc(st.replace(/_/g, ' ').toLowerCase()) + '</span>';
+        var facts = Array.isArray(r.facts) ? r.facts : [];
+        if (r.conductor && r.conductor.headline) h += '<p><strong>' + esc(r.conductor.headline) + '</strong></p>';
+        if (facts.length) {
+          h += '<table><thead><tr><th>What the engine found</th><th class="num">Value</th></tr></thead><tbody>' +
+            facts.map(function (f) { return '<tr><td>' + esc(f.label || f.id) + '</td><td class="num">' + esc(f.formatted != null ? f.formatted : f.value) + '</td></tr>'; }).join('') + '</tbody></table>';
+        }
+        if (r.copyPasteTicketText) h += '<h2 style="margin-top:18px">Order ticket</h2><pre>' + esc(r.copyPasteTicketText) + '</pre>';
+        if (Array.isArray(r.ruleTrail) && r.ruleTrail.length) h += '<p class="trail">Rules applied: ' + esc(r.ruleTrail.join(', ')) + '</p>';
+        h += '<details><summary>Show the full engine output</summary><pre>' + esc(JSON.stringify(r, null, 2)) + '</pre></details>';
+      }
+      out.innerHTML = h;
+    }
+
+    function renderPrompt() {
+      var mode = (document.querySelector('input[name="privacy"]:checked') || {}).value || 'CLIFF_PRESERVING';
+      var c = ctx(); var text = '';
+      try {
+        var pack = buildAiCopilotPromptPack({ mode: 'AUTO_COACH', privacyMode: mode, userQuestion: document.getElementById('aiq').value || 'What should I do today?',
+          accounts: c.accounts, holdings: c.holdings, txns: c.txns, policyParams: c.policyParams, prices: c.prices, householdConfig: c.householdConfig, asOfDate: c.asOfDate });
+        text = pack && pack.ok ? pack.promptText : 'The briefing could not be built for this household.';
+      } catch (e) { text = 'The briefing could not be built for this household (' + e.message + ').'; }
+      document.getElementById('promptText').textContent = text;
+      document.getElementById('promptMode').textContent = mode === 'FULL_HOUSEHOLD' ? 'Personal details included' : 'Personal details masked';
+      document.getElementById('promptSize').textContent = Math.round(text.length / 1000) + 'k characters';
+    }
+
+    function renderAll() { renderAlloc(); renderHoldings(); renderCockpit(); renderTool(); renderPrompt(); }
+
+    app.addEventListener('click', function (ev) {
+      var hb = ev.target.closest('[data-hh]');
+      if (hb) {
+        current = households[Number(hb.dataset.hh)];
+        document.querySelectorAll('[data-hh]').forEach(function (b) { b.setAttribute('aria-pressed', String(b === hb)); });
+        renderAll(); return;
+      }
+      var tb = ev.target.closest('[data-tool]');
+      if (tb) { currentTool = tb.dataset.tool; renderTool(); }
+    });
+    document.getElementById('asof').addEventListener('change', function () { renderCockpit(); renderTool(); renderPrompt(); });
+    document.querySelectorAll('input[name="privacy"]').forEach(function (r) { r.addEventListener('change', renderPrompt); });
+    var qTimer; document.getElementById('aiq').addEventListener('input', function () { clearTimeout(qTimer); qTimer = setTimeout(renderPrompt, 300); });
+    document.getElementById('copyPrompt').addEventListener('click', function () {
+      var t = document.getElementById('promptText').textContent;
+      (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { showToast('Briefing copied. Paste it into Claude, ChatGPT or Gemini.'); },
+        function () { showToast('Copy did not work in this browser. Select the text and copy it manually.'); });
+    });
+    renderAll();
+  }
+</script>
+</body>
+</html>

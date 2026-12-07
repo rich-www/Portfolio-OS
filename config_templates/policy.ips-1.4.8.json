@@ -1,0 +1,37 @@
+{
+  "schema": "FinSME_Policy_Template_v1",
+  "policyVersion": "1.4.8",
+  "description": "Reference zero-PII declarative Household IPS policy configuration (63% Core / 37% Factor Equity, 70/30 Equity/FI).",
+  "parameters": {
+    "PHASE4_ACTIVE": true,
+    "ALLOCATION_FREEZE_ACTIVE": true,
+    "SAFE_MODE": false,
+    "TARGET_EQUITY_WT": 0.70,
+    "TARGET_FIXED_INCOME_WT": 0.30,
+    "ABS_ASSET_CLASS_BAND": 0.05,
+    "REL_HOLDING_BAND": 0.20,
+    "TAXABLE_CAPACITY_LIMIT": 0.511,
+    "EMERGENCY_RESERVE_FLOOR": 150000,
+    "TLH_OPERATING_MODE": "CONSERVATIVE_HIGH_CONVICTION",
+    "TLH_MIN_NET_EV_USD": 300,
+    "ROBO_BENCHMARK_FEE_BPS": 25,
+    "BACKUP_RETENTION_COUNT": 12,
+    "CASH_DRAG_OPPORTUNITY_BPS": 200,
+    "STEP_UP_SHIELD_START_AGE": 72,
+    "STEP_UP_TOLL_HURDLE_PCT": 0.120,
+    "MONTHLY_STATEMENT_EMAIL_ENABLED": true,
+    "GK_INITIAL_WITHDRAWAL_RATE": 0.040,
+    "GK_GUARDRAIL_BAND_PCT": 0.200,
+    "SUCCESSOR_INACTIVITY_DAYS": 0,
+    "AUTO_OPEN_COCKPIT_ON_LOAD": false
+  },
+  "strategyMatrix": [
+    { "slotId": "EQ_US_CORE", "name": "US Total Market Core", "assetClass": "Equity", "pctPortfolio": 0.266, "primaryTicker": "VTI", "primaryPartner": "SCHB" },
+    { "slotId": "EQ_INTL_CORE", "name": "International Developed & EM Core", "assetClass": "Equity", "pctPortfolio": 0.190, "primaryTicker": "VXUS", "primaryPartner": "IXUS" },
+    { "slotId": "EQ_US_LCV", "name": "US Large-Cap Value Factor", "assetClass": "Equity", "pctPortfolio": 0.105, "primaryTicker": "AVLV", "primaryPartner": "DFLV" },
+    { "slotId": "EQ_US_SCV", "name": "US Small-Cap Value Factor", "assetClass": "Equity", "pctPortfolio": 0.059, "primaryTicker": "AVUV", "primaryPartner": "DFSV" },
+    { "slotId": "EQ_INTL_SCV", "name": "International Small-Cap Value Factor", "assetClass": "Equity", "pctPortfolio": 0.080, "primaryTicker": "AVDV", "primaryPartner": "DISV" },
+    { "slotId": "FI_TREAS", "name": "Intermediate US Treasuries", "assetClass": "Fixed Income", "pctPortfolio": 0.210, "primaryTicker": "SCHR", "primaryPartner": "VGIT" },
+    { "slotId": "FI_TIPS", "name": "Short/Interm TIPS Inflation Ballast", "assetClass": "Fixed Income", "pctPortfolio": 0.090, "primaryTicker": "SCHP", "primaryPartner": "VTIP" }
+  ]
+}
